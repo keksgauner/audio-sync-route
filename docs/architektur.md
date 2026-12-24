@@ -108,6 +108,9 @@ Die Installer baut GitHub Actions (`.github/workflows/build.yml`):
 - Unter Windows und auf Wayland ohne XWayland erscheint das Bild in einem eigenen
   mpv-Fenster statt im App-Fenster.
 - Das Bild im App-Fenster hat keinen Vollbildmodus.
+- Bei Streams trifft ein Sprung die Stelle weniger genau als bei Dateien, mit älterem
+  mpv (0.34) um bis zu eine Viertelsekunde. Die Ausgabe gleicht das mit 5 %
+  Tempounterschied aus; bis sie wieder genau sitzt, vergehen dann einige Sekunden.
 - mpv muss vorhanden sein. Die Linux-Pakete (`.deb`, `.rpm`) verlangen es als
   Abhängigkeit; beim AppImage und unter Windows muss es selbst installiert werden
   (Windows: `mpv.exe` neben die Anwendung legen oder in den PATH aufnehmen).
