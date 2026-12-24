@@ -918,6 +918,53 @@ impl Player {
         })
     }
 
+    /// What every output and its mpv report right now, one line per output.
+    /// For test failures and bug reports.
+    pub fn diagnostics(&self) -> Vec<String> {
+        const PROPERTIES: [&str; 10] = [
+            "pause",
+            "speed",
+            "audio-pts",
+            "time-pos",
+            "paused-for-cache",
+            "eof-reached",
+            "seeking",
+            "demuxer-start-time",
+            "duration",
+            "mpv-version",
+        ];
+        let mut inner = lock(&self.inner);
+        inner
+            .slots
+            .iter_mut()
+            .enumerate()
+            .map(|(index, slot)| {
+                let own = format!(
+                    "output {}: start={} base={} speed={} live={} offset={} drift={:?}",
+                    index + 1,
+                    slot.start,
+                    slot.base,
+                    slot.speed,
+                    slot.live,
+                    slot.offset_ms,
+                    slot.drift_ms
+                );
+                let Some(mpv) = slot.mpv.as_mut() else {
+                    return format!("{own} | no mpv");
+                };
+                let reported: Vec<String> = PROPERTIES
+                    .iter()
+                    .map(|property| match mpv.get(property) {
+                        Ok(Some(value)) => format!("{property}={value}"),
+                        Ok(None) => format!("{property}=-"),
+                        Err(error) => format!("{property}: {error}"),
+                    })
+                    .collect();
+                format!("{own} | {}", reported.join(" "))
+            })
+            .collect()
+    }
+
     /// Sets the app window the first output draws into. Takes effect the next
     /// time that output loads something.
     pub fn set_video_window(&self, window: Option<u64>) {

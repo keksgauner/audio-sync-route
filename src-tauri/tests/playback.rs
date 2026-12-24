@@ -133,6 +133,17 @@ fn in_sync(state: &PlayerState) -> bool {
     })
 }
 
+/// Watches the outputs for a few seconds; goes into the message of a failed check.
+fn trace(player: &Player) -> String {
+    let mut lines = Vec::new();
+    for _ in 0..8 {
+        lines.push(format!("position {:.3}", player.state().position));
+        lines.extend(player.diagnostics());
+        sleep(Duration::from_millis(400));
+    }
+    format!("\n{}", lines.join("\n"))
+}
+
 fn drifts(state: &PlayerState) -> Vec<Option<f64>> {
     state.slots.iter().map(|slot| slot.drift_ms).collect()
 }
@@ -427,13 +438,23 @@ fn a_stream_plays_like_a_film() {
     player.set_offset(FOLLOWER, 150.0).unwrap();
     player.play().unwrap();
     let state = wait_for(&player, Duration::from_secs(8), in_sync);
-    assert!(in_sync(&state), "after play: {:?}", drifts(&state));
+    assert!(
+        in_sync(&state),
+        "after play: {:?}{}",
+        drifts(&state),
+        trace(&player)
+    );
     assert!(state.position < 8.0, "{}", state.position);
 
     player.seek(12.0).unwrap();
     sleep(Duration::from_millis(900));
     let state = wait_for(&player, Duration::from_secs(8), in_sync);
-    assert!(in_sync(&state), "after seek: {:?}", drifts(&state));
+    assert!(
+        in_sync(&state),
+        "after seek: {:?}{}",
+        drifts(&state),
+        trace(&player)
+    );
     assert!((12.0..16.0).contains(&state.position), "{}", state.position);
     assert!(!state.live, "a stream with a fixed length is not live");
 
