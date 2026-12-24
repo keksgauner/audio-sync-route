@@ -5,6 +5,31 @@ import * as backend from './backend.ts';
 import type { SlotIndex } from './backend.ts';
 import { createFileBrowser } from './file-browser.ts';
 import { deviceOptions, foldedSummary, formatMs, formatTime, trackLabel, type DeviceOption } from './format.ts';
+import {
+  MAX_SCALE,
+  clampStartMs,
+  clipBox,
+  draggedStartMs,
+  fitScale,
+  followScroll,
+  formatStart,
+  formatTick,
+  layoutWidth,
+  msToSeconds,
+  secondsToMs,
+  startInputValue,
+  startLimitMs,
+  tickSpacing,
+  ticksBetween,
+  timeToX,
+  visibleRange,
+  xToTime,
+  zoomAt,
+  clampScale,
+  type ClipSpan,
+  type Layout,
+  type TimeRange,
+} from './timeline.ts';
 import type { OutputDevice, PlayerState, RemoteInfo, SlotState } from './types.ts';
 
 const POLL_MS = 250;
@@ -15,10 +40,26 @@ const VOLUME_SEND_MS = 100;
 /** A slider counts as "in use" for this long after its last input event. */
 const SLIDER_SETTLE_MS = 600;
 const VIDEO_HINT = 'Das Bild erscheint in einem eigenen Fenster auf dem Rechner.';
+const CLOCK_HINT = 'Gibt den Takt vor. Die anderen Ausgaben richten sich nach ihr.';
 /** The backend never has fewer outputs than this. */
 const MIN_SLOTS = 2;
 /** The backend refuses to add more outputs than this. */
 const MAX_SLOTS = 8;
+/** A press on a clip becomes a drag once the pointer moved this many pixels. */
+const DRAG_THRESHOLD_PX = 3;
+/** Step of the arrow keys on a clip and of the "±10 ms" buttons; Shift multiplies by ten. */
+const NUDGE_MS = 10;
+/** Ticks are drawn this far beyond the visible part, so scrolling shows no gap. */
+const TICK_OVERSCAN_PX = 300;
+/** Room one character of a ruler label takes, and the gap before the label. */
+const TICK_CHAR_PX = 7;
+const TICK_LABEL_GAP_PX = 5;
+/** After the user scrolled the timeline, playback does not scroll it for this long. */
+const MANUAL_SCROLL_PAUSE_MS = 2500;
+/** Free room before the first and after the last moment of the lanes. */
+const LANE_PAD_PX = 12;
+/** Between two polls the playhead is moved on by the clock, but never further than this. */
+const MAX_EXTRAPOLATION_S = 0.5;
 
 function $<T extends HTMLElement>(selector: string, root: ParentNode = document): T {
   const el = root.querySelector<T>(selector);
@@ -29,6 +70,8 @@ function $<T extends HTMLElement>(selector: string, root: ParentNode = document)
 // ---- Application state (a copy of what the backend reported last) ----
 
 let state: PlayerState | null = null;
+/** When `state` arrived, to move the playhead smoothly between polls. */
+let stateAt = 0;
 let devices: OutputDevice[] = [];
 let remote: RemoteInfo | null = null;
 
@@ -46,14 +89,23 @@ let pendingCommands = 0;
 /** Counts commands, so a poll that overlapped with one can be recognised. */
 let commandEpoch = 0;
 
+function setState(next: PlayerState): void {
+  state = next;
+  stateAt = performance.now();
+}
+
 // ---- Small DOM helpers that only touch the DOM when something changed ----
 
 function setText(el: HTMLElement, text: string): void {
   if (el.textContent !== text) el.textContent = text;
 }
 
-function setAttr(el: HTMLElement, name: string, value: string): void {
+function setAttr(el: Element, name: string, value: string): void {
   if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+}
+
+function setStyle(el: HTMLElement, property: string, value: string): void {
+  if (el.style.getPropertyValue(property) !== value) el.style.setProperty(property, value);
 }
 
 const optionSignatures = new WeakMap<HTMLSelectElement, string>();
@@ -132,12 +184,32 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Captures the pointer so a drag goes on outside the element. */
+function capturePointer(el: HTMLElement, pointerId: number): void {
+  try {
+    el.setPointerCapture(pointerId);
+  } catch {
+    // The pointer is already gone; the drag then simply ends with the next event.
+  }
+}
+
+function releasePointer(el: HTMLElement, pointerId: number): void {
+  if (el.hasPointerCapture(pointerId)) el.releasePointerCapture(pointerId);
+}
+
 // ---- Elements ----
 
 const banner = $('#banner');
 const openButton = $<HTMLButtonElement>('#open-file');
 const sourceName = $('#source-name');
-const slotsContainer = $('#slots');
+const scroller = $('#tl-scroll');
+const grid = $('#tl-grid');
+const ruler = $('#tl-ruler');
+const gridlines = $('#tl-gridlines');
+const playhead = $('#tl-playhead');
+const zoomOutButton = $<HTMLButtonElement>('#zoom-out');
+const zoomInButton = $<HTMLButtonElement>('#zoom-in');
+const zoomFitButton = $<HTMLButtonElement>('#zoom-fit');
 const slotTemplate = $<HTMLTemplateElement>('#slot-template');
 const addSlotButton = $<HTMLButtonElement>('#add-slot');
 const showVideoButton = $<HTMLButtonElement>('#show-video');
@@ -166,7 +238,7 @@ async function run(command: () => Promise<PlayerState>): Promise<boolean> {
   pendingCommands++;
   commandEpoch++;
   try {
-    state = await command();
+    setState(await command());
     actionError = null;
     connectionLost = false;
     return true;
@@ -199,7 +271,7 @@ async function poll(): Promise<void> {
     // An answer that overlapped with a command may predate it; the command's
     // own answer is newer, so this one is dropped.
     fresh = pendingCommands === 0 && epoch === commandEpoch;
-    if (fresh) state = next;
+    if (fresh) setState(next);
     if (connectionLost) {
       connectionLost = false;
       // Devices may have changed, or were never loaded, while we were cut off.
@@ -255,15 +327,294 @@ async function chooseAndLoad(only?: SlotIndex): Promise<void> {
   }
 }
 
+// ---- Timeline geometry ----
+
+/** Scale the user chose, in pixels per second; null shows everything ("Alles"). */
+let zoomScale: number | null = null;
+/** Time span of the lanes. Frozen while a clip is dragged, so the scale holds still. */
+let range: TimeRange = visibleRange([]);
+/** Pixels per second in use right now. */
+let scale = 1;
+
+function layout(): Layout {
+  return { range, scale, pad: LANE_PAD_PX };
+}
+/** Width of the visible part of the lanes. */
+let viewWidth = 0;
+/** File of output 1 the zoom belongs to; a new file shows everything again. */
+let zoomedPath: string | null = null;
+/** Scroll position this code set last; any other position means the user scrolled. */
+let ownScrollLeft = 0;
+let lastManualScroll = Number.NEGATIVE_INFINITY;
+let tickSignature = '';
+
+/** A clip that is being dragged to a new start position. */
+interface ClipDrag {
+  view: SlotView;
+  pointerId: number;
+  originX: number;
+  originScroll: number;
+  originMs: number;
+  previewMs: number;
+  limitMs: number;
+  moved: boolean;
+}
+
+let clipDrag: ClipDrag | null = null;
+
+/**
+ * A seek chosen on the ruler. While the pointer is down `pointerId` is set;
+ * after release the target stays until the backend answered, so the playhead
+ * does not jump back for a moment.
+ */
+let scrub: { pointerId: number | null; seconds: number } | null = null;
+
+function scrollTimelineTo(left: number): void {
+  scroller.scrollLeft = left;
+  // Read back: the browser clamps and rounds the value.
+  ownScrollLeft = scroller.scrollLeft;
+}
+
+function totalDuration(current: PlayerState): number {
+  return Number.isFinite(current.duration) && current.duration > 0 ? current.duration : 0;
+}
+
+/** Position to show: a pending seek, the slider being moved, or the playing position. */
+function shownPosition(current: PlayerState): number {
+  const duration = totalDuration(current);
+  if (scrub) return scrub.seconds;
+  if (positionInUse()) return positionInput.valueAsNumber;
+  let position = Number.isFinite(current.position) ? current.position : 0;
+  if (current.playing) position += Math.min((performance.now() - stateAt) / 1000, MAX_EXTRAPOLATION_S);
+  return Math.min(Math.max(position, 0), duration);
+}
+
+/** Start position to show for an output: dragged, just sent, or as reported. */
+function shownStartMs(view: SlotView, slot: SlotState): number {
+  if (clipDrag?.view === view) return clipDrag.previewMs;
+  return view.pendingStartMs ?? slot.offsetMs;
+}
+
+function clipSpans(current: PlayerState): ClipSpan[] {
+  const spans: ClipSpan[] = [{ start: 0, duration: totalDuration(current) }];
+  current.slots.forEach((slot, index) => {
+    const view = slotViews[index];
+    if (slot.path === null || !view) return;
+    spans.push({ start: msToSeconds(shownStartMs(view, slot)), duration: slot.duration ?? totalDuration(current) });
+  });
+  return spans;
+}
+
+function placePlayhead(current: PlayerState): void {
+  const x = timeToX(shownPosition(current), layout());
+  playhead.hidden = totalDuration(current) === 0;
+  setStyle(playhead, 'transform', `translateX(${x.toFixed(2)}px)`);
+}
+
+function renderTicks(): void {
+  const spacing = tickSpacing(scale);
+  const from = scroller.scrollLeft - TICK_OVERSCAN_PX;
+  const to = scroller.scrollLeft + viewWidth + TICK_OVERSCAN_PX;
+  const ticks = ticksBetween(layout(), from, to, spacing);
+  const width = Math.max(viewWidth, layoutWidth(layout()));
+  const signature = [scale, range.start, width, spacing.minor, ticks[0]?.time, ticks[ticks.length - 1]?.time].join('|');
+  if (signature === tickSignature) return;
+  tickSignature = signature;
+
+  const marks: HTMLElement[] = [];
+  const lines: HTMLElement[] = [];
+  for (const tick of ticks) {
+    const mark = document.createElement('span');
+    mark.className = tick.major ? 'tick major' : 'tick';
+    mark.style.left = `${tick.x.toFixed(2)}px`;
+    if (tick.major) {
+      const text = formatTick(tick.time, spacing.major);
+      // A label that would be cut off at the right end is left out.
+      if (tick.x + TICK_LABEL_GAP_PX + text.length * TICK_CHAR_PX <= width) {
+        const label = document.createElement('span');
+        label.className = 'tick-label';
+        label.textContent = text;
+        mark.append(label);
+      }
+      const line = document.createElement('span');
+      line.className = tick.time === 0 ? 'gridline zero' : 'gridline';
+      line.style.left = mark.style.left;
+      lines.push(line);
+    }
+    marks.push(mark);
+  }
+  ruler.replaceChildren(...marks);
+  gridlines.replaceChildren(...lines);
+}
+
+/** Sizes the lanes, places clips, ticks and playhead. Cheap when nothing changed. */
+function renderTimeline(current: PlayerState): void {
+  // The ruler sits in the lanes column: beside the headers on a wide window,
+  // at the left edge on a narrow one.
+  const lanesLeft = ruler.offsetLeft;
+  viewWidth = Math.max(0, scroller.clientWidth - lanesLeft);
+
+  const masterPath = current.slots[0]?.path ?? null;
+  if (masterPath !== zoomedPath) {
+    zoomedPath = masterPath;
+    zoomScale = null;
+  }
+
+  if (!clipDrag) {
+    const next = visibleRange(clipSpans(current));
+    if (next.start !== range.start || next.end !== range.end) {
+      // Keep the same moment at the left edge when the range grows to the left.
+      const shift = (range.start - next.start) * scale;
+      range = next;
+      if (zoomScale !== null && shift !== 0) scrollTimelineTo(scroller.scrollLeft + shift);
+    }
+  }
+
+  const fit = fitScale(range, viewWidth, LANE_PAD_PX);
+  scale = zoomScale === null ? fit : clampScale(zoomScale, fit);
+  const width = zoomScale === null ? viewWidth : Math.max(viewWidth, Math.round(layoutWidth(layout())));
+  setStyle(grid, '--tl-w', `${width}px`);
+  setStyle(grid, '--view-w', `${viewWidth}px`);
+  setStyle(grid, '--scroll-w', `${scroller.clientWidth}px`);
+
+  const limitMs = startLimitMs([totalDuration(current), ...current.slots.map((slot) => slot.duration)]);
+  current.slots.forEach((slot, index) => {
+    const view = slotViews[index];
+    if (view) renderClip(view, slot, current, limitMs);
+  });
+
+  renderTicks();
+  placePlayhead(current);
+
+  zoomOutButton.disabled = zoomScale === null;
+  zoomInButton.disabled = scale >= MAX_SCALE || fit >= MAX_SCALE;
+  zoomFitButton.disabled = false;
+  setAttr(zoomFitButton, 'aria-pressed', String(zoomScale === null));
+}
+
+/** Zooms by a factor around a point of the visible lanes (default: playhead or centre). */
+function zoomBy(factor: number, anchorX?: number): void {
+  if (!state || viewWidth <= 0) return;
+  const fit = fitScale(range, viewWidth, LANE_PAD_PX);
+  let anchor = anchorX;
+  if (anchor === undefined) {
+    const playheadX = timeToX(shownPosition(state), layout()) - scroller.scrollLeft;
+    anchor = playheadX >= 0 && playheadX <= viewWidth ? playheadX : viewWidth / 2;
+  }
+  const next = zoomAt(layout(), factor, anchor, scroller.scrollLeft, fit);
+  zoomScale = next.scale <= fit * 1.0001 ? null : next.scale;
+  renderTimeline(state);
+  scrollTimelineTo(zoomScale === null ? 0 : next.scrollLeft);
+  renderTicks();
+}
+
+zoomInButton.addEventListener('click', () => zoomBy(2));
+zoomOutButton.addEventListener('click', () => zoomBy(0.5));
+zoomFitButton.addEventListener('click', () => zoomBy(0));
+
+scroller.addEventListener(
+  'wheel',
+  (event) => {
+    if (!event.ctrlKey) return;
+    // Otherwise the browser zooms the whole page.
+    event.preventDefault();
+    const laneViewLeft = scroller.getBoundingClientRect().left + ruler.offsetLeft;
+    zoomBy(Math.exp(-event.deltaY * 0.0015), Math.min(Math.max(event.clientX - laneViewLeft, 0), viewWidth));
+  },
+  { passive: false },
+);
+
+let ticksQueued = false;
+scroller.addEventListener('scroll', () => {
+  if (Math.abs(scroller.scrollLeft - ownScrollLeft) > 1) lastManualScroll = performance.now();
+  ownScrollLeft = scroller.scrollLeft;
+  if (ticksQueued) return;
+  ticksQueued = true;
+  requestAnimationFrame(() => {
+    ticksQueued = false;
+    renderTicks();
+  });
+});
+
+new ResizeObserver(() => render()).observe(scroller);
+
+/** Moves the playhead between polls and keeps it in view while playing zoomed in. */
+function animate(): void {
+  if (state?.playing) {
+    placePlayhead(state);
+    const idle = !clipDrag && !scrub && performance.now() - lastManualScroll > MANUAL_SCROLL_PAUSE_MS;
+    if (zoomScale !== null && idle) {
+      const target = followScroll(timeToX(shownPosition(state), layout()), scroller.scrollLeft, viewWidth);
+      if (target !== scroller.scrollLeft) scrollTimelineTo(target);
+    }
+  }
+  requestAnimationFrame(animate);
+}
+
+// ---- Seeking on the ruler ----
+
+function rulerTime(clientX: number, current: PlayerState): number {
+  const time = xToTime(clientX - ruler.getBoundingClientRect().left, layout());
+  return Math.min(Math.max(time, 0), totalDuration(current));
+}
+
+function previewScrub(current: PlayerState): void {
+  placePlayhead(current);
+  setText(timeText, `${formatTime(shownPosition(current))} / ${formatTime(totalDuration(current))}`);
+}
+
+ruler.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0 || !state || state.slots[0]?.path == null || scrub?.pointerId != null) return;
+  capturePointer(ruler, event.pointerId);
+  scrub = { pointerId: event.pointerId, seconds: rulerTime(event.clientX, state) };
+  ruler.classList.add('scrubbing');
+  previewScrub(state);
+});
+
+ruler.addEventListener('pointermove', (event) => {
+  if (!state || !scrub || scrub.pointerId !== event.pointerId) return;
+  scrub.seconds = rulerTime(event.clientX, state);
+  previewScrub(state);
+});
+
+function endScrub(commit: boolean): void {
+  if (!scrub || scrub.pointerId === null) return;
+  releasePointer(ruler, scrub.pointerId);
+  ruler.classList.remove('scrubbing');
+  if (!commit) {
+    scrub = null;
+    render();
+    return;
+  }
+  // One seek, on release. The target stays shown until the answer is here.
+  const pending = { pointerId: null, seconds: scrub.seconds };
+  scrub = pending;
+  void run(() => backend.seek(pending.seconds)).then(() => {
+    if (scrub === pending) {
+      scrub = null;
+      render();
+    }
+  });
+}
+
+ruler.addEventListener('pointerup', (event) => {
+  if (scrub?.pointerId === event.pointerId) endScrub(true);
+});
+ruler.addEventListener('pointercancel', (event) => {
+  if (scrub?.pointerId === event.pointerId) endScrub(false);
+});
+
 // ---- Outputs ----
 
 /**
- * One card. A view belongs to a position, not to a particular output: when an
- * output is removed the later ones move up and the last card disappears.
+ * One row of the timeline: the header with the controls and the lane with the
+ * clip. A view belongs to a position, not to a particular output: when an
+ * output is removed the later ones move up and the last row disappears.
  */
 interface SlotView {
   index: SlotIndex;
-  root: HTMLElement;
+  header: HTMLElement;
+  lane: HTMLElement;
   trackSelect: HTMLSelectElement;
   deviceSelect: HTMLSelectElement;
   testButton: HTMLButtonElement;
@@ -278,11 +629,19 @@ interface SlotView {
   volumeOut: HTMLOutputElement;
   muteButton: HTMLButtonElement;
   volumeInUse: () => boolean;
-  /** Reminder, next to "Mehr", of folded-away settings that are not at their default. */
+  /** Reminder, next to "Mehr", of a folded-away volume that is not at its default. */
   moreNote: HTMLElement;
-  /** Not on the first output: it sets the clock, the others are shifted against it. */
-  offsetInput: HTMLInputElement | null;
+  /** Not on the first output: it sets the clock, the others are placed against it. */
+  startInput: HTMLInputElement | null;
+  startButtons: HTMLButtonElement[];
   driftText: HTMLElement | null;
+  clip: HTMLElement;
+  clipName: HTMLElement;
+  clipMeta: HTMLElement;
+  laneEmpty: HTMLElement;
+  /** Start position that was sent and not confirmed yet; shown instead of the reported one. */
+  pendingStartMs: number | null;
+  startsInFlight: number;
   testing: boolean;
 }
 
@@ -322,59 +681,169 @@ async function changeSlots(command: () => Promise<PlayerState>): Promise<boolean
   }
 }
 
+function startLimitNow(current: PlayerState): number {
+  return startLimitMs([totalDuration(current), ...current.slots.map((slot) => slot.duration)]);
+}
+
+/**
+ * Sends a new start position. Until the backend confirmed the last one sent,
+ * the view shows the sent value, so quick steps add up instead of each
+ * starting from a stale state.
+ */
+function sendStart(view: SlotView, startMs: number): void {
+  if (!state) return;
+  const target = clampStartMs(startMs, startLimitNow(state));
+  view.pendingStartMs = target;
+  view.startsInFlight++;
+  render();
+  void run(() => backend.setOffset(view.index, target)).then(() => {
+    view.startsInFlight--;
+    if (view.startsInFlight === 0) {
+      view.pendingStartMs = null;
+      render(true);
+    }
+  });
+}
+
+function nudgeStart(view: SlotView, deltaMs: number): void {
+  const slot = state?.slots[view.index];
+  if (slot) sendStart(view, (view.pendingStartMs ?? slot.offsetMs) + deltaMs);
+}
+
+function endClipDrag(commit: boolean): void {
+  const drag = clipDrag;
+  if (!drag) return;
+  clipDrag = null;
+  releasePointer(drag.view.clip, drag.pointerId);
+  drag.view.clip.classList.remove('dragging');
+  // One command, on release, and only if the clip really ended up elsewhere.
+  if (commit && drag.moved && drag.previewMs !== drag.originMs) sendStart(drag.view, drag.previewMs);
+  else render();
+}
+
+function wireClipDrag(view: SlotView): void {
+  const clip = view.clip;
+
+  clip.addEventListener('pointerdown', (event) => {
+    const slot = state?.slots[view.index];
+    if (event.button !== 0 || !state || !slot || slot.path === null || clipDrag) return;
+    capturePointer(clip, event.pointerId);
+    const originMs = view.pendingStartMs ?? slot.offsetMs;
+    clipDrag = {
+      view,
+      pointerId: event.pointerId,
+      originX: event.clientX,
+      originScroll: scroller.scrollLeft,
+      originMs,
+      previewMs: originMs,
+      limitMs: startLimitNow(state),
+      moved: false,
+    };
+  });
+
+  clip.addEventListener('pointermove', (event) => {
+    const drag = clipDrag;
+    if (!state || !drag || drag.view !== view || drag.pointerId !== event.pointerId) return;
+    // Scrolling during the drag moves the lane under the pointer, too.
+    const deltaPx = event.clientX - drag.originX + (scroller.scrollLeft - drag.originScroll);
+    if (!drag.moved && Math.abs(deltaPx) < DRAG_THRESHOLD_PX) return;
+    drag.moved = true;
+    clip.classList.add('dragging');
+    drag.previewMs = draggedStartMs(drag.originMs, deltaPx, scale, drag.limitMs);
+    render();
+  });
+
+  clip.addEventListener('pointerup', (event) => {
+    if (clipDrag?.view === view && clipDrag.pointerId === event.pointerId) endClipDrag(true);
+  });
+  // A touch that turned into page scrolling ends here.
+  clip.addEventListener('pointercancel', (event) => {
+    if (clipDrag?.view === view && clipDrag.pointerId === event.pointerId) endClipDrag(false);
+  });
+
+  clip.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if (event.ctrlKey || event.metaKey || event.altKey || clipDrag) return;
+    event.preventDefault();
+    const step = NUDGE_MS * (event.shiftKey ? 10 : 1);
+    nudgeStart(view, event.key === 'ArrowLeft' ? -step : step);
+  });
+}
+
 function buildSlot(index: SlotIndex): SlotView {
   const fragment = slotTemplate.content.cloneNode(true) as DocumentFragment;
-  const root = $('.slot', fragment);
+  const header = $('.th', fragment);
+  const lane = $('.lane', fragment);
   const number = index + 1;
   const first = index === 0;
   const id = (part: string): string => `slot${index}-${part}`;
 
-  const badge = $('.badge', root);
-  badge.classList.add(`n${number}`);
-  badge.textContent = String(number);
-  const title = $('.slot-title', root);
+  // Row 1 of the grid is the ruler.
+  for (const cell of [header, lane]) {
+    cell.style.setProperty('--row', String(index + 2));
+    cell.classList.add(`n${number}`);
+  }
+
+  $('.badge', header).textContent = String(number);
+  const title = $('.slot-title', header);
   title.textContent = `Ausgabe ${number}`;
   title.id = id('title');
-  root.setAttribute('aria-labelledby', title.id);
+  header.setAttribute('aria-labelledby', title.id);
 
   const bind = (labelSelector: string, control: HTMLElement, part: string): void => {
     control.id = id(part);
-    $<HTMLLabelElement>(labelSelector, root).htmlFor = control.id;
+    $<HTMLLabelElement>(labelSelector, header).htmlFor = control.id;
   };
-  const trackSelect = $<HTMLSelectElement>('.track-select', root);
-  const deviceSelect = $<HTMLSelectElement>('.device-select', root);
-  const volume = $<HTMLInputElement>('.volume', root);
-  const testButton = $<HTMLButtonElement>('.test', root);
-  const ownFileButton = $<HTMLButtonElement>('.own-file', root);
-  const muteButton = $<HTMLButtonElement>('.mute', root);
-  bind('.track-label', trackSelect, 'track');
-  bind('.device-label', deviceSelect, 'device');
+  const trackSelect = $<HTMLSelectElement>('.track-select', header);
+  const deviceSelect = $<HTMLSelectElement>('.device-select', header);
+  const volume = $<HTMLInputElement>('.volume', header);
+  const testButton = $<HTMLButtonElement>('.test', header);
+  const ownFileButton = $<HTMLButtonElement>('.own-file', header);
+  const muteButton = $<HTMLButtonElement>('.mute', header);
+  const clip = $('.clip', lane);
+  trackSelect.id = id('track');
+  deviceSelect.id = id('device');
+  clip.id = id('clip');
   bind('.volume-label', volume, 'volume');
-  const volumeOut = $<HTMLOutputElement>('.volume-out', root);
+  const volumeOut = $<HTMLOutputElement>('.volume-out', header);
   volumeOut.htmlFor.add(volume.id);
 
-  let clearFileButton: HTMLButtonElement | null = $<HTMLButtonElement>('.clear-file', root);
-  let removeSlotButton: HTMLButtonElement | null = $<HTMLButtonElement>('.remove-slot', root);
-  let offsetInput: HTMLInputElement | null = $<HTMLInputElement>('.offset-ms', root);
-  let driftText: HTMLElement | null = $('.drift', root);
+  let clearFileButton: HTMLButtonElement | null = $<HTMLButtonElement>('.clear-file', header);
+  let removeSlotButton: HTMLButtonElement | null = $<HTMLButtonElement>('.remove-slot', header);
+  let startInput: HTMLInputElement | null = $<HTMLInputElement>('.start-input', header);
+  let driftText: HTMLElement | null = $('.drift', header);
+  let startButtons = [...header.querySelectorAll<HTMLButtonElement>('.th-start button')];
   if (first) {
     clearFileButton.remove();
     removeSlotButton.remove();
-    $('.slot-offset', root).remove();
-    clearFileButton = removeSlotButton = offsetInput = driftText = null;
+    $('.th-start', header).remove();
+    driftText.remove();
+    clearFileButton = removeSlotButton = startInput = driftText = null;
+    startButtons = [];
+    // Output 1 sets the clock: its clip cannot be moved.
+    clip.classList.add('locked');
+    clip.setAttribute('role', 'img');
+    clip.setAttribute('aria-label', 'Ausgabe 1, gibt den Takt vor');
+    clip.title = CLOCK_HINT;
   } else {
-    $('.slot-clock', root).remove();
-    bind('.offset-label', offsetInput, 'offset');
+    $('.clock-note', header).remove();
+    $('.clip-lock', clip).remove();
+    bind('.start-label', startInput, 'start');
+    clip.tabIndex = 0;
+    clip.setAttribute('role', 'slider');
+    clip.setAttribute('aria-orientation', 'horizontal');
+    clip.title = 'Ziehen, um den Start zu verschieben. Pfeiltasten: 10 ms, mit Umschalt 100 ms.';
   }
 
   const view: SlotView = {
     index,
-    root,
+    header,
+    lane,
     trackSelect,
     deviceSelect,
     testButton,
-    testStatus: $('.test-status', root),
-    fileName: $('.slot-file', root),
+    testStatus: $('.test-status', header),
+    fileName: $('.slot-file', header),
     ownFileButton,
     clearFileButton,
     removeSlotButton,
@@ -382,9 +851,16 @@ function buildSlot(index: SlotIndex): SlotView {
     volumeOut,
     muteButton,
     volumeInUse: trackSliderUse(volume),
-    moreNote: $('.more-note', root),
-    offsetInput,
+    moreNote: $('.more-note', header),
+    startInput,
+    startButtons,
     driftText,
+    clip,
+    clipName: $('.clip-name', clip),
+    clipMeta: $('.clip-meta', clip),
+    laneEmpty: $('.lane-empty', lane),
+    pendingStartMs: null,
+    startsInFlight: 0,
     testing: false,
   };
 
@@ -406,7 +882,7 @@ function buildSlot(index: SlotIndex): SlotView {
 
   removeSlotButton?.addEventListener('click', () => {
     void changeSlots(() => backend.removeSlot(index)).then((removed) => {
-      // The outputs behind the removed one moved up into these cards, so the
+      // The outputs behind the removed one moved up into these rows, so the
       // test results shown there belong to other outputs now.
       if (removed) for (const later of slotViews.slice(index)) clearTestStatus(later);
     });
@@ -423,32 +899,36 @@ function buildSlot(index: SlotIndex): SlotView {
     void run(() => backend.setMuted(index, muted));
   });
 
-  if (offsetInput) {
-    const input = offsetInput;
-    const applyOffset = (offsetMs: number): void => {
-      if (Number.isFinite(offsetMs)) void run(() => backend.setOffset(index, offsetMs));
-    };
-    input.addEventListener('change', () => applyOffset(input.valueAsNumber));
-    for (const button of root.querySelectorAll<HTMLButtonElement>('[data-nudge]')) {
-      button.addEventListener('click', () => {
-        const slot = state?.slots[index];
-        if (slot) applyOffset(slot.offsetMs + Number(button.dataset.nudge));
-      });
+  if (startInput) {
+    const input = startInput;
+    input.addEventListener('change', () => {
+      if (Number.isFinite(input.valueAsNumber)) sendStart(view, secondsToMs(input.valueAsNumber));
+      else render(true);
+    });
+    for (const button of header.querySelectorAll<HTMLButtonElement>('[data-nudge]')) {
+      button.addEventListener('click', () => nudgeStart(view, Number(button.dataset.nudge)));
     }
-    $('.offset-reset', root).addEventListener('click', () => applyOffset(0));
+    $('.start-reset', header).addEventListener('click', () => sendStart(view, 0));
+    wireClipDrag(view);
   }
 
-  slotsContainer.append(fragment);
+  // Before the overlays (grid lines, playhead), which stay last.
+  gridlines.before(fragment);
   return view;
 }
 
 /**
- * Creates or drops cards at the end until there is one per output. Existing
- * cards are never rebuilt, so an opened "Mehr" stays open.
+ * Creates or drops rows at the end until there is one per output. Existing
+ * rows are never rebuilt, so an opened "Mehr" stays open.
  */
 function syncSlotViews(count: number): void {
   while (slotViews.length < count) slotViews.push(buildSlot(slotViews.length));
-  while (slotViews.length > count) slotViews.pop()?.root.remove();
+  while (slotViews.length > count) {
+    const view = slotViews.pop();
+    if (clipDrag?.view === view) endClipDrag(false);
+    view?.header.remove();
+    view?.lane.remove();
+  }
 }
 
 // ---- Rendering ----
@@ -505,14 +985,42 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
   view.volume.disabled = false;
   setAttr(view.muteButton, 'aria-pressed', String(slot.muted));
   view.muteButton.disabled = false;
-  setText(view.moreNote, foldedSummary(slot.muted, slot.volume));
+  setText(view.moreNote, foldedSummary(slot.volume));
 
-  if (view.offsetInput && (force || document.activeElement !== view.offsetInput)) {
-    const offset = String(slot.offsetMs);
-    if (view.offsetInput.value !== offset) view.offsetInput.value = offset;
+  if (view.startInput && (force || document.activeElement !== view.startInput)) {
+    const value = startInputValue(shownStartMs(view, slot));
+    if (view.startInput.value !== value) view.startInput.value = value;
   }
   if (view.driftText) {
     setText(view.driftText, `Aktuelle Abweichung: ${slot.driftMs === null ? '–' : formatMs(slot.driftMs)}`);
+  }
+}
+
+/** The clip of one output: where it sits on the lane and what it says. */
+function renderClip(view: SlotView, slot: SlotState, current: PlayerState, limitMs: number): void {
+  const loaded = slot.path !== null;
+  view.clip.hidden = !loaded;
+  view.laneEmpty.hidden = loaded;
+  if (!loaded) return;
+
+  const startMs = shownStartMs(view, slot);
+  const box = clipBox({ start: msToSeconds(startMs), duration: slot.duration ?? totalDuration(current) }, layout());
+  setStyle(view.clip, 'left', `${box.left.toFixed(2)}px`);
+  // Never thinner than a handle one can still grab.
+  setStyle(view.clip, 'width', `${Math.max(box.width, 6).toFixed(2)}px`);
+
+  setText(view.clipName, slot.fileName ?? slot.path ?? '');
+  const trackIndex = slot.tracks.findIndex((track) => track.id === slot.track);
+  const parts = [trackIndex >= 0 ? trackLabel(slot.tracks[trackIndex], trackIndex) : null];
+  if (view.index > 0 && startMs !== 0) parts.push(`Start ${formatStart(startMs)}`);
+  setText(view.clipMeta, parts.filter((part): part is string => part !== null).join(' · '));
+
+  if (view.index > 0) {
+    setAttr(view.clip, 'aria-label', `Ausgabe ${view.index + 1}, Start ${formatStart(startMs)}`);
+    setAttr(view.clip, 'aria-valuemin', String(-limitMs));
+    setAttr(view.clip, 'aria-valuemax', String(limitMs));
+    setAttr(view.clip, 'aria-valuenow', String(startMs));
+    setAttr(view.clip, 'aria-valuetext', formatStart(startMs));
   }
 }
 
@@ -533,14 +1041,14 @@ function renderTransport(current: PlayerState): void {
   setAttr(showVideoButton, 'aria-label', videoLabel);
   setAttr(showVideoButton, 'title', `${videoLabel}. ${VIDEO_HINT}`);
 
-  const duration = Number.isFinite(current.duration) && current.duration > 0 ? current.duration : 0;
+  const duration = totalDuration(current);
   const position = Math.min(Math.max(Number.isFinite(current.position) ? current.position : 0, 0), duration);
   setAttr(positionInput, 'max', String(duration));
   // Whole seconds are fine for a film; a short clip needs finer steps.
   setAttr(positionInput, 'step', duration > 120 ? '1' : '0.1');
-  const scrubbing = positionInUse();
-  if (!scrubbing) positionInput.value = String(position);
-  const shown = scrubbing ? positionInput.valueAsNumber : position;
+  const held = positionInUse();
+  if (!held) positionInput.value = String(scrub ? scrub.seconds : position);
+  const shown = scrub ? scrub.seconds : held ? positionInput.valueAsNumber : position;
   setText(timeText, `${formatTime(shown)} / ${formatTime(duration)}`);
   setAttr(positionInput, 'aria-valuetext', `${formatTime(shown)} von ${formatTime(duration)}`);
 }
@@ -591,6 +1099,7 @@ function render(force = false): void {
   addSlotButton.hidden = current.slots.length >= MAX_SLOTS;
   addSlotButton.disabled = fileBusy;
 
+  renderTimeline(current);
   renderTransport(current);
 }
 
@@ -644,12 +1153,27 @@ stopButton.addEventListener('click', () => void run(backend.stop));
 
 positionInput.addEventListener('input', () => {
   // Preview the target time while dragging; the seek itself waits for `change`.
-  if (state) setText(timeText, `${formatTime(positionInput.valueAsNumber)} / ${formatTime(state.duration)}`);
+  if (!state) return;
+  setText(timeText, `${formatTime(positionInput.valueAsNumber)} / ${formatTime(state.duration)}`);
+  placePlayhead(state);
 });
 positionInput.addEventListener('change', () => {
   const seconds = positionInput.valueAsNumber;
   if (Number.isFinite(seconds)) void run(() => backend.seek(seconds));
 });
+
+document.addEventListener(
+  'keydown',
+  (event) => {
+    // Escape gives up a drag in progress: the clip, or the seek on the ruler.
+    if (event.key !== 'Escape' || (!clipDrag && scrub?.pointerId == null)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    endClipDrag(false);
+    endScrub(false);
+  },
+  { capture: true },
+);
 
 document.addEventListener('keydown', (event) => {
   if (event.code !== 'Space' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -661,7 +1185,8 @@ document.addEventListener('keydown', (event) => {
 
 // ---- Start ----
 
-// Two cards from the start, so the page does not jump when the first state arrives.
+// Two rows from the start, so the page does not jump when the first state arrives.
 syncSlotViews(MIN_SLOTS);
+requestAnimationFrame(animate);
 void refreshDevices();
 void poll();

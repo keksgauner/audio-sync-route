@@ -4,12 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
     <title>AudioRoute</title>
     <script type="module" src="/src/main.ts" defer></script>
   </head>
   <body>
     <header>
-      <h1>AudioRoute</h1>
+      <h1><img class="logo" src="/logo.svg" alt="" width="28" height="28" />AudioRoute</h1>
     </header>
 
     <main>
@@ -20,9 +21,28 @@
         <span id="source-name" class="file-name">Keine Datei geladen</span>
       </section>
 
-      <div id="slots" class="slots"></div>
-
-      <button id="add-slot" type="button" disabled>+ Ausgabe hinzufügen</button>
+      <section class="panel timeline" aria-label="Zeitleiste">
+        <div id="tl-scroll" class="tl-scroll">
+          <div id="tl-grid" class="tl-grid">
+            <div class="tl-corner">
+              <span class="tl-corner-title">Ausgaben</span>
+              <div class="zoom" role="group" aria-label="Zoom der Zeitleiste">
+                <button id="zoom-out" type="button" aria-label="Zeitleiste verkleinern" title="Verkleinern" disabled>−</button>
+                <button id="zoom-in" type="button" aria-label="Zeitleiste vergrößern" title="Vergrößern" disabled>+</button>
+                <button id="zoom-fit" class="toggle" type="button" aria-pressed="true" title="Alles zeigen" disabled>Alles</button>
+              </div>
+            </div>
+            <!-- Pointer-only shortcut for seeking; the position slider below is the accessible control. -->
+            <div id="tl-ruler" class="tl-ruler" aria-hidden="true"></div>
+            <!-- One header and one lane per output are inserted here. -->
+            <div id="tl-gridlines" class="tl-gridlines" aria-hidden="true"></div>
+            <div id="tl-playhead" class="tl-playhead" aria-hidden="true" hidden></div>
+          </div>
+        </div>
+        <div class="timeline-foot">
+          <button id="add-slot" type="button" disabled>+ Ausgabe hinzufügen</button>
+        </div>
+      </section>
 
       <details class="panel settings">
         <summary>Einstellungen</summary>
@@ -31,7 +51,10 @@
             <button id="refresh-devices" type="button">Geräte neu einlesen</button>
           </div>
 
-          <p class="hint">Versatz positiv: die Ausgabe spielt später. Negativ: sie spielt früher.</p>
+          <p class="hint">
+            Start einer Ausgabe: den Balken in der Zeitleiste ziehen oder den Wert eintragen. Positiv: die Ausgabe
+            spielt später. Negativ: sie spielt früher.
+          </p>
 
           <section id="remote-panel" class="remote" aria-labelledby="remote-title" hidden>
             <h3 id="remote-title">Fernbedienung im Netzwerk</h3>
@@ -79,67 +102,76 @@
     </dialog>
 
     <template id="slot-template">
-      <section class="panel slot">
-        <h2 class="slot-head"><span class="badge" aria-hidden="true"></span><span class="slot-title"></span></h2>
+      <section class="th">
+        <div class="th-top">
+          <h2 class="th-title"><span class="badge" aria-hidden="true"></span><span class="slot-title"></span></h2>
+          <button class="test mini-button" type="button" aria-label="Testton" title="Testton" disabled>
+            <svg class="icon icon-small" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.3" cy="17" r="3.3" /><path d="M9.6 17V4.2l8.4 2.5v3.6l-6.4-1.9V17z" /></svg>
+          </button>
+          <button class="mute mini-button" type="button" aria-pressed="false" aria-label="Stumm" title="Stumm" disabled>
+            <svg class="icon icon-small" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" />
+              <path class="icon-waves" d="M15.5 8.8a4.5 4.5 0 0 1 0 6.4M18 6.3a8 8 0 0 1 0 11.4" />
+              <path class="icon-cross" d="M15.5 9.5l5 5M20.5 9.5l-5 5" />
+            </svg>
+          </button>
+        </div>
 
-        <div class="field">
-          <label class="track-label">Tonspur</label>
-          <select class="track-select" disabled>
+        <div class="th-selects">
+          <select class="track-select" aria-label="Tonspur" title="Tonspur" disabled>
             <option>Keine Datei geladen</option>
           </select>
+          <select class="device-select" aria-label="Ausgabegerät" title="Ausgabegerät" disabled></select>
         </div>
 
-        <div class="field">
-          <label class="device-label">Ausgabegerät</label>
-          <div class="device-row">
-            <select class="device-select" disabled></select>
-            <button class="test" type="button" disabled>
-              <svg class="icon icon-small" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.3" cy="17" r="3.3" /><path d="M9.6 17V4.2l8.4 2.5v3.6l-6.4-1.9V17z" /></svg>
-              Testton
-            </button>
-          </div>
-          <p class="test-status" role="status"></p>
+        <!-- Output 1 keeps the note, every other output keeps the start controls. -->
+        <p class="clock-note">Gibt den Takt vor</p>
+        <div class="th-start">
+          <label class="start-label">Start</label>
+          <input class="start-input" type="number" step="0.001" value="0.000" />
+          <span aria-hidden="true">s</span>
+          <button type="button" data-nudge="-10" aria-label="Start 10 ms früher">−10 ms</button>
+          <button type="button" data-nudge="10" aria-label="Start 10 ms später">+10 ms</button>
+          <button type="button" class="start-reset mini-button" aria-label="Start zurücksetzen" title="Start zurücksetzen">
+            <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 1 0 2.2-5.1M4.5 4.5v3.8h3.8" /></svg>
+          </button>
         </div>
 
-        <!-- Output 1 keeps the note, every other output keeps the offset controls. -->
-        <div class="field slot-clock">
-          <span class="field-label">Versatz</span>
-          <p class="clock-note">Gibt den Takt vor</p>
-        </div>
-        <div class="field slot-offset">
-          <label class="offset-label">Versatz</label>
-          <div class="offset-row">
-            <button type="button" data-nudge="-100" aria-label="Versatz um 100 ms verringern">−100</button>
-            <button type="button" data-nudge="-10" aria-label="Versatz um 10 ms verringern">−10</button>
-            <span class="offset-value">
-              <input class="offset-ms" type="number" step="1" value="0" />
-              <span aria-hidden="true">ms</span>
-            </span>
-            <button type="button" data-nudge="10" aria-label="Versatz um 10 ms erhöhen">+10</button>
-            <button type="button" data-nudge="100" aria-label="Versatz um 100 ms erhöhen">+100</button>
-            <button type="button" class="offset-reset">Zurücksetzen</button>
-          </div>
+        <p class="test-status" role="status"></p>
+
+        <div class="th-foot">
+          <details class="more">
+            <summary><span>Mehr</span><span class="more-note"></span></summary>
+            <div class="more-body">
+              <span class="file-name slot-file">Keine Datei geladen</span>
+              <div class="file-row">
+                <button class="own-file" type="button" disabled>Eigene Datei</button>
+                <button class="clear-file" type="button" disabled>Datei entfernen</button>
+              </div>
+              <div class="volume-row">
+                <label class="volume-label">Lautstärke</label>
+                <input class="volume" type="range" min="0" max="100" step="1" value="100" disabled />
+                <output class="volume-out">100 %</output>
+              </div>
+              <button class="remove-slot" type="button" hidden>Ausgabe entfernen</button>
+            </div>
+          </details>
           <p class="drift">Aktuelle Abweichung: –</p>
         </div>
-
-        <details class="more">
-          <summary><span class="more-label">Mehr</span><span class="more-note"></span></summary>
-          <div class="more-body">
-            <div class="file-row">
-              <span class="file-name slot-file">Keine Datei geladen</span>
-              <button class="own-file" type="button" disabled>Eigene Datei</button>
-              <button class="clear-file" type="button" disabled>Datei entfernen</button>
-            </div>
-            <div class="volume-row">
-              <label class="volume-label">Lautstärke</label>
-              <input class="volume" type="range" min="0" max="100" step="1" value="100" disabled />
-              <output class="volume-out">100 %</output>
-              <button class="toggle mute" type="button" aria-pressed="false" disabled>Stumm</button>
-            </div>
-            <button class="remove-slot" type="button" hidden>Ausgabe entfernen</button>
-          </div>
-        </details>
       </section>
+
+      <div class="lane">
+        <p class="lane-empty">Keine Datei</p>
+        <div class="clip" hidden>
+          <span class="clip-text">
+            <svg class="icon icon-small clip-lock" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7 10V8a5 5 0 0 1 10 0v2h1.2c.4 0 .8.4.8.8v8.4c0 .4-.4.8-.8.8H5.8c-.4 0-.8-.4-.8-.8v-8.4c0-.4.4-.8.8-.8zm2.2 0h5.6V8a2.8 2.8 0 0 0-5.6 0z" /></svg>
+            <span class="clip-lines">
+              <span class="clip-name"></span>
+              <span class="clip-meta"></span>
+            </span>
+          </span>
+        </div>
+      </div>
     </template>
   </body>
 </html>

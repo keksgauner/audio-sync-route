@@ -164,14 +164,10 @@ export function formatMs(ms: number): string {
 }
 
 /**
- * Short reminder of the settings folded away under "Mehr" that differ from
- * the default, e.g. "stumm · 60 %". Empty if both are at their default.
- * `volume` is 0..100.
+ * Short reminder, shown next to "Mehr", of the volume folded away there when
+ * it is not at its default: "60 %". Empty at 100. `volume` is 0..100.
  */
-export function foldedSummary(muted: boolean, volume: number): string {
-  const parts: string[] = [];
-  if (muted) parts.push('stumm');
+export function foldedSummary(volume: number): string {
   const percent = Math.round(volume);
-  if (percent !== 100) parts.push(`${percent} %`);
-  return parts.join(' · ');
+  return percent === 100 ? '' : `${percent} %`;
 }

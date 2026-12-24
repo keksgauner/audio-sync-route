@@ -188,15 +188,10 @@ test('formatMs: values that round to zero have no sign', () => {
   assert.equal(formatMs(-0), '0 ms');
 });
 
-test('foldedSummary: nothing to say while everything is at its default', () => {
-  assert.equal(foldedSummary(false, 100), '');
-  assert.equal(foldedSummary(false, 99.6), '');
-});
-
-test('foldedSummary: names what differs from the default', () => {
-  assert.equal(foldedSummary(true, 100), 'stumm');
-  assert.equal(foldedSummary(false, 60), '60 %');
-  assert.equal(foldedSummary(true, 60), 'stumm · 60 %');
-  assert.equal(foldedSummary(false, 0), '0 %');
-  assert.equal(foldedSummary(false, 59.5), '60 %');
+test('foldedSummary: only a volume that is not at its default', () => {
+  assert.equal(foldedSummary(100), '');
+  assert.equal(foldedSummary(99.6), '');
+  assert.equal(foldedSummary(60), '60 %');
+  assert.equal(foldedSummary(59.5), '60 %');
+  assert.equal(foldedSummary(0), '0 %');
 });

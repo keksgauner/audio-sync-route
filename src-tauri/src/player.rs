@@ -34,8 +34,8 @@ const TICK: Duration = Duration::from_millis(100);
 const SETTLE: Duration = Duration::from_millis(400);
 const LOAD_TIMEOUT: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(30);
-/// Largest offset in either direction, in ms.
-const MAX_OFFSET_MS: f64 = 600_000.0;
+/// Largest offset in either direction, in ms (one day): far more than any file is long.
+const MAX_OFFSET_MS: f64 = 86_400_000.0;
 /// The test melody: a rising C major chord, as (frequency in Hz, start in seconds).
 const TEST_NOTES: [(f64, f64); 4] = [
     (523.25, 0.0),
