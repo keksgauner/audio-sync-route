@@ -58,9 +58,10 @@ mpv kann in ein fremdes Fenster zeichnen (`--wid`). `picture.rs` legt dafür im
 App-Fenster ein eigenes kleines Fenster an und gibt dessen Nummer an Ausgabe 1. Das Bild
 ist damit kein Teil der Webseite, sondern liegt über ihr:
 
-- Die Oberfläche hält über den Ausgaben einen Platz frei (`#picture`), sobald die
-  Quelle ein Bild hat, und meldet dessen Lage bei jeder Änderung (`set_picture_rect`).
-  `picture.rs` schiebt das Bildfenster genau darüber.
+- Die Oberfläche hält über den Ausgaben ein Feld frei (`#picture`), auch bevor etwas
+  geladen ist. Hat die Quelle ein Bild, meldet sie die Lage des Feldes bei jeder
+  Änderung (`set_picture_rect`), und `picture.rs` schiebt das Bildfenster genau darüber.
+  Ohne Bild bleibt das Fenster weg und das Feld zeigt einen Hinweis.
 - Was aus dem Fenster gescrollt ist oder unter der Wiedergabeleiste läge, wird
   abgeschnitten, nicht verkleinert.
 - Das Bildfenster verdeckt alles darunter. Solange das Öffnen-Menü oder ein Dialog

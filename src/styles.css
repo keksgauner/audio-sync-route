@@ -199,7 +199,11 @@ summary.open-button:hover { color: #fff; }
   max-height: 38vh;
   border-radius: 4px;
   background: #000;
+  display: grid;
+  place-items: center;
 }
+/* Shown while there is no picture: nothing loaded yet, or sound only. */
+.picture-note { margin: 0; padding: 0 16px; color: #9aa3b2; font-size: 0.9rem; text-align: center; }
 
 
 /* Small label behind a name: "Stream", "Live". */

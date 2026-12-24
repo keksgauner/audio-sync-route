@@ -237,6 +237,7 @@ const openMenu = $<HTMLDetailsElement>('#open-menu');
 const openSummary = $('#open-summary');
 const pictureBox = $('#picture');
 const picturePanel = $('#picture-panel');
+const pictureNote = $('#picture-note');
 const pictureSetting = $('#picture-setting');
 const showVideoInput = $<HTMLInputElement>('#show-video');
 const transportBar = $('.transport');
@@ -1378,7 +1379,13 @@ function renderSource(current: PlayerState | null): void {
   setAttr(openSummary, 'aria-disabled', String(current === null || busy));
   if (busy) openMenu.open = false;
   // The picture takes its place above the outputs as soon as there is one.
-  picturePanel.hidden = !(pictureEmbedded && current !== null && current.showVideo && current.slots[0]?.hasVideo === true);
+  // The box for the picture is there from the start, not only once a film is loaded.
+  picturePanel.hidden = !(pictureEmbedded && current !== null && current.showVideo);
+  const master = current?.slots[0];
+  setText(
+    pictureNote,
+    master?.hasVideo === true ? '' : master?.path == null ? 'Hier erscheint das Bild des Films.' : 'Diese Quelle hat kein Bild.',
+  );
   showVideoInput.disabled = current === null;
   if (current !== null && !showVideoPending) showVideoInput.checked = current.showVideo;
   sourceBusy.hidden = progress === null;
@@ -1465,6 +1472,8 @@ const PICTURE_MIN_VISIBLE = 48;
 function pictureRect(): backend.PictureRect {
   const none = { x: 0, y: 0, width: 0, height: 0, clipTop: 0, clipBottom: 0 };
   if (picturePanel.hidden || shownView !== 'playback' || openMenu.open) return none;
+  // Without a picture the box shows its note; the picture window would only cover it in black.
+  if (state?.slots[0]?.hasVideo !== true) return none;
   if (document.querySelector('dialog[open]') !== null) return none;
   const box = pictureBox.getBoundingClientRect();
   // Scrolled partly out of view, the picture is cut off, not squeezed.

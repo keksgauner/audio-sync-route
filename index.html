@@ -62,7 +62,9 @@
 
       <div id="view-playback" class="view">
         <section id="picture-panel" class="panel" aria-label="Bild" hidden>
-          <div id="picture" class="picture"></div>
+          <div id="picture" class="picture">
+            <p id="picture-note" class="picture-note"></p>
+          </div>
         </section>
 
         <section class="panel timeline" aria-label="Zeitleiste">
@@ -114,7 +116,7 @@
         <section id="picture-setting" class="panel setting" aria-labelledby="picture-title" hidden>
           <h3 id="picture-title">Bild</h3>
           <label class="check"><input id="show-video" type="checkbox" checked disabled /> Bild des Films anzeigen</label>
-          <p class="hint">Das Bild erscheint in einem eigenen Feld über den Ausgaben, sobald die Quelle eines hat.</p>
+          <p class="hint">Das Feld für das Bild steht über den Ausgaben, auch bevor etwas geladen ist.</p>
         </section>
 
         <section class="panel setting" aria-labelledby="remote-title">
