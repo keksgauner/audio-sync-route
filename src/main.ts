@@ -45,6 +45,8 @@ import {
   visibleRange,
   xToTime,
   zoomAt,
+  overviewScroll,
+  overviewWindow,
   clampScale,
   type ClipSpan,
   type Layout,
@@ -250,6 +252,9 @@ const playhead = $('#tl-playhead');
 const zoomOutButton = $<HTMLButtonElement>('#zoom-out');
 const zoomInButton = $<HTMLButtonElement>('#zoom-in');
 const zoomFitButton = $<HTMLButtonElement>('#zoom-fit');
+const overview = $('#overview');
+const overviewFrame = $('#overview-window');
+const overviewPlayhead = $('#overview-playhead');
 const slotTemplate = $<HTMLTemplateElement>('#slot-template');
 const addSlotButton = $<HTMLButtonElement>('#add-slot');
 const deviceList = $<HTMLUListElement>('#device-list');
@@ -491,6 +496,60 @@ function placePlayhead(current: PlayerState): void {
   const x = timeToX(shownPosition(current), layout());
   playhead.hidden = totalDuration(current) === 0;
   setStyle(playhead, 'transform', `translateX(${x.toFixed(2)}px)`);
+  overviewPlayhead.hidden = playhead.hidden;
+  setStyle(overviewPlayhead, 'left', `${((x / lanesWidth()) * 100).toFixed(3)}%`);
+}
+
+// ---- Overview strip of the zoom bar ----
+
+/** Width of all lanes in pixels: what the overview strip stands for. */
+function lanesWidth(): number {
+  return Math.max(viewWidth, layoutWidth(layout()), 1);
+}
+
+/** Puts the window of the overview strip over the part of the lanes in view. */
+function renderOverview(): void {
+  const part = overviewWindow(scroller.scrollLeft, viewWidth, lanesWidth());
+  setStyle(overviewFrame, 'left', `${(part.left * 100).toFixed(3)}%`);
+  setStyle(overviewFrame, 'width', `${(part.width * 100).toFixed(3)}%`);
+  overview.classList.toggle('whole', part.width >= 1);
+}
+
+/** Dragging on the overview strip: where in the window the pointer holds it, as a fraction of the strip. */
+let overviewDrag: { pointerId: number; grip: number } | null = null;
+
+function overviewFraction(clientX: number): number {
+  const box = overview.getBoundingClientRect();
+  return box.width > 0 ? (clientX - box.left) / box.width : 0;
+}
+
+function dragOverview(clientX: number): void {
+  if (overviewDrag === null) return;
+  scroller.scrollLeft = overviewScroll(overviewFraction(clientX) - overviewDrag.grip, viewWidth, lanesWidth());
+  renderOverview();
+}
+
+overview.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0 || zoomScale === null || overviewDrag !== null) return;
+  event.preventDefault();
+  const part = overviewWindow(scroller.scrollLeft, viewWidth, lanesWidth());
+  const at = overviewFraction(event.clientX);
+  // A press beside the window brings its middle there first.
+  const inside = at >= part.left && at <= part.left + part.width;
+  overviewDrag = { pointerId: event.pointerId, grip: inside ? at - part.left : part.width / 2 };
+  overview.setPointerCapture(event.pointerId);
+  overview.classList.add('dragging');
+  dragOverview(event.clientX);
+});
+overview.addEventListener('pointermove', (event) => {
+  if (overviewDrag?.pointerId === event.pointerId) dragOverview(event.clientX);
+});
+for (const type of ['pointerup', 'pointercancel'] as const) {
+  overview.addEventListener(type, (event) => {
+    if (overviewDrag?.pointerId !== event.pointerId) return;
+    overviewDrag = null;
+    overview.classList.remove('dragging');
+  });
 }
 
 function renderTicks(): void {
@@ -567,6 +626,7 @@ function renderTimeline(current: PlayerState): void {
 
   renderTicks();
   placePlayhead(current);
+  renderOverview();
 
   zoomOutButton.disabled = zoomScale === null;
   zoomInButton.disabled = scale >= MAX_SCALE || fit >= MAX_SCALE;
@@ -588,6 +648,7 @@ function zoomBy(factor: number, anchorX?: number): void {
   renderTimeline(state);
   scrollTimelineTo(zoomScale === null ? 0 : next.scrollLeft);
   renderTicks();
+  renderOverview();
 }
 
 zoomInButton.addEventListener('click', () => zoomBy(2));
@@ -616,6 +677,7 @@ scroller.addEventListener('scroll', () => {
   requestAnimationFrame(() => {
     ticksQueued = false;
     renderTicks();
+    renderOverview();
   });
 });
 

@@ -13,6 +13,8 @@ import {
   formatTick,
   layoutWidth,
   msToSeconds,
+  overviewScroll,
+  overviewWindow,
   rangeSeconds,
   secondsToMs,
   startInputValue,
@@ -183,6 +185,28 @@ test('followScroll: leaves a visible playhead alone, turns the page otherwise', 
   assert.equal(followScroll(100, 400, 600), 40);
   assert.equal(followScroll(20, 400, 600), 0);
   assert.equal(followScroll(999, 400, 0), 400, 'no width yet');
+});
+
+test('overviewWindow: the part in view as a share of the whole', () => {
+  assert.deepEqual(overviewWindow(0, 600, 600), { left: 0, width: 1 }, 'everything fits');
+  assert.deepEqual(overviewWindow(0, 600, 500), { left: 0, width: 1 }, 'more room than content');
+  assert.deepEqual(overviewWindow(0, 0, 0), { left: 0, width: 1 }, 'no size yet');
+  assert.deepEqual(overviewWindow(600, 600, 2400), { left: 0.25, width: 0.25 });
+  assert.deepEqual(overviewWindow(1800, 600, 2400), { left: 0.75, width: 0.25 });
+  assert.deepEqual(overviewWindow(5000, 600, 2400), { left: 0.75, width: 0.25 }, 'never past the end');
+  assert.deepEqual(overviewWindow(-40, 600, 2400), { left: 0, width: 0.25 });
+});
+
+test('overviewScroll: where to scroll when the window is dragged', () => {
+  assert.equal(overviewScroll(0.25, 600, 2400), 600);
+  assert.equal(overviewScroll(0, 600, 2400), 0);
+  assert.equal(overviewScroll(0.9, 600, 2400), 1800, 'stops at the end');
+  assert.equal(overviewScroll(-0.3, 600, 2400), 0);
+  assert.equal(overviewScroll(0.5, 600, 600), 0, 'nothing to scroll');
+  assert.equal(overviewScroll(Number.NaN, 600, 2400), 0);
+  // Dragging and reading back agree.
+  const scrollLeft = overviewScroll(0.4, 500, 4000);
+  assert.equal(overviewWindow(scrollLeft, 500, 4000).left, 0.4);
 });
 
 test('startLimitMs: as far as the longest file is long', () => {

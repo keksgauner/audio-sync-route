@@ -191,6 +191,23 @@ export function zoomAt(
 }
 
 /**
+ * The part of the lanes in view, as fractions of their whole width: where the
+ * window on the overview strip begins and how wide it is.
+ */
+export function overviewWindow(scrollLeft: number, viewWidth: number, totalWidth: number): { left: number; width: number } {
+  if (totalWidth <= 0 || viewWidth <= 0 || viewWidth >= totalWidth) return { left: 0, width: 1 };
+  const width = viewWidth / totalWidth;
+  return { left: Math.min(Math.max(scrollLeft / totalWidth, 0), 1 - width), width };
+}
+
+/** Scroll position at which the window on the overview strip begins at the fraction `left`. */
+export function overviewScroll(left: number, viewWidth: number, totalWidth: number): number {
+  const farthest = Math.max(0, totalWidth - viewWidth);
+  if (!Number.isFinite(left)) return 0;
+  return Math.min(Math.max(left * totalWidth, 0), farthest);
+}
+
+/**
  * Scroll position that keeps the playhead in view during playback. Leaves the
  * position alone while the playhead is visible and turns a page otherwise,
  * putting the playhead a tenth of the width in from the left.

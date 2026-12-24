@@ -64,16 +64,21 @@
         <div id="picture" class="picture" aria-label="Bild" hidden></div>
 
         <section class="panel timeline" aria-label="Zeitleiste">
+          <!-- The zoom bar: the strip stands for the whole length, its window for the part in view. -->
+          <div class="zoom-bar" role="group" aria-label="Zoom der Zeitleiste">
+            <button id="zoom-out" type="button" aria-label="Zeitleiste verkleinern" title="Verkleinern" disabled>−</button>
+            <!-- Pointer-only: the lanes below scroll with the keyboard as well. -->
+            <div id="overview" class="overview" aria-hidden="true" title="Ziehen, um den sichtbaren Ausschnitt zu verschieben">
+              <div id="overview-window" class="overview-window"></div>
+              <div id="overview-playhead" class="overview-playhead" hidden></div>
+            </div>
+            <button id="zoom-in" type="button" aria-label="Zeitleiste vergrößern" title="Vergrößern" disabled>+</button>
+            <button id="zoom-fit" class="toggle" type="button" aria-pressed="true" title="Alles zeigen" disabled>Alles</button>
+          </div>
           <div id="tl-scroll" class="tl-scroll">
             <div id="tl-grid" class="tl-grid">
               <div class="tl-corner">
                 <span class="tl-corner-title">Ausgaben</span>
-                <div class="zoom" role="group" aria-label="Zoom der Zeitleiste">
-                  <span class="zoom-label" aria-hidden="true">Zoom</span>
-                  <button id="zoom-out" type="button" aria-label="Zeitleiste verkleinern" title="Verkleinern" disabled>−</button>
-                  <button id="zoom-in" type="button" aria-label="Zeitleiste vergrößern" title="Vergrößern" disabled>+</button>
-                  <button id="zoom-fit" class="toggle" type="button" aria-pressed="true" title="Alles zeigen" disabled>Alles</button>
-                </div>
               </div>
               <!-- Pointer-only shortcut for seeking; the position slider below is the accessible control. -->
               <div id="tl-ruler" class="tl-ruler" aria-hidden="true"></div>

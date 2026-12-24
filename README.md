@@ -30,6 +30,8 @@ For Linux and Windows. The app's interface is in German.
 - An offset per output, in case a device sounds a little early or late, as Bluetooth
   headphones do.
 - A start position per output on a timeline, like in a video editor.
+- A zoom bar above the timeline: plus and minus to zoom, and a strip that shows which
+  part is in view and can be dragged.
 - Volume and mute per output.
 - A separate file per output, for languages that come as separate files.
 - Remote control: if you switch it on, the app can be operated from a phone or another

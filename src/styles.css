@@ -299,8 +299,37 @@ summary.open-button:hover { color: #fff; }
   border-bottom: 1px solid var(--border);
 }
 .tl-corner-title { font-size: 0.87rem; font-weight: 600; color: var(--muted); }
-.zoom { display: flex; gap: 4px; }
-.zoom button { min-width: 28px; padding: 1px 8px; font-size: 0.87rem; }
+
+/* ---- Zoom bar above the outputs ----
+   The strip stands for the whole length; the window on it is the part in
+   view and can be dragged. Minus and plus sit at its ends. */
+.zoom-bar { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.zoom-bar button { flex: none; min-width: 30px; min-height: 26px; padding: 1px 8px; font-size: 0.87rem; }
+.overview {
+  flex: 1 1 0;
+  min-width: 0;
+  position: relative;
+  height: 18px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--lane);
+  overflow: hidden;
+  touch-action: none;
+}
+.overview-window {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 10px;
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  cursor: grab;
+}
+.overview.dragging .overview-window { cursor: grabbing; }
+/* Everything is in view: nothing to drag. */
+.overview.whole .overview-window { cursor: default; border-color: var(--border); background: color-mix(in srgb, var(--muted) 14%, transparent); }
+.overview-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--playhead); pointer-events: none; }
 
 .tl-ruler {
   grid-row: 1;
@@ -516,8 +545,6 @@ summary.open-button:hover { color: #fff; }
 .th.dragging, .lane.dragging { opacity: 0.5; }
 .th.drop-above, .lane.drop-above { box-shadow: inset 0 3px 0 var(--accent); }
 .th.drop-below, .lane.drop-below { box-shadow: inset 0 -3px 0 var(--accent); }
-/* Says what the − and + beside it are for; the outputs have their own. */
-.zoom-label { font-size: 0.8rem; color: var(--muted); margin-right: 2px; }
 
 /* ---- Folding sections: "Mehr" in a header, "Einstellungen" ---- */
 
@@ -738,7 +765,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
 
   .tl-grid { --lanes-left: 0px; display: flex; flex-direction: column; }
   .tl-corner, .th { width: var(--scroll-w, 100%); border-right: 0; }
-  /* Zoom buttons first, then output 1, the ruler above its lane, then the rest. */
+  /* The title row first, then output 1, the ruler above its lane, then the rest. */
   .tl-corner { order: 0; padding: 6px 10px; }
   .th { --gap: 8px; order: calc(var(--row) * 10); padding: 10px; }
   .lane { order: calc(var(--row) * 10 + 2); min-height: 68px; width: var(--tl-w, 100%); }
@@ -747,7 +774,8 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   .clip-text { padding: 5px 8px; }
 
   /* Controls large enough for a finger. */
-  .zoom button { min-width: 40px; min-height: 36px; }
+  .zoom-bar button { min-width: 40px; min-height: 36px; }
+  .overview { height: 28px; }
   .th select, .th button, .th input[type="number"] { min-height: 38px; }
   .th .mini-button { width: 42px; }
   /* The bar is wide enough for a finger, too. */
