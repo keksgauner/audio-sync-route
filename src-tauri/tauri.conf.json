@@ -14,8 +14,8 @@
     "windows": [
       {
         "title": "AudioRoute",
-        "width": 920,
-        "height": 860,
+        "width": 960,
+        "height": 980,
         "minWidth": 380,
         "minHeight": 480
       }

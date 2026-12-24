@@ -3,6 +3,7 @@ pub mod error;
 pub mod files;
 pub mod http;
 pub mod mpv;
+pub mod picture;
 pub mod player;
 pub mod settings;
 pub mod source;
@@ -67,6 +68,9 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
                 remote.set_enabled(true);
             }
             app.manage(remote);
+            if let Some(window) = app.get_webview_window("main") {
+                picture::embed(&window, Arc::clone(&player));
+            }
             Ok(())
         })
         .build(tauri::generate_context!())?;
@@ -81,6 +85,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    picture::prepare();
     if let Err(error) = start() {
         eprintln!("AudioRoute konnte nicht gestartet werden: {error}");
         std::process::exit(1);

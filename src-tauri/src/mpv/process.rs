@@ -109,6 +109,11 @@ impl Mpv {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        // Drawing into a window of the app (`--wid`) works with X11 only. On a
+        // Wayland desktop mpv would otherwise pick Wayland and ignore it.
+        if args.iter().any(|arg| arg.starts_with("--wid=")) {
+            command.env_remove("WAYLAND_DISPLAY");
+        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;

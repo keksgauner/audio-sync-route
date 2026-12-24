@@ -137,10 +137,6 @@ export function removeSlot(slot: SlotIndex): Promise<PlayerState> {
   return call('remove_slot', { slot }, { method: 'DELETE', path: `/api/slots/${slot}` });
 }
 
-export function setShowVideo(show: boolean): Promise<PlayerState> {
-  return call('set_show_video', { show }, { method: 'PUT', path: '/api/video', body: { show } });
-}
-
 export function play(): Promise<PlayerState> {
   return call('play', undefined, { method: 'POST', path: '/api/play' });
 }

@@ -59,7 +59,6 @@ const POLL_HIDDEN_MS = 1000;
 const VOLUME_SEND_MS = 100;
 /** A slider counts as "in use" for this long after its last input event. */
 const SLIDER_SETTLE_MS = 600;
-const VIDEO_HINT = 'Das Bild erscheint in einem eigenen Fenster auf dem Rechner.';
 const NO_SOURCE = 'Keine Quelle geladen';
 const CLOCK_HINT = 'Gibt den Takt vor. Die anderen Ausgaben richten sich nach ihr.';
 /** A press on a clip becomes a drag once the pointer moved this many pixels. */
@@ -249,7 +248,6 @@ const zoomInButton = $<HTMLButtonElement>('#zoom-in');
 const zoomFitButton = $<HTMLButtonElement>('#zoom-fit');
 const slotTemplate = $<HTMLTemplateElement>('#slot-template');
 const addSlotButton = $<HTMLButtonElement>('#add-slot');
-const showVideoButton = $<HTMLButtonElement>('#show-video');
 const deviceList = $<HTMLUListElement>('#device-list');
 const deviceListEmpty = $('#device-list-empty');
 const refreshDevicesButton = $<HTMLButtonElement>('#refresh-devices');
@@ -1145,12 +1143,6 @@ function renderTransport(current: PlayerState): void {
   setAttr(playButton, 'aria-label', playLabel);
   setAttr(playButton, 'title', playLabel);
 
-  const videoLabel = current.showVideo ? 'Bild ausblenden' : 'Bild anzeigen';
-  showVideoButton.disabled = false;
-  setAttr(showVideoButton, 'aria-pressed', String(current.showVideo));
-  setAttr(showVideoButton, 'aria-label', videoLabel);
-  setAttr(showVideoButton, 'title', `${videoLabel}. ${VIDEO_HINT}`);
-
   const duration = totalDuration(current);
   const position = Math.min(Math.max(Number.isFinite(current.position) ? current.position : 0, 0), duration);
   setAttr(positionInput, 'max', String(duration));
@@ -1247,7 +1239,7 @@ function render(force = false): void {
   renderTransport(current);
 }
 
-// ---- Source, outputs, picture, devices ----
+// ---- Source, outputs, devices ----
 
 // Way 1: one film, every output plays one of its audio tracks.
 openFilmButton.addEventListener('click', () => {
@@ -1266,12 +1258,6 @@ openStreamButton.addEventListener('click', () => {
 
 // The new output starts with the source of output 1, which may be a slow stream.
 addSlotButton.addEventListener('click', () => void changeSlots(() => backend.addSlot(), true));
-
-showVideoButton.addEventListener('click', () => {
-  if (!state) return;
-  const show = !state.showVideo;
-  void run(() => backend.setShowVideo(show));
-});
 
 refreshDevicesButton.addEventListener('click', () => void refreshDevices());
 

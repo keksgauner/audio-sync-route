@@ -8,7 +8,7 @@ gleichzeitig auf Englisch über Kopfhörer.
 
 Für Linux und Windows.
 
-![AudioRoute mit einem Film und drei Ausgaben auf Deutsch, Englisch und Französisch](docs/screenshot.png)
+![AudioRoute mit einem Film: oben das Bild, darunter drei Ausgaben auf Deutsch, Englisch und Französisch](docs/screenshot.png)
 
 ## So geht's
 
@@ -20,8 +20,8 @@ Für Linux und Windows.
 2. Für jede Ausgabe die Tonspur (Sprache) und das Gerät wählen.
 3. Mit dem Testton (Notensymbol) prüfen, ob auf dem Gerät etwas ankommt. Jede Ausgabe
    hat ihre eigene kurze Melodie, damit man sie auseinanderhalten kann.
-4. Wiedergabe starten. Alle Ausgaben laufen gemeinsam, das Filmbild erscheint in
-   einem eigenen Fenster.
+4. Wiedergabe starten. Alle Ausgaben laufen gemeinsam, das Filmbild erscheint oben
+   im Fenster.
 
 ## Was noch geht
 

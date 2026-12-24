@@ -90,6 +90,8 @@ name = "audioroute"
 version = "0.1.0"
 dependencies = [
  "ctrlc",
+ "gdkx11",
+ "gtk",
  "serde",
  "serde_json",
  "tauri",

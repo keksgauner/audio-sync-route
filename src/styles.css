@@ -563,10 +563,6 @@ input[type="checkbox"] { accent-color: var(--accent); width: 1.1em; height: 1.1e
 #play .icon-pause, #play.playing .icon-play { display: none; }
 #play.playing .icon-pause { display: block; }
 
-/* Picture switched off: dimmed and struck through. */
-#show-video .icon-slash { display: none; }
-#show-video[aria-pressed="false"] { color: var(--muted); }
-#show-video[aria-pressed="false"] .icon-slash { display: inline; }
 
 #position { flex: 1 1 200px; min-width: 0; }
 .time-box { display: inline-flex; align-items: center; gap: 8px; }

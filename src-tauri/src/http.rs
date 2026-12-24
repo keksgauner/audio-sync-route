@@ -473,6 +473,7 @@ mod tests {
         Player::new(MpvOptions {
             binary: "mpv-das-es-nicht-gibt".into(),
             extra_args: Vec::new(),
+            video_window: None,
         })
         .unwrap()
     }

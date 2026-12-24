@@ -23,8 +23,8 @@ Oberfläche (src/, TypeScript)          gleiche Oberfläche im Browser
   Ausgabe ein eigener mpv-Prozess. Die App steuert beide über mpvs JSON-Schnittstelle
   (Unix-Socket unter Linux, Named Pipe unter Windows). mpv bringt ffmpeg mit und liest
   damit alle gängigen Film- und Tonformate samt AC3 und DTS.
-- **Ausgabe 1 gibt den Takt vor.** Sie zeigt das Bild in einem eigenen Fenster. Wer dort
-  pausiert oder springt, nimmt alle anderen Ausgaben mit.
+- **Ausgabe 1 gibt den Takt vor.** Sie zeigt auch das Bild. Pause und Sprünge an ihr
+  nehmen alle anderen Ausgaben mit.
 - **Alle weiteren Ausgaben folgen.** Alle 100 ms vergleicht `player.rs` die Tonuhr
   (`audio-pts`) jeder Ausgabe mit der von Ausgabe 1. `sync.rs` entscheidet: kleine Abweichungen gleicht eine minimal
   geänderte Abspielgeschwindigkeit aus (höchstens 5 %, mit Tonhöhenkorrektur), große
@@ -43,11 +43,27 @@ Oberfläche (src/, TypeScript)          gleiche Oberfläche im Browser
 | `sync.rs` | Regelung: wann Geschwindigkeit, wann Sprung. Reine Funktionen. |
 | `player.rs` | Die Ausgaben, Laden, Wiedergabe, Versatz, Gerätetest. |
 | `source.rs` | Was eine Ausgabe spielt: Datei oder Stream. Prüft die Adresse. |
+| `picture.rs` | Der Bildbereich oben im App-Fenster, in den mpv zeichnet. |
 | `commands.rs` | Tauri-Commands, dünne Schicht. |
 | `http.rs` | REST-Schnittstelle und Auslieferung der Oberfläche ins Netzwerk. |
 | `files.rs` | Ordnerlisten für die Fernbedienung. |
 | `settings.rs` | Dauerhafte Einstellungen. |
 | `error.rs` | Fehlertyp mit den Meldungen für den Anwender. |
+
+## Bild im Fenster
+
+mpv kann in ein fremdes Fenster zeichnen (`--wid`). `picture.rs` legt dafür oben im
+App-Fenster einen eigenen Bereich an, über der Web-Oberfläche, und gibt dessen
+Fensternummer an Ausgabe 1. Der Bereich ist ein Stück GTK, kein Teil der Webseite;
+deshalb sitzt er immer ganz oben und fehlt in der Fernbedienung im Browser. Er ist so
+breit wie das Fenster, im Format 16:9, höchstens aber 35 % der Fensterhöhe, und
+verschwindet, wenn die Quelle kein Bild hat.
+
+Das geht unter Linux nur mit X11. Auf einem Wayland-Desktop läuft die App deshalb über
+XWayland (`GDK_BACKEND=x11`, gesetzt beim Start, wenn ein X-Server da ist), und mpv für
+Ausgabe 1 ebenfalls. Gibt es kein X11, öffnet mpv wie zuvor ein eigenes Fenster. Die
+dafür nötigen Crates `gtk` und `gdkx11` gibt es nur für Linux; Tauri bringt sie dort
+ohnehin mit.
 
 ## Streams
 
@@ -89,7 +105,9 @@ Die Installer baut GitHub Actions (`.github/workflows/build.yml`):
 
 ## Bekannte Grenzen
 
-- Das Bild erscheint in einem eigenen mpv-Fenster, nicht eingebettet im App-Fenster.
+- Unter Windows und auf Wayland ohne XWayland erscheint das Bild in einem eigenen
+  mpv-Fenster statt im App-Fenster.
+- Das Bild im App-Fenster hat keinen Vollbildmodus.
 - mpv muss vorhanden sein. Die Linux-Pakete (`.deb`, `.rpm`) verlangen es als
   Abhängigkeit; beim AppImage und unter Windows muss es selbst installiert werden
   (Windows: `mpv.exe` neben die Anwendung legen oder in den PATH aufnehmen).

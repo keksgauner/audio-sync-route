@@ -24,6 +24,12 @@ thiserror = "2"
 tiny_http = "0.12"
 ctrlc = { version = "3", features = ["termination"] }
 
+# The picture area inside the window is a native GTK widget. Tauri uses the
+# same crates on Linux, so nothing new is pulled in.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+gdkx11 = "0.19"
+
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1

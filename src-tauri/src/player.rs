@@ -99,6 +99,9 @@ pub struct MpvOptions {
     pub binary: PathBuf,
     /// Appended to every mpv start. Tests use it to run without picture and sound.
     pub extra_args: Vec<String>,
+    /// A window of the app that the first output draws the picture into.
+    /// Without one mpv opens a window of its own.
+    pub video_window: Option<u64>,
 }
 
 impl Default for MpvOptions {
@@ -106,6 +109,7 @@ impl Default for MpvOptions {
         Self {
             binary: locate_binary(),
             extra_args: Vec::new(),
+            video_window: None,
         }
     }
 }
@@ -393,6 +397,19 @@ impl Inner {
             "--audio-display=no".to_string(),
             "--title=AudioRoute – Bild".to_string(),
         ];
+        if let Some(window) = self.options.video_window.filter(|_| index == MASTER) {
+            args.push(format!("--wid={window}"));
+            // Inside the app its own controls apply; mpv's would compete with them.
+            args.extend(
+                [
+                    "--osc=no",
+                    "--input-default-bindings=no",
+                    "--input-vo-keyboard=no",
+                    "--cursor-autohide=no",
+                ]
+                .map(String::from),
+            );
+        }
         if source.is_stream() {
             // Keep the stream's own timestamps, see `Slot::start`.
             args.push("--rebase-start-time=no".to_string());
@@ -899,6 +916,18 @@ impl Player {
             inner.slots.remove(slot);
             Ok(())
         })
+    }
+
+    /// Sets the app window the first output draws into. Takes effect the next
+    /// time that output loads something.
+    pub fn set_video_window(&self, window: Option<u64>) {
+        lock(&self.inner).options.video_window = window;
+    }
+
+    /// Whether there is a picture to show right now.
+    pub fn shows_picture(&self) -> bool {
+        let state = self.state();
+        state.show_video && state.slots[MASTER].has_video
     }
 
     pub fn set_show_video(&self, show: bool) -> Result<PlayerState> {

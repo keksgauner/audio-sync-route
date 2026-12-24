@@ -507,6 +507,7 @@ fn missing_mpv_is_reported_as_such() {
     let player = Player::new(MpvOptions {
         binary: PathBuf::from("mpv-das-es-nicht-gibt"),
         extra_args: Vec::new(),
+        video_window: None,
     })
     .unwrap();
     assert!(matches!(player.devices(), Err(AppError::MpvNotFound)));

@@ -40,7 +40,7 @@ im Browser ausgehen. Skripte und `curl` sind davon nicht betroffen.
 | PATCH | `/api/slots/{n}` | beliebig aus `track`, `device`, `volume`, `muted`, `offsetMs` | Tonspur, Gerät, Lautstärke (0 bis 100), Stumm, Versatz in Millisekunden |
 | POST | `/api/slots` | – oder `{"empty": true}` | Ausgabe hinzufügen; sie übernimmt die Quelle von Ausgabe 1 mit einer noch freien Tonspur, mit `empty` bleibt sie leer |
 | DELETE | `/api/slots/{n}` | – | Ausgabe entfernen; spätere rücken auf. Nicht für Ausgabe 1 und nicht unter zwei Ausgaben (422) |
-| PUT | `/api/video` | `{"show": false}` | Bild ein- oder ausblenden |
+| PUT | `/api/video` | `{"show": false}` | Bild ein- oder ausblenden; die Oberfläche selbst nutzt das nicht mehr |
 | POST | `/api/play` | – | Wiedergabe starten |
 | POST | `/api/pause` | – | Anhalten |
 | POST | `/api/stop` | – | Anhalten und an den Anfang |
