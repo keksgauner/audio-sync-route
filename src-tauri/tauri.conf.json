@@ -14,8 +14,10 @@
     "windows": [
       {
         "title": "Audio Syncer",
-        "width": 800,
-        "height": 600
+        "width": 920,
+        "height": 860,
+        "minWidth": 380,
+        "minHeight": 480
       }
     ],
     "security": {
@@ -33,8 +35,15 @@
       "icons/icon.ico"
     ],
     "linux": {
-      "appimage": {
-        "bundleMediaFramework": true
+      "deb": {
+        "depends": [
+          "mpv"
+        ]
+      },
+      "rpm": {
+        "depends": [
+          "mpv"
+        ]
       }
     }
   }

@@ -1,0 +1,41 @@
+use serde::{Serialize, Serializer};
+
+/// Everything that can go wrong between the UI and mpv. The messages are shown
+/// to the user as they are, hence German.
+#[derive(Debug, thiserror::Error)]
+pub enum AppError {
+    #[error(
+        "Der Player mpv wurde nicht gefunden. Bitte mpv installieren (Linux: Paket „mpv“; Windows: mpv.exe neben die Anwendung legen)."
+    )]
+    MpvNotFound,
+    #[error("mpv konnte nicht gestartet werden: {0}")]
+    Spawn(std::io::Error),
+    #[error("Die Verbindung zu mpv ist abgebrochen: {0}")]
+    Ipc(#[from] std::io::Error),
+    #[error("mpv meldet einen Fehler: {0}")]
+    Mpv(String),
+    #[error("Unerwartete Antwort von mpv: {0}")]
+    Protocol(String),
+    #[error("Die Datei lässt sich nicht abspielen: {0}")]
+    Unreadable(String),
+    #[error("Die Datei enthält keine Tonspur: {0}")]
+    NoAudio(String),
+    #[error("Es ist noch keine Datei für Ausgabe A geladen.")]
+    NothingLoaded,
+    #[error("Unbekannte Ausgabe: {0}")]
+    BadSlot(usize),
+    #[error("Das Ausgabegerät lässt sich nicht öffnen: {0}")]
+    DeviceUnavailable(String),
+    #[error("Der Ordner lässt sich nicht lesen: {0}")]
+    Folder(String),
+    #[error("Interner Fehler: {0}")]
+    Internal(String),
+}
+
+impl Serialize for AppError {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+pub type Result<T> = std::result::Result<T, AppError>;

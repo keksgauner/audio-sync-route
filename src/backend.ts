@@ -1,0 +1,187 @@
+// The only module that talks to the backend. Inside the Tauri window it uses
+// `invoke`; in a browser on the local network it uses the REST API that the
+// application serves on the same origin.
+
+import { invoke } from '@tauri-apps/api/core';
+import { open } from '@tauri-apps/plugin-dialog';
+import type { DirListing, OutputDevice, PlayerState, RemoteInfo } from './types.ts';
+
+/** 0 is output A, 1 is output B. */
+export type SlotIndex = 0 | 1;
+
+export const isDesktop: boolean = '__TAURI_INTERNALS__' in window;
+
+/** The application could not be reached at all (browser remote only). */
+export class ConnectionError extends Error {
+  constructor() {
+    super('Keine Verbindung zur Anwendung.');
+    this.name = 'ConnectionError';
+  }
+}
+
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+interface Route {
+  method: Method;
+  path: string;
+  body?: Record<string, unknown>;
+}
+
+async function invokeCommand<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(command, args);
+  } catch (error) {
+    // Tauri rejects with the plain error string of the command.
+    throw new Error(typeof error === 'string' ? error : error instanceof Error ? error.message : String(error));
+  }
+}
+
+function errorText(payload: unknown): string | null {
+  if (typeof payload !== 'object' || payload === null || !('error' in payload)) return null;
+  return typeof payload.error === 'string' ? payload.error : null;
+}
+
+async function request<T>(route: Route): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(route.path, {
+      method: route.method,
+      headers: route.body ? { 'Content-Type': 'application/json' } : undefined,
+      body: route.body ? JSON.stringify(route.body) : undefined,
+      cache: 'no-store',
+    });
+  } catch {
+    throw new ConnectionError();
+  }
+  const text = await response.text();
+  let payload: unknown;
+  try {
+    payload = text === '' ? undefined : JSON.parse(text);
+  } catch {
+    payload = undefined;
+  }
+  if (!response.ok) {
+    throw new Error(errorText(payload) ?? `Die Anwendung meldet einen Fehler (HTTP ${response.status}).`);
+  }
+  return payload as T;
+}
+
+function call<T>(command: string, args: Record<string, unknown> | undefined, route: Route): Promise<T> {
+  return isDesktop ? invokeCommand<T>(command, args) : request<T>(route);
+}
+
+export function getState(): Promise<PlayerState> {
+  return call('get_state', undefined, { method: 'GET', path: '/api/state' });
+}
+
+export function listDevices(): Promise<OutputDevice[]> {
+  return call('list_devices', undefined, { method: 'GET', path: '/api/devices' });
+}
+
+/** Plays a short test tone on the device; resolves when the backend is done. */
+export async function testDevice(name: string): Promise<void> {
+  await call<unknown>('test_device', { name }, { method: 'POST', path: '/api/devices/test', body: { name } });
+}
+
+export function loadFile(slot: SlotIndex, path: string): Promise<PlayerState> {
+  return call('load_file', { slot, path }, { method: 'PUT', path: `/api/slots/${slot}/file`, body: { path } });
+}
+
+export function clearSlot(slot: SlotIndex): Promise<PlayerState> {
+  return call('clear_slot', { slot }, { method: 'DELETE', path: `/api/slots/${slot}/file` });
+}
+
+export function setTrack(slot: SlotIndex, track: number): Promise<PlayerState> {
+  return call('set_track', { slot, track }, { method: 'PATCH', path: `/api/slots/${slot}`, body: { track } });
+}
+
+export function setDevice(slot: SlotIndex, device: string): Promise<PlayerState> {
+  return call('set_device', { slot, device }, { method: 'PATCH', path: `/api/slots/${slot}`, body: { device } });
+}
+
+/** `volume` is 0..100. */
+export function setVolume(slot: SlotIndex, volume: number): Promise<PlayerState> {
+  return call('set_volume', { slot, volume }, { method: 'PATCH', path: `/api/slots/${slot}`, body: { volume } });
+}
+
+export function setMuted(slot: SlotIndex, muted: boolean): Promise<PlayerState> {
+  return call('set_muted', { slot, muted }, { method: 'PATCH', path: `/api/slots/${slot}`, body: { muted } });
+}
+
+/** Positive: output B starts later. Negative: output A starts later. */
+export function setOffset(offsetMs: number): Promise<PlayerState> {
+  return call('set_offset', { offsetMs }, { method: 'PUT', path: '/api/offset', body: { offsetMs } });
+}
+
+export function setShowVideo(show: boolean): Promise<PlayerState> {
+  return call('set_show_video', { show }, { method: 'PUT', path: '/api/video', body: { show } });
+}
+
+export function play(): Promise<PlayerState> {
+  return call('play', undefined, { method: 'POST', path: '/api/play' });
+}
+
+export function pause(): Promise<PlayerState> {
+  return call('pause', undefined, { method: 'POST', path: '/api/pause' });
+}
+
+export function stop(): Promise<PlayerState> {
+  return call('stop', undefined, { method: 'POST', path: '/api/stop' });
+}
+
+export function seek(seconds: number): Promise<PlayerState> {
+  return call('seek', { seconds }, { method: 'POST', path: '/api/seek', body: { seconds } });
+}
+
+/** Lists a folder on the computer that runs the application. `null` is the start folder. */
+export function listDir(path: string | null): Promise<DirListing> {
+  const query = path === null ? '' : `?path=${encodeURIComponent(path)}`;
+  return call('list_dir', { path }, { method: 'GET', path: `/api/files${query}` });
+}
+
+/** Desktop only: the remote control cannot switch itself on or off. */
+export function getRemote(): Promise<RemoteInfo> {
+  return invokeCommand('get_remote');
+}
+
+/** Desktop only. */
+export function setRemote(enabled: boolean): Promise<RemoteInfo> {
+  return invokeCommand('set_remote', { enabled });
+}
+
+const MEDIA_EXTENSIONS = [
+  'mkv', 'mp4', 'm4v', 'mov', 'avi', 'webm', 'ts',
+  'mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg', 'opus', 'ac3', 'dts', 'mka',
+];
+
+export type FilePicker = () => Promise<string | null>;
+
+let browserFilePicker: FilePicker | null = null;
+
+/**
+ * A browser has no access to the files of the computer that plays the audio,
+ * so there the interface supplies its own picker (built on `listDir`).
+ */
+export function setBrowserFilePicker(picker: FilePicker): void {
+  browserFilePicker = picker;
+}
+
+/** Lets the user choose a film or audio file. Resolves with its path, or null if cancelled. */
+export async function pickFile(): Promise<string | null> {
+  if (!isDesktop) {
+    if (!browserFilePicker) throw new Error('Die Dateiauswahl ist nicht verfügbar.');
+    return browserFilePicker();
+  }
+  try {
+    return await open({
+      multiple: false,
+      directory: false,
+      filters: [
+        { name: 'Film und Audio', extensions: MEDIA_EXTENSIONS },
+        { name: 'Alle Dateien', extensions: ['*'] },
+      ],
+    });
+  } catch (error) {
+    throw new Error(typeof error === 'string' ? error : error instanceof Error ? error.message : String(error));
+  }
+}

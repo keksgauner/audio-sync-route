@@ -1,14 +1,85 @@
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
+pub mod commands;
+pub mod error;
+pub mod files;
+pub mod http;
+pub mod mpv;
+pub mod player;
+pub mod settings;
+pub mod sync;
+
+use std::sync::Arc;
+
+use tauri::{Manager, RunEvent};
+
+use http::{Assets, DEFAULT_PORT, Remote};
+use player::{MpvOptions, Player};
+use settings::Settings;
+
+fn start() -> Result<(), Box<dyn std::error::Error>> {
+    let player = Arc::new(Player::new(MpvOptions::default())?);
+    // mpv runs as separate processes; they must not outlive the app, also when
+    // it is ended from outside (Ctrl+C, logout, `kill`).
+    let on_signal = Arc::clone(&player);
+    ctrlc::set_handler(move || {
+        on_signal.shutdown();
+        std::process::exit(0);
+    })?;
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(Arc::clone(&player))
+        .invoke_handler(tauri::generate_handler![
+            commands::get_state,
+            commands::list_devices,
+            commands::test_device,
+            commands::load_file,
+            commands::clear_slot,
+            commands::set_track,
+            commands::set_device,
+            commands::set_volume,
+            commands::set_muted,
+            commands::set_offset,
+            commands::set_show_video,
+            commands::play,
+            commands::pause,
+            commands::stop,
+            commands::seek,
+            commands::list_dir,
+            commands::get_remote,
+            commands::set_remote,
+        ])
+        .setup(move |app| {
+            // The remote control serves the UI files bundled into the app.
+            let handle = app.handle().clone();
+            let assets: Assets = Arc::new(move |path: &str| {
+                let asset = handle.asset_resolver().get(path.to_string())?;
+                Some((asset.bytes, asset.mime_type))
+            });
+            let remote = Arc::new(Remote::new(Arc::clone(&player), assets, DEFAULT_PORT));
+            let enabled = app
+                .path()
+                .app_config_dir()
+                .map(|dir| Settings::load(&dir).remote_enabled)
+                .unwrap_or(false);
+            if enabled {
+                remote.set_enabled(true);
+            }
+            app.manage(remote);
+            Ok(())
+        })
+        .build(tauri::generate_context!())?;
+    app.run(|handle, event| {
+        if let RunEvent::Exit = event {
+            handle.state::<Arc<Remote>>().set_enabled(false);
+            handle.state::<Arc<Player>>().shutdown();
+        }
+    });
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+    if let Err(error) = start() {
+        eprintln!("Audio Syncer konnte nicht gestartet werden: {error}");
+        std::process::exit(1);
+    }
 }

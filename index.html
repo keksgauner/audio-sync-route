@@ -17,79 +17,105 @@
     </header>
 
     <main>
-      <section class="track" data-track="0">
-        <div class="track-head">
-          <span class="badge a">A</span>
-          <label class="file-button">
-            Datei wählen
-            <input type="file" accept="audio/*,.wav,.flac,.mp3,.ogg,.m4a,.opus" hidden />
-          </label>
-          <span class="file-name">Keine Datei geladen</span>
-          <span class="file-meta expert-only"></span>
-        </div>
-        <canvas class="wave" height="96" aria-label="Wellenform Spur A"></canvas>
-        <div class="track-controls expert-only">
-          <label>Lautstärke <input class="volume" type="range" min="0" max="1.5" step="0.01" value="1" /></label>
-          <output class="volume-out">100 %</output>
-          <button class="toggle mute" type="button" aria-pressed="false">Stumm</button>
-          <button class="toggle solo" type="button" aria-pressed="false">Solo</button>
-        </div>
+      <div id="banner" class="banner" role="alert" hidden></div>
+
+      <section class="panel source" aria-label="Quelle">
+        <button id="open-file" class="primary" type="button" disabled>Film oder Audiodatei öffnen</button>
+        <span id="source-name" class="file-name">Keine Datei geladen</span>
       </section>
 
-      <section class="track" data-track="1">
-        <div class="track-head">
-          <span class="badge b">B</span>
-          <label class="file-button">
-            Datei wählen
-            <input type="file" accept="audio/*,.wav,.flac,.mp3,.ogg,.m4a,.opus" hidden />
-          </label>
-          <span class="file-name">Keine Datei geladen</span>
-          <span class="file-meta expert-only"></span>
+      <div id="slots" class="slots"></div>
+
+      <section class="panel offset expert-only" aria-labelledby="offset-title">
+        <h2 id="offset-title">Versatz</h2>
+        <label for="offset-ms">Versatz von Ausgabe B</label>
+        <div class="offset-row">
+          <button type="button" data-nudge="-100" aria-label="Versatz um 100 ms verringern">−100</button>
+          <button type="button" data-nudge="-10" aria-label="Versatz um 10 ms verringern">−10</button>
+          <span class="offset-value">
+            <input id="offset-ms" type="number" step="1" value="0" />
+            <span aria-hidden="true">ms</span>
+          </span>
+          <button type="button" data-nudge="10" aria-label="Versatz um 10 ms erhöhen">+10</button>
+          <button type="button" data-nudge="100" aria-label="Versatz um 100 ms erhöhen">+100</button>
+          <button type="button" id="offset-reset">Zurücksetzen</button>
         </div>
-        <canvas class="wave" height="96" aria-label="Wellenform Spur B"></canvas>
-        <div class="track-controls expert-only">
-          <label>Lautstärke <input class="volume" type="range" min="0" max="1.5" step="0.01" value="1" /></label>
-          <output class="volume-out">100 %</output>
-          <button class="toggle mute" type="button" aria-pressed="false">Stumm</button>
-          <button class="toggle solo" type="button" aria-pressed="false">Solo</button>
+        <p class="hint">Positiv: Ausgabe B startet später. Negativ: Ausgabe A startet später.</p>
+        <p id="drift" class="drift">Aktuelle Abweichung: –</p>
+
+        <div class="option">
+          <label class="check"><input id="show-video" type="checkbox" /> Bild anzeigen</label>
+          <p class="hint">Das Bild erscheint in einem eigenen Fenster auf dem Rechner.</p>
         </div>
+
+        <button id="refresh-devices" type="button">Geräte neu einlesen</button>
       </section>
 
-      <section class="panel sync">
-        <button id="detect" class="primary" type="button" disabled>Automatisch synchronisieren</button>
-        <p id="sync-status" role="status">Lade zwei Aufnahmen, um sie zu synchronisieren.</p>
-
-        <div class="offset expert-only">
-          <label for="offset-ms">Versatz von Spur B</label>
-          <div class="offset-row">
-            <button type="button" data-nudge="-10">−10</button>
-            <button type="button" data-nudge="-1">−1</button>
-            <input id="offset-ms" type="number" step="0.1" value="0" />
-            <span>ms</span>
-            <button type="button" data-nudge="1">+1</button>
-            <button type="button" data-nudge="10">+10</button>
-            <button type="button" id="offset-reset">Zurücksetzen</button>
-          </div>
-          <p class="hint">Positiv: Spur B startet später. Negativ: Spur A startet später.</p>
-          <label>
-            Suchbereich der Automatik
-            <select id="max-lag">
-              <option value="1000">± 1 s</option>
-              <option value="10000" selected>± 10 s</option>
-              <option value="60000">± 60 s</option>
-            </select>
-          </label>
-          <p id="confidence" class="hint"></p>
+      <section id="remote-panel" class="panel remote expert-only" aria-labelledby="remote-title" hidden>
+        <h2 id="remote-title">Fernbedienung im Netzwerk</h2>
+        <label class="check"><input id="remote-enabled" type="checkbox" /> Im lokalen Netzwerk erreichbar</label>
+        <div id="remote-details" hidden>
+          <ul id="remote-urls" class="urls"></ul>
+          <p class="hint">
+            Diese Adresse im Browser eines anderen Geräts im selben Netzwerk öffnen. Es gibt keine Anmeldung: Jeder im
+            Netzwerk kann die Wiedergabe steuern.
+          </p>
         </div>
+        <p id="remote-error" class="error-text" role="status"></p>
       </section>
 
-      <section class="panel transport">
+      <section class="panel transport" aria-label="Wiedergabe">
         <button id="play" class="primary" type="button" disabled>Wiedergabe</button>
         <button id="stop" type="button" disabled>Stopp</button>
-        <input id="position" type="range" min="0" max="1000" step="1" value="0" aria-label="Position" disabled />
-        <output id="time">0:00.0 / 0:00.0</output>
-        <label class="master">Gesamt <input id="master" type="range" min="0" max="1" step="0.01" value="1" /></label>
+        <input id="position" type="range" min="0" max="0" step="1" value="0" aria-label="Position" disabled />
+        <span id="time">0:00 / 0:00</span>
       </section>
     </main>
+
+    <dialog id="file-browser" aria-labelledby="browser-title">
+      <h2 id="browser-title">Datei auf dem Rechner wählen</h2>
+      <p id="browser-path" class="browser-path"></p>
+      <p id="browser-error" class="error-text" role="alert"></p>
+      <ul id="browser-list" class="browser-list"></ul>
+      <div class="dialog-actions">
+        <button id="browser-cancel" type="button">Abbrechen</button>
+      </div>
+    </dialog>
+
+    <template id="slot-template">
+      <section class="panel slot">
+        <h2 class="slot-head"><span class="badge" aria-hidden="true"></span><span class="slot-title"></span></h2>
+
+        <div class="field">
+          <label class="track-label">Tonspur</label>
+          <select class="track-select" disabled>
+            <option>Keine Datei geladen</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label class="device-label">Ausgabegerät</label>
+          <div class="device-row">
+            <select class="device-select" disabled></select>
+            <button class="test" type="button" disabled>Testton</button>
+          </div>
+          <p class="test-status" role="status"></p>
+        </div>
+
+        <div class="slot-expert expert-only">
+          <div class="file-row">
+            <span class="file-name slot-file">Keine Datei geladen</span>
+            <button class="own-file" type="button" disabled>Eigene Datei</button>
+            <button class="remove-file" type="button" disabled>Entfernen</button>
+          </div>
+          <div class="volume-row">
+            <label class="volume-label">Lautstärke</label>
+            <input class="volume" type="range" min="0" max="100" step="1" value="100" disabled />
+            <output class="volume-out">100 %</output>
+            <button class="toggle mute" type="button" aria-pressed="false" disabled>Stumm</button>
+          </div>
+        </div>
+      </section>
+    </template>
   </body>
 </html>

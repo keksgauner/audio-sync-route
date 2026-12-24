@@ -12,23 +12,12 @@ src-tauri/           Rust-Backend
   capabilities/      Tauri-Berechtigungen
 ```
 
-Geplante Gliederung des Backends, sobald die Module entstehen:
-
-```
-src-tauri/src/
-  commands.rs   Tauri-Commands (dünne Schicht)
-  audio/        Dekodieren, Geräte, Mixer, Resampling
-  sync/         Versatz-Erkennung
-  project/      Projektdatei lesen und schreiben
-  error.rs      Fehlertyp
-```
+Die Gliederung des Backends beschreibt `docs/architektur.md`.
 
 ## Was nicht ins Repository gehört
 
 - Build-Ergebnisse (`dist/`, `src-tauri/target/`) und `node_modules/`.
-- Audiodateien. Tests erzeugen ihre Signale selbst. Wird doch einmal eine echte
-  Aufnahme gebraucht, dann nur wenige Sekunden lang und unter
-  `src-tauri/tests/fixtures/`.
+- Audio- und Filmdateien. Tests erzeugen ihre Testdateien selbst (per ffmpeg).
 - Zugangsdaten, Schlüssel, Signier-Zertifikate. Die liegen als GitHub-Secrets vor.
 - Persönliche Editor-Einstellungen.
 
@@ -38,7 +27,7 @@ Pfade werden nie fest eingetragen, sondern über die Pfad-Schnittstelle von Taur
 
 | Daten | Linux | Windows |
 | --- | --- | --- |
-| Einstellungen | `~/.config/com.keksgauner.audiosyncer/` | `%APPDATA%\com.keksgauner.audiosyncer\` |
+| Einstellungen (`settings.json`) | `~/.config/com.keksgauner.audiosyncer/` | `%APPDATA%\com.keksgauner.audiosyncer\` |
 | Cache (z. B. berechnete Wellenformen) | `~/.cache/com.keksgauner.audiosyncer/` | `%LOCALAPPDATA%\com.keksgauner.audiosyncer\` |
 | Protokolle | im Datenverzeichnis unter `logs/` | im Datenverzeichnis unter `logs\` |
 

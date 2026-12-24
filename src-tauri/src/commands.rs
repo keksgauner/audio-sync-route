@@ -1,0 +1,129 @@
+//! Tauri commands: a thin layer over `Player`. They run on the blocking pool
+//! because talking to mpv can take a moment.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use tauri::{AppHandle, Manager, State};
+
+use crate::error::{AppError, Result};
+use crate::files::{self, DirListing};
+use crate::http::{Remote, RemoteInfo};
+use crate::mpv::protocol::OutputDevice;
+use crate::player::{Player, PlayerState};
+use crate::settings::Settings;
+
+type Shared<'a> = State<'a, Arc<Player>>;
+
+async fn blocking<T: Send + 'static>(
+    player: &Arc<Player>,
+    action: impl FnOnce(&Player) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let player = Arc::clone(player);
+    tauri::async_runtime::spawn_blocking(move || action(&player))
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn get_state(player: Shared<'_>) -> Result<PlayerState> {
+    Ok(player.state())
+}
+
+#[tauri::command]
+pub async fn list_devices(player: Shared<'_>) -> Result<Vec<OutputDevice>> {
+    blocking(&player, Player::devices).await
+}
+
+#[tauri::command]
+pub async fn test_device(player: Shared<'_>, name: String) -> Result<()> {
+    blocking(&player, move |p| p.test_device(&name)).await
+}
+
+#[tauri::command]
+pub async fn load_file(player: Shared<'_>, slot: usize, path: String) -> Result<PlayerState> {
+    blocking(&player, move |p| p.load(slot, &PathBuf::from(path))).await
+}
+
+#[tauri::command]
+pub async fn clear_slot(player: Shared<'_>, slot: usize) -> Result<PlayerState> {
+    blocking(&player, move |p| p.clear(slot)).await
+}
+
+#[tauri::command]
+pub async fn set_track(player: Shared<'_>, slot: usize, track: i64) -> Result<PlayerState> {
+    blocking(&player, move |p| p.set_track(slot, track)).await
+}
+
+#[tauri::command]
+pub async fn set_device(player: Shared<'_>, slot: usize, device: String) -> Result<PlayerState> {
+    blocking(&player, move |p| p.set_device(slot, &device)).await
+}
+
+#[tauri::command]
+pub async fn set_volume(player: Shared<'_>, slot: usize, volume: f64) -> Result<PlayerState> {
+    blocking(&player, move |p| p.set_volume(slot, volume)).await
+}
+
+#[tauri::command]
+pub async fn set_muted(player: Shared<'_>, slot: usize, muted: bool) -> Result<PlayerState> {
+    blocking(&player, move |p| p.set_muted(slot, muted)).await
+}
+
+#[tauri::command]
+pub async fn set_offset(player: Shared<'_>, offset_ms: f64) -> Result<PlayerState> {
+    blocking(&player, move |p| p.set_offset(offset_ms)).await
+}
+
+#[tauri::command]
+pub async fn set_show_video(player: Shared<'_>, show: bool) -> Result<PlayerState> {
+    blocking(&player, move |p| p.set_show_video(show)).await
+}
+
+#[tauri::command]
+pub async fn play(player: Shared<'_>) -> Result<PlayerState> {
+    blocking(&player, Player::play).await
+}
+
+#[tauri::command]
+pub async fn pause(player: Shared<'_>) -> Result<PlayerState> {
+    blocking(&player, Player::pause).await
+}
+
+#[tauri::command]
+pub async fn stop(player: Shared<'_>) -> Result<PlayerState> {
+    blocking(&player, Player::stop).await
+}
+
+#[tauri::command]
+pub async fn seek(player: Shared<'_>, seconds: f64) -> Result<PlayerState> {
+    blocking(&player, move |p| p.seek(seconds)).await
+}
+
+#[tauri::command]
+pub async fn list_dir(path: Option<String>) -> Result<DirListing> {
+    files::list_dir(path.as_deref().map(std::path::Path::new))
+}
+
+#[tauri::command]
+pub async fn get_remote(remote: State<'_, Arc<Remote>>) -> Result<RemoteInfo> {
+    Ok(remote.info())
+}
+
+/// Switches the remote control on or off and remembers the choice.
+#[tauri::command]
+pub async fn set_remote(
+    app: AppHandle,
+    remote: State<'_, Arc<Remote>>,
+    enabled: bool,
+) -> Result<RemoteInfo> {
+    let info = remote.set_enabled(enabled);
+    if let Ok(dir) = app.path().app_config_dir() {
+        Settings {
+            remote_enabled: info.enabled,
+        }
+        .save(&dir)
+        .map_err(|e| AppError::Internal(format!("Einstellung nicht gespeichert: {e}")))?;
+    }
+    Ok(info)
+}

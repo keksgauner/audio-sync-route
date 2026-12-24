@@ -1,0 +1,169 @@
+// Pure display helpers. No DOM and no Tauri imports, so Node can run this file
+// directly in the tests.
+
+import type { AudioTrack, OutputDevice } from './types.ts';
+
+/** Name the backend uses for "whatever the system default output is". */
+export const AUTO_DEVICE = 'auto';
+
+/** `m:ss` below one hour, `h:mm:ss` from one hour on. */
+export function formatTime(seconds: number): string {
+  const total = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = String(total % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
+// Film files carry ISO 639-2 codes. Intl resolves the "T" variants (deu, fra)
+// everywhere, but not every runtime knows the bibliographic "B" variants.
+const BIBLIOGRAPHIC_CODES: Record<string, string> = {
+  alb: 'sq',
+  arm: 'hy',
+  baq: 'eu',
+  bur: 'my',
+  chi: 'zh',
+  cze: 'cs',
+  dut: 'nl',
+  fre: 'fr',
+  geo: 'ka',
+  ger: 'de',
+  gre: 'el',
+  ice: 'is',
+  mac: 'mk',
+  mao: 'mi',
+  may: 'ms',
+  per: 'fa',
+  rum: 'ro',
+  slo: 'sk',
+  tib: 'bo',
+  wel: 'cy',
+};
+
+const displayNamesCache = new Map<string, Intl.DisplayNames | null>();
+
+function displayNames(locale: string): Intl.DisplayNames | null {
+  let names = displayNamesCache.get(locale);
+  if (names === undefined) {
+    try {
+      names = new Intl.DisplayNames([locale], { type: 'language', fallback: 'none' });
+    } catch {
+      names = null;
+    }
+    displayNamesCache.set(locale, names);
+  }
+  return names;
+}
+
+function languageTag(code: string | null | undefined): string | null {
+  const raw = (code ?? '').trim().toLowerCase().replace(/_/g, '-');
+  if (raw === '' || raw === 'und') return null;
+  return BIBLIOGRAPHIC_CODES[raw] ?? raw;
+}
+
+function nameIn(locale: string, tag: string): string | null {
+  try {
+    const name = displayNames(locale)?.of(tag);
+    // Some runtimes hand the code back instead of reporting "unknown".
+    if (!name || name.toLowerCase() === tag) return null;
+    return name;
+  } catch {
+    // Intl throws for strings that are not a well-formed language tag.
+    return null;
+  }
+}
+
+/** German display name of a language code, or null if there is none. */
+export function languageName(code: string | null | undefined): string | null {
+  const tag = languageTag(code);
+  return tag === null ? null : nameIn('de', tag);
+}
+
+export function channelLabel(channels: number | null | undefined): string | null {
+  if (channels === null || channels === undefined || !Number.isFinite(channels) || channels <= 0) return null;
+  switch (channels) {
+    case 1:
+      return 'Mono';
+    case 2:
+      return 'Stereo';
+    case 6:
+      return '5.1';
+    case 8:
+      return '7.1';
+    default:
+      return `${channels} Kanäle`;
+  }
+}
+
+/** True if the title only repeats the language ("Deutsch", "German", "English"). */
+function titleRepeatsLanguage(title: string, lang: string | null): boolean {
+  const tag = languageTag(lang);
+  if (tag === null) return false;
+  const wanted = title.toLowerCase();
+  // German, English and the language's own name cover what muxers usually write.
+  return ['de', 'en', tag].some((locale) => nameIn(locale, tag)?.toLowerCase() === wanted);
+}
+
+/** Label of an audio track for the track select. `index` is its position in the list. */
+export function trackLabel(track: AudioTrack, index: number): string {
+  const language = languageName(track.lang);
+  const title = track.title?.trim() || null;
+  const parts: string[] = [];
+  if (language !== null) {
+    parts.push(language);
+    if (title !== null && !titleRepeatsLanguage(title, track.lang)) parts.push(title);
+  } else {
+    parts.push(title ?? `Spur ${index + 1}`);
+  }
+  const codec = track.codec?.trim();
+  if (codec) parts.push(codec.toUpperCase());
+  const channels = channelLabel(track.channels);
+  if (channels !== null) parts.push(channels);
+  return parts.join(' · ');
+}
+
+export function deviceLabel(device: OutputDevice): string {
+  if (device.name === AUTO_DEVICE) return 'Systemstandard';
+  return device.description.trim() || device.name;
+}
+
+/**
+ * Devices to offer in a select. Simple mode hides the ones the backend does
+ * not mark as preferred, but never a device that is currently in use.
+ */
+export function visibleDevices(devices: OutputDevice[], expert: boolean, selected: string[]): OutputDevice[] {
+  if (expert) return devices;
+  return devices.filter((device) => device.preferred || selected.includes(device.name));
+}
+
+export interface DeviceOption {
+  value: string;
+  label: string;
+}
+
+/**
+ * Options of the device select of one output: the system default first, then
+ * the visible devices. `current` is the device of this output; if it is no
+ * longer in the list (unplugged) it still gets an option, so the select can
+ * show what the backend reports. `selected` are the devices of both outputs.
+ */
+export function deviceOptions(devices: OutputDevice[], expert: boolean, selected: string[], current: string): DeviceOption[] {
+  const auto = devices.find((device) => device.name === AUTO_DEVICE) ?? { name: AUTO_DEVICE, description: '', preferred: true };
+  const others = visibleDevices(devices, expert, selected).filter((device) => device.name !== AUTO_DEVICE);
+  const options = [auto, ...others].map((device) => {
+    const label = deviceLabel(device);
+    const technical = expert && device.name !== AUTO_DEVICE && device.name !== label;
+    return { value: device.name, label: technical ? `${label} (${device.name})` : label };
+  });
+  if (!options.some((option) => option.value === current)) {
+    options.push({ value: current, label: `${current} (nicht verfügbar)` });
+  }
+  return options;
+}
+
+/** German number formatting with at most one decimal, e.g. "0,4 ms". */
+export function formatMs(ms: number): string {
+  // Adding 0 turns -0 into 0, so tiny negative values do not print as "-0".
+  const rounded = Math.round(ms * 10) / 10 + 0;
+  return `${rounded.toLocaleString('de-DE', { maximumFractionDigits: 1 })} ms`;
+}

@@ -11,14 +11,12 @@
 - Kein `unwrap()` und kein `expect()` außerhalb von Tests. Fehler laufen über einen
   eigenen Fehlertyp (`thiserror`) und werden als `Result` bis zum Tauri-Command gereicht.
 - Kein `unsafe` ohne Kommentar, der begründet, warum es korrekt ist.
-- **Audio-Callback ist echtzeitkritisch:** dort keine Speicheranforderung, keine Locks,
-  keine Datei- oder Netzwerkzugriffe, kein Logging. Daten gehen über lock-freie
-  Ringpuffer oder Atomics hinein und heraus.
-- Zeitangaben intern in Samples (`u64`/`i64`) rechnen, nicht in Gleitkomma-Sekunden.
-  Millisekunden nur an der Grenze zur Oberfläche.
-- Rechenlogik (Versatz-Erkennung, Mixer, Resampling) hängt nicht von Tauri oder von
+- Zeiten intern in Sekunden als `f64`, so wie mpv sie liefert. Millisekunden nur beim
+  Versatz und an der Grenze zur Oberfläche.
+- Rechenlogik (Regelung, Nachrichtenformat) hängt nicht von Tauri, mpv oder
   Audiogeräten ab, damit sie ohne Hardware testbar bleibt.
-- Tauri-Commands sind dünn: Eingaben prüfen, Kern aufrufen, Ergebnis zurückgeben.
+- Tauri-Commands und REST-Routen sind dünn: Eingaben prüfen, `Player` aufrufen,
+  Ergebnis zurückgeben. Jede Funktion gibt es auf beiden Wegen.
 
 ## TypeScript (`src/`)
 
@@ -30,9 +28,9 @@
 
 ## Tests
 
-- Jede Rechenlogik bekommt Unit-Tests mit erzeugten Signalen (z. B. Sinus, Rauschen
-  mit bekanntem Versatz), nicht mit eingecheckten Audiodateien.
-- Tests dürfen kein Audiogerät voraussetzen; die CI hat keines.
+- Jede Rechenlogik bekommt Unit-Tests.
+- Tests dürfen kein Audiogerät und kein Bild voraussetzen; die CI hat keines. Tests mit
+  echtem mpv laufen mit `--vo=null --ao=null` und sind als `ignored` markiert.
 - Ein behobener Fehler bekommt einen Test, der ihn vorher gezeigt hätte.
 
 ## Abhängigkeiten

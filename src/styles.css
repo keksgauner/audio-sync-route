@@ -9,7 +9,9 @@
   --accent-text: #ffffff;
   --a: #0e9f8e;
   --b: #d97706;
-  --wave-bg: #eef0f4;
+  --ok: #0f7a4f;
+  --alert: #b42318;
+  --alert-bg: #fdecea;
   font-family: system-ui, "Segoe UI", sans-serif;
   font-size: 15px;
 }
@@ -25,11 +27,15 @@
     --accent-text: #0b1020;
     --a: #2dd4bf;
     --b: #fbbf24;
-    --wave-bg: #171a20;
+    --ok: #4ade80;
+    --alert: #ff9b8f;
+    --alert-bg: #3a1d1b;
   }
 }
 
 * { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
 
 body {
   margin: 0;
@@ -43,12 +49,16 @@ header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
   padding: 12px 20px;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
 }
 
 h1 { margin: 0; font-size: 1.15rem; font-weight: 600; }
+h2 { margin: 0 0 10px; font-size: 1rem; font-weight: 600; }
+p { margin: 0; }
 
 main {
   max-width: 980px;
@@ -58,25 +68,54 @@ main {
   gap: 12px;
 }
 
-.track, .panel {
+.panel {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 12px 14px;
+  /* Lets long file names and device names wrap instead of widening the grid. */
+  min-width: 0;
 }
 
-.track.dragover { outline: 2px dashed var(--accent); outline-offset: -4px; }
+.banner {
+  border: 1px solid var(--alert);
+  border-radius: 10px;
+  background: var(--alert-bg);
+  color: var(--alert);
+  padding: 10px 14px;
+  display: grid;
+  gap: 4px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
 
-.track-head, .track-controls, .transport, .offset-row {
+.source, .transport, .offset-row, .device-row, .file-row, .volume-row, .dialog-actions {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
 }
 
+.file-name { font-weight: 500; overflow-wrap: anywhere; min-width: 0; }
+.hint { color: var(--muted); font-size: 0.87rem; margin: 6px 0 0; }
+.error-text { color: var(--alert); overflow-wrap: anywhere; }
+.error-text:empty { display: none; }
+
+/* ---- Outputs ---- */
+
+.slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 12px;
+}
+
+.slot { display: grid; gap: 12px; align-content: start; }
+.slot-head { display: flex; align-items: center; gap: 10px; margin: 0; }
+
 .badge {
   width: 26px;
   height: 26px;
+  flex: none;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -86,26 +125,31 @@ main {
 .badge.a { background: var(--a); }
 .badge.b { background: var(--b); }
 
-.file-name { font-weight: 500; overflow-wrap: anywhere; }
-.file-meta, .hint, #sync-status { color: var(--muted); }
-.file-meta { margin-left: auto; font-size: 0.87rem; font-variant-numeric: tabular-nums; }
-.hint { margin: 6px 0; font-size: 0.87rem; }
+.field { min-width: 0; }
+.field > label, .offset > label { display: block; margin-bottom: 4px; font-size: 0.87rem; color: var(--muted); }
+.field select { width: 100%; }
+.device-row select { flex: 1 1 200px; width: auto; min-width: 0; }
 
-.wave {
-  display: block;
-  width: 100%;
-  height: 96px;
-  margin: 10px 0 2px;
-  border-radius: 6px;
-  background: var(--wave-bg);
-  cursor: pointer;
+/* Stays in the layout while empty (a live region must exist before its text
+   arrives) but takes no room then. */
+.test-status { font-size: 0.87rem; overflow-wrap: anywhere; }
+.test-status:not(:empty) { margin-top: 6px; }
+.test-status.ok { color: var(--ok); }
+.test-status.failed { color: var(--alert); }
+
+.slot-expert {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
+.file-row .file-name { flex: 1 1 140px; }
+.volume-row .volume { flex: 1 1 120px; min-width: 0; }
+.volume-out { width: 6ch; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
 
-.track-controls { margin-top: 8px; }
-.track-controls label, .master, .offset label { display: flex; align-items: center; gap: 8px; }
-.volume-out { width: 6ch; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
+/* ---- Controls ---- */
 
-button, .file-button, select, input[type="number"] {
+button, select, input[type="number"] {
   font: inherit;
   color: inherit;
   background: var(--panel);
@@ -113,10 +157,11 @@ button, .file-button, select, input[type="number"] {
   border-radius: 7px;
   padding: 6px 12px;
 }
-button, .file-button { cursor: pointer; }
-button:hover:not(:disabled), .file-button:hover { border-color: var(--accent); }
-button:disabled { opacity: 0.5; cursor: default; }
-button:focus-visible, .file-button:focus-within, input:focus-visible, select:focus-visible {
+select { max-width: 100%; text-overflow: ellipsis; }
+button { cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled, select:disabled, input:disabled { opacity: 0.5; cursor: default; }
+button:focus-visible, input:focus-visible, select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -139,14 +184,114 @@ button.primary {
 .segmented button:first-child { border-radius: 7px 0 0 7px; }
 .segmented button:last-child { border-radius: 0 7px 7px 0; border-left: 0; }
 
-.sync #sync-status { margin: 10px 0 0; }
-[data-mode="simple"] .sync { text-align: center; }
-[data-mode="simple"] #detect { font-size: 1.1rem; padding: 12px 28px; }
-
-.offset { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
-.offset-row { margin-top: 6px; }
-#offset-ms { width: 12ch; text-align: right; font-variant-numeric: tabular-nums; }
-
-#position { flex: 1 1 200px; }
-#time { font-variant-numeric: tabular-nums; min-width: 15ch; text-align: right; }
 input[type="range"] { accent-color: var(--accent); }
+input[type="checkbox"] { accent-color: var(--accent); width: 1.1em; height: 1.1em; margin: 0; }
+.check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+
+/* ---- Offset ---- */
+
+.offset-row { margin-top: 6px; }
+.offset-value { display: inline-flex; align-items: center; gap: 6px; }
+#offset-ms { width: 11ch; text-align: right; font-variant-numeric: tabular-nums; }
+.drift { margin-top: 8px; font-variant-numeric: tabular-nums; }
+.option { margin: 14px 0; padding-top: 12px; border-top: 1px solid var(--border); }
+
+/* ---- Remote control ---- */
+
+.urls { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
+.urls code {
+  font-size: 1rem;
+  user-select: all;
+  -webkit-user-select: all;
+  overflow-wrap: anywhere;
+}
+.remote .error-text { margin-top: 8px; }
+
+/* ---- Transport ---- */
+
+#play { min-width: 12ch; }
+#position { flex: 1 1 200px; min-width: 0; }
+#time { font-variant-numeric: tabular-nums; min-width: 13ch; text-align: right; }
+
+/* ---- File browser (browser remote only) ---- */
+
+dialog {
+  width: min(640px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+}
+dialog[open] { display: flex; flex-direction: column; gap: 10px; }
+dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+dialog h2 { margin: 0; }
+
+.browser-path { color: var(--muted); font-size: 0.87rem; overflow-wrap: anywhere; }
+
+.browser-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  flex: 1 1 auto;
+  min-height: 120px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+.browser-note { padding: 8px; color: var(--muted); }
+
+.entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px;
+  border-color: transparent;
+  text-align: left;
+}
+.entry:focus-visible { outline-offset: -2px; }
+.entry-name { overflow-wrap: anywhere; min-width: 0; }
+.entry.dir .entry-name, .entry.up .entry-name { font-weight: 600; }
+
+/* Small drawn markers instead of icon files: folder, sheet, arrow up. */
+.entry::before { content: ""; flex: none; width: 16px; height: 12px; border-radius: 2px; }
+.entry.dir::before { background: var(--accent); }
+.entry.file::before { width: 11px; height: 14px; margin: 0 2.5px; border: 1.5px solid var(--muted); }
+.entry.up::before {
+  width: 8px;
+  height: 8px;
+  margin: 4px 4px 0;
+  border-radius: 0;
+  border-left: 2px solid var(--muted);
+  border-top: 2px solid var(--muted);
+  transform: rotate(45deg);
+}
+
+.dialog-actions { justify-content: flex-end; }
+
+/* ---- Phone width (remote control) ---- */
+
+@media (max-width: 560px) {
+  header { padding: 10px 12px; }
+  main { padding: 12px 12px 24px; }
+
+  .source { flex-direction: column; align-items: stretch; }
+  select, .device-row select { width: 100%; flex: 1 1 100%; }
+  button { padding: 9px 12px; }
+
+  /* Name on its own line, the buttons below it. */
+  .file-row .file-name { flex-basis: 100%; }
+  /* Label above, so slider, readout and mute button share one line. */
+  .volume-row .volume-label { flex-basis: 100%; margin-bottom: -4px; }
+
+  /* Value on top, the four step buttons in one row, reset below. */
+  .offset-row { display: grid; grid-template-columns: repeat(4, 1fr); }
+  .offset-value { grid-column: 1 / -1; order: -1; }
+  .offset-value input { flex: 1 1 auto; width: auto; min-width: 0; }
+  #offset-reset { grid-column: 1 / -1; }
+
+  .transport #position { order: 3; flex-basis: 100%; }
+  .transport #time { margin-left: auto; }
+}

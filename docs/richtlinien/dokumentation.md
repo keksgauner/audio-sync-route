@@ -14,6 +14,7 @@
 | --- | --- |
 | Was die App ist, wie man sie startet und baut | `README.md` |
 | Aufbau, Datenfluss, Audio-Pfad | `docs/architektur.md` |
+| REST-Schnittstelle | `docs/rest-api.md` |
 | Bedienung für Anwender | `docs/benutzung.md` |
 | Entscheidungen mit Begründung | `docs/entscheidungen/NNNN-titel.md` |
 | Regeln für die Arbeit am Projekt | `docs/richtlinien/` |
@@ -32,9 +33,8 @@ ersetzt die alte und verweist auf sie.
 ## Kommentare im Code
 
 - Rust: öffentliche Typen und Funktionen bekommen `///`-Kommentare; bei Zeit- und
-  Pegelwerten gehört die Einheit dazu (Samples, Millisekunden, dB).
+  Pegelwerten gehört die Einheit dazu (Sekunden, Millisekunden, Prozent).
 - Kommentare erklären das Warum, nicht das Was.
-- Jede echtzeitkritische Funktion ist als solche gekennzeichnet.
 
 ## Changelog
 
