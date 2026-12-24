@@ -8,11 +8,23 @@ use serde::{Deserialize, Serialize};
 
 const FILE_NAME: &str = "settings.json";
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     /// Whether the remote control is reachable from the local network.
     pub remote_enabled: bool,
+    /// Whether a film's picture is shown.
+    pub show_video: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            // Without a login the remote control stays off until asked for.
+            remote_enabled: false,
+            show_video: true,
+        }
+    }
 }
 
 impl Settings {
@@ -22,6 +34,13 @@ impl Settings {
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default()
+    }
+
+    /// Changes the saved settings in `dir` and leaves the others as they are.
+    pub fn update(dir: &Path, change: impl FnOnce(&mut Self)) -> io::Result<()> {
+        let mut settings = Self::load(dir);
+        change(&mut settings);
+        settings.save(dir)
     }
 
     /// Writes to a temporary file first, so a crash never leaves half a file behind.
@@ -49,6 +68,7 @@ mod tests {
         let dir = scratch("round-trip");
         let settings = Settings {
             remote_enabled: true,
+            show_video: false,
         };
         settings.save(&dir).unwrap();
         assert_eq!(Settings::load(&dir), settings);
@@ -63,6 +83,35 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("settings.json"), b"{ kaputt").unwrap();
         assert_eq!(Settings::load(&dir), Settings::default());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn remote_is_off_and_picture_on_until_changed() {
+        let defaults = Settings::default();
+        assert!(!defaults.remote_enabled);
+        assert!(defaults.show_video);
+        // A file from before the picture setting existed keeps the picture on.
+        let dir = scratch("older");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("settings.json"), br#"{"remoteEnabled":true}"#).unwrap();
+        let loaded = Settings::load(&dir);
+        assert!(loaded.remote_enabled && loaded.show_video);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn changing_one_setting_keeps_the_other() {
+        let dir = scratch("update");
+        Settings::update(&dir, |s| s.remote_enabled = true).unwrap();
+        Settings::update(&dir, |s| s.show_video = false).unwrap();
+        assert_eq!(
+            Settings::load(&dir),
+            Settings {
+                remote_enabled: true,
+                show_video: false,
+            }
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
 

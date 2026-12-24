@@ -21,7 +21,8 @@ For Linux and Windows. The app's interface is in German.
 2. Pick the audio track (language) and the device for each output.
 3. Check with the test melody (the note button) that the device plays. Every output has
    its own short melody, so you can tell them apart.
-4. Press play. All outputs run together, and the picture appears above the outputs.
+4. Press play. All outputs run together, and the picture appears in a box above the
+   outputs. It can be switched off in the settings.
 
 ## What else it does
 

@@ -142,6 +142,11 @@ export function moveSlot(slot: SlotIndex, to: SlotIndex): Promise<PlayerState> {
   return call('move_slot', { slot, to }, { method: 'POST', path: `/api/slots/${slot}/move`, body: { to } });
 }
 
+/** Shows or hides the film's picture. The desktop app remembers the choice. */
+export function setShowVideo(show: boolean): Promise<PlayerState> {
+  return call('set_show_video', { show }, { method: 'PUT', path: '/api/video', body: { show } });
+}
+
 export function play(): Promise<PlayerState> {
   return call('play', undefined, { method: 'POST', path: '/api/play' });
 }

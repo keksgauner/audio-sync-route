@@ -236,6 +236,9 @@ const sourcePanel = $('#source-panel');
 const openMenu = $<HTMLDetailsElement>('#open-menu');
 const openSummary = $('#open-summary');
 const pictureBox = $('#picture');
+const picturePanel = $('#picture-panel');
+const pictureSetting = $('#picture-setting');
+const showVideoInput = $<HTMLInputElement>('#show-video');
 const transportBar = $('.transport');
 const openFilmButton = $<HTMLButtonElement>('#open-film');
 const openFilesButton = $<HTMLButtonElement>('#open-files');
@@ -1375,7 +1378,9 @@ function renderSource(current: PlayerState | null): void {
   setAttr(openSummary, 'aria-disabled', String(current === null || busy));
   if (busy) openMenu.open = false;
   // The picture takes its place above the outputs as soon as there is one.
-  pictureBox.hidden = !(pictureEmbedded && current !== null && current.showVideo && current.slots[0]?.hasVideo === true);
+  picturePanel.hidden = !(pictureEmbedded && current !== null && current.showVideo && current.slots[0]?.hasVideo === true);
+  showVideoInput.disabled = current === null;
+  if (current !== null && !showVideoPending) showVideoInput.checked = current.showVideo;
   sourceBusy.hidden = progress === null;
   setAttr(sourcePanel, 'aria-busy', String(progress !== null));
   if (current === null) return;
@@ -1435,6 +1440,17 @@ openMenu.addEventListener('keydown', (event) => {
 
 // ---- Picture ----
 
+/** A change of the picture setting is on its way; polls must not flip the box back meanwhile. */
+let showVideoPending = false;
+showVideoInput.addEventListener('change', () => {
+  const show = showVideoInput.checked;
+  showVideoPending = true;
+  void run(() => backend.setShowVideo(show)).finally(() => {
+    showVideoPending = false;
+    render();
+  });
+});
+
 /** Set once the app says it can draw the picture into its own window. */
 let pictureEmbedded = false;
 let reportedPicture = '';
@@ -1448,7 +1464,7 @@ const PICTURE_MIN_VISIBLE = 48;
  */
 function pictureRect(): backend.PictureRect {
   const none = { x: 0, y: 0, width: 0, height: 0, clipTop: 0, clipBottom: 0 };
-  if (pictureBox.hidden || shownView !== 'playback' || openMenu.open) return none;
+  if (picturePanel.hidden || shownView !== 'playback' || openMenu.open) return none;
   if (document.querySelector('dialog[open]') !== null) return none;
   const box = pictureBox.getBoundingClientRect();
   // Scrolled partly out of view, the picture is cut off, not squeezed.
@@ -1520,6 +1536,8 @@ if (backend.isDesktop) {
     }
   });
   remotePanel.hidden = false;
+  // The picture only exists on the machine the app runs on.
+  pictureSetting.hidden = false;
   remoteInput.addEventListener('change', () => {
     const enabled = remoteInput.checked;
     void updateRemote(() => backend.setRemote(enabled));

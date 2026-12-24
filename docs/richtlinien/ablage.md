@@ -27,8 +27,8 @@ Pfade werden nie fest eingetragen, sondern über die Pfad-Schnittstelle von Taur
 
 | Daten | Linux | Windows |
 | --- | --- | --- |
-| Einstellungen (`settings.json`) | `~/.config/com.keksgauner.audioroute/` | `%APPDATA%\com.keksgauner.audioroute\` |
-| Cache (z. B. berechnete Wellenformen) | `~/.cache/com.keksgauner.audioroute/` | `%LOCALAPPDATA%\com.keksgauner.audioroute\` |
+| Einstellungen (`settings.json`) | `~/.config/de.keksgauner.audioroute/` | `%APPDATA%\de.keksgauner.audioroute\` |
+| Cache (z. B. berechnete Wellenformen) | `~/.cache/de.keksgauner.audioroute/` | `%LOCALAPPDATA%\de.keksgauner.audioroute\` |
 | Protokolle | im Datenverzeichnis unter `logs/` | im Datenverzeichnis unter `logs\` |
 
 - Der Cache darf jederzeit gelöscht werden; die App baut ihn neu auf.

@@ -91,8 +91,19 @@ pub async fn move_slot(player: Shared<'_>, slot: usize, to: usize) -> Result<Pla
 }
 
 #[tauri::command]
-pub async fn set_show_video(player: Shared<'_>, show: bool) -> Result<PlayerState> {
-    blocking(&player, move |p| p.set_show_video(show)).await
+pub async fn set_show_video(app: AppHandle, player: Shared<'_>, show: bool) -> Result<PlayerState> {
+    let state = blocking(&player, move |p| p.set_show_video(show)).await?;
+    remember(&app, |settings| settings.show_video = show)?;
+    Ok(state)
+}
+
+/// Saves a changed setting for the next start.
+fn remember(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Result<()> {
+    let Ok(dir) = app.path().app_config_dir() else {
+        return Ok(());
+    };
+    Settings::update(&dir, change)
+        .map_err(|e| AppError::Internal(format!("Einstellung nicht gespeichert: {e}")))
 }
 
 #[tauri::command]
@@ -156,12 +167,6 @@ pub async fn set_remote(
     enabled: bool,
 ) -> Result<RemoteInfo> {
     let info = remote.set_enabled(enabled);
-    if let Ok(dir) = app.path().app_config_dir() {
-        Settings {
-            remote_enabled: info.enabled,
-        }
-        .save(&dir)
-        .map_err(|e| AppError::Internal(format!("Einstellung nicht gespeichert: {e}")))?;
-    }
+    remember(&app, |settings| settings.remote_enabled = info.enabled)?;
     Ok(info)
 }

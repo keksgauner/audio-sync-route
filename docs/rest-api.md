@@ -42,7 +42,7 @@ im Browser ausgehen. Skripte und `curl` sind davon nicht betroffen.
 | POST | `/api/slots` | – oder `{"empty": true}` | Ausgabe hinzufügen; sie übernimmt die Quelle von Ausgabe 1 mit einer noch freien Tonspur, mit `empty` bleibt sie leer |
 | POST | `/api/slots/{n}/move` | `{"to": 1}` | Ausgabe an eine andere Stelle setzen; die dazwischen rücken auf. Nicht für und nicht vor Ausgabe 1 (422) |
 | DELETE | `/api/slots/{n}` | – | Ausgabe entfernen; spätere rücken auf. Nicht für Ausgabe 1 und nicht unter zwei Ausgaben (422) |
-| PUT | `/api/video` | `{"show": false}` | Bild ein- oder ausblenden; die Oberfläche selbst nutzt das nicht mehr |
+| PUT | `/api/video` | `{"show": false}` | Bild ein- oder ausblenden. Die App merkt sich nur die Wahl aus ihren eigenen Einstellungen, nicht die über diese Adresse |
 | POST | `/api/play` | – | Wiedergabe starten |
 | POST | `/api/pause` | – | Anhalten |
 | POST | `/api/stop` | – | Anhalten und an den Anfang |

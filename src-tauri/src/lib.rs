@@ -63,13 +63,17 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
                 Some((asset.bytes, asset.mime_type))
             });
             let remote = Arc::new(Remote::new(Arc::clone(&player), assets, DEFAULT_PORT));
-            let enabled = app
+            let settings = app
                 .path()
                 .app_config_dir()
-                .map(|dir| Settings::load(&dir).remote_enabled)
-                .unwrap_or(false);
-            if enabled {
+                .map(|dir| Settings::load(&dir))
+                .unwrap_or_default();
+            if settings.remote_enabled {
                 remote.set_enabled(true);
+            }
+            if !settings.show_video {
+                // Nothing is loaded yet, so this only sets the choice.
+                let _ = player.set_show_video(false);
             }
             app.manage(remote);
             if let Some(window) = app.get_webview_window("main") {

@@ -67,6 +67,8 @@ ist damit kein Teil der Webseite, sondern liegt über ihr:
   offen ist und in den Einstellungen meldet die Oberfläche deshalb „kein Platz“, und
   das Bild verschwindet so lange.
 - In der Fernbedienung im Browser gibt es kein Bild.
+- In den Einstellungen lässt sich das Bild abschalten (`show_video` in `settings.json`).
+  mpv spielt dann ohne Bildspur, das Feld verschwindet.
 
 Das geht unter Linux nur mit X11. Auf einem Wayland-Desktop läuft die App deshalb über
 XWayland (`GDK_BACKEND=x11`, gesetzt beim Start, wenn ein X-Server da ist), und mpv für
