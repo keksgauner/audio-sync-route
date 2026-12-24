@@ -710,6 +710,8 @@ interface SlotView {
   clearFileButton: HTMLButtonElement | null;
   /** Not on the first output. */
   removeSlotButton: HTMLButtonElement | null;
+  /** Not on the first output: it sets the clock and stays first. */
+  moveSlotButton: HTMLButtonElement | null;
   volume: HTMLInputElement;
   volumeOut: HTMLOutputElement;
   muteButton: HTMLButtonElement;
@@ -766,6 +768,53 @@ async function changeSlots(command: () => Promise<PlayerState>, slow = false): P
     changingSlots = false;
     render();
   }
+}
+
+// ---- Moving an output to another place ----
+
+/** The output being dragged by its handle, and the row it is over. */
+let slotDrag: { from: SlotIndex; target: SlotIndex; pointerId: number } | null = null;
+
+/** The row at this height of the window, among the outputs that can move. */
+function rowAt(y: number): SlotIndex {
+  let row = 1;
+  for (const view of slotViews.slice(1)) {
+    if (view.header.getBoundingClientRect().top <= y) row = view.index;
+  }
+  return row;
+}
+
+/** Fades the dragged output and draws the line where it would go. */
+function markSlotDrag(): void {
+  for (const view of slotViews) {
+    const dragged = slotDrag !== null && view.index === slotDrag.from;
+    const target = slotDrag !== null && !dragged && view.index === slotDrag.target;
+    const above = target && slotDrag !== null && slotDrag.target < slotDrag.from;
+    for (const cell of [view.header, view.lane]) {
+      cell.classList.toggle('dragging', dragged);
+      cell.classList.toggle('drop-above', above);
+      cell.classList.toggle('drop-below', target && !above);
+    }
+  }
+}
+
+function endSlotDrag(commit: boolean): void {
+  if (slotDrag === null) return;
+  const { from, target } = slotDrag;
+  slotDrag = null;
+  markSlotDrag();
+  if (commit) moveOutput(from, target);
+}
+
+/** Puts an output at another place. Output 1 stays where it is. */
+function moveOutput(from: SlotIndex, to: SlotIndex): void {
+  if (from === to || to < 1 || to >= slotViews.length) return;
+  void changeSlots(() => backend.moveSlot(from, to)).then((moved) => {
+    if (!moved) return;
+    // Other outputs sit in these rows now, so the test results shown there are theirs no more.
+    for (const view of slotViews.slice(Math.min(from, to), Math.max(from, to) + 1)) clearTestStatus(view);
+    slotViews[to]?.moveSlotButton?.focus();
+  });
 }
 
 function startLimitNow(current: PlayerState): number {
@@ -901,13 +950,13 @@ function buildSlot(index: SlotIndex): SlotView {
   let startInput: HTMLInputElement | null = $<HTMLInputElement>('.start-input', header);
   let driftText: HTMLElement | null = $('.drift', header);
   let startButtons = [...header.querySelectorAll<HTMLButtonElement>('.th-start button')];
+  let moveSlotButton: HTMLButtonElement | null = $<HTMLButtonElement>('.move-slot', header);
   if (first) {
     clearFileButton.remove();
-    // Output 1 cannot be removed. Its button stays as an invisible spacer so
-    // that the titles of all rows line up.
-    removeSlotButton.classList.add('spacer');
-    removeSlotButton.setAttribute('aria-hidden', 'true');
-    removeSlotButton.tabIndex = -1;
+    // Output 1 can be neither removed nor moved; its part of the bar is empty.
+    removeSlotButton.remove();
+    moveSlotButton.remove();
+    removeSlotButton = moveSlotButton = null;
     $('.th-start', header).remove();
     driftText.remove();
     clearFileButton = startInput = driftText = null;
@@ -941,6 +990,7 @@ function buildSlot(index: SlotIndex): SlotView {
     chooseStreamButton,
     clearFileButton,
     removeSlotButton,
+    moveSlotButton,
     volume,
     volumeOut,
     muteButton,
@@ -982,8 +1032,39 @@ function buildSlot(index: SlotIndex): SlotView {
   });
   clearFileButton?.addEventListener('click', () => void run(() => backend.clearSlot(index)));
 
+  if (moveSlotButton) {
+    const handle = moveSlotButton;
+    handle.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || handle.disabled || slotDrag !== null) return;
+      event.preventDefault();
+      handle.focus();
+      handle.setPointerCapture(event.pointerId);
+      slotDrag = { from: index, target: index, pointerId: event.pointerId };
+      markSlotDrag();
+    });
+    handle.addEventListener('pointermove', (event) => {
+      if (slotDrag?.pointerId !== event.pointerId) return;
+      const target = rowAt(event.clientY);
+      if (target !== slotDrag.target) {
+        slotDrag.target = target;
+        markSlotDrag();
+      }
+    });
+    handle.addEventListener('pointerup', (event) => {
+      if (slotDrag?.pointerId === event.pointerId) endSlotDrag(true);
+    });
+    handle.addEventListener('pointercancel', () => endSlotDrag(false));
+    handle.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && slotDrag !== null) {
+        endSlotDrag(false);
+      } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        event.preventDefault();
+        moveOutput(index, index + (event.key === 'ArrowUp' ? -1 : 1));
+      }
+    });
+  }
+
   removeSlotButton?.addEventListener('click', () => {
-    if (first) return;
     void changeSlots(() => backend.removeSlot(index)).then((removed) => {
       // The outputs behind the removed one moved up into these rows, so the
       // test results shown there belong to other outputs now.
@@ -1092,7 +1173,12 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
   if (view.removeSlotButton) {
     // The backend keeps at least two outputs.
     view.removeSlotButton.hidden = current.slots.length <= MIN_OUTPUTS;
-    view.removeSlotButton.disabled = busy || view.index === 0;
+    view.removeSlotButton.disabled = busy;
+  }
+  if (view.moveSlotButton) {
+    // Output 1 stays first, so it takes three outputs to have a choice.
+    view.moveSlotButton.hidden = current.slots.length <= MIN_OUTPUTS;
+    view.moveSlotButton.disabled = busy;
   }
 
   const volume = Math.round(slot.volume);
@@ -1181,8 +1267,18 @@ function renderRemote(): void {
     remoteUrls.replaceChildren(
       ...urls.map((url) => {
         const item = document.createElement('li');
-        const address = document.createElement('code');
+        // A click opens the remote control in this machine's browser.
+        const address = document.createElement('a');
+        address.href = url;
         address.textContent = url;
+        address.title = 'Im Browser öffnen';
+        address.addEventListener('click', (event) => {
+          event.preventDefault();
+          void backend.openRemote(url).then(
+            () => setText(remoteError, ''),
+            (error: unknown) => setText(remoteError, error instanceof Error ? error.message : String(error)),
+          );
+        });
         item.append(address);
         return item;
       }),
@@ -1395,6 +1491,8 @@ function showView(next: typeof shownView): void {
   playbackView.hidden = next !== 'playback';
   settingsView.hidden = next !== 'settings';
   settingsBack.hidden = next !== 'settings';
+  // The settings are not about playback: no transport bar there.
+  transportBar.hidden = next !== 'playback';
   // Nothing is opened from the settings.
   openMenu.open = false;
   sourcePanel.hidden = next !== 'playback';

@@ -918,6 +918,21 @@ impl Player {
         })
     }
 
+    /// Puts an output at another place in the list; those in between move
+    /// over. Output 1 sets the clock and shows the picture, so it stays first.
+    pub fn move_slot(&self, from: usize, to: usize) -> Result<PlayerState> {
+        self.with(|inner| {
+            inner.check_slot(from)?;
+            inner.check_slot(to)?;
+            if from == MASTER || to == MASTER {
+                return Err(AppError::MasterStays);
+            }
+            let slot = inner.slots.remove(from);
+            inner.slots.insert(to, slot);
+            Ok(())
+        })
+    }
+
     /// What every output and its mpv report right now, one line per output.
     /// For test failures and bug reports.
     pub fn diagnostics(&self) -> Vec<String> {

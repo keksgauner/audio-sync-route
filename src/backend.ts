@@ -137,6 +137,11 @@ export function removeSlot(slot: SlotIndex): Promise<PlayerState> {
   return call('remove_slot', { slot }, { method: 'DELETE', path: `/api/slots/${slot}` });
 }
 
+/** Puts an output at another place; those in between move over. Output 1 stays first. */
+export function moveSlot(slot: SlotIndex, to: SlotIndex): Promise<PlayerState> {
+  return call('move_slot', { slot, to }, { method: 'POST', path: `/api/slots/${slot}/move`, body: { to } });
+}
+
 export function play(): Promise<PlayerState> {
   return call('play', undefined, { method: 'POST', path: '/api/play' });
 }
@@ -178,6 +183,11 @@ export function setPictureRect(rect: PictureRect): Promise<void> {
 
 export function getRemote(): Promise<RemoteInfo> {
   return invokeCommand('get_remote');
+}
+
+/** Desktop only. Opens one of the remote control's own addresses in the browser. */
+export function openRemote(url: string): Promise<void> {
+  return invokeCommand('open_remote', { url });
 }
 
 /** Desktop only. */

@@ -6,7 +6,8 @@ oder direkt über diese Schnittstelle, etwa aus Skripten.
 ## Einschalten
 
 Unter „Einstellungen“ bei „Fernbedienung im Netzwerk“ den Haken setzen. Die App zeigt dann
-die Adresse an, zum Beispiel `http://192.168.178.35:7420/`. Der Port ist fest 7420.
+die Adresse an, zum Beispiel `http://192.168.178.35:7420/`. Ein Klick darauf öffnet sie im
+Browser des Rechners. Der Port ist fest 7420.
 Die Einstellung bleibt über Neustarts erhalten.
 
 **Es gibt keine Anmeldung.** Wer den Port erreicht, kann die Wiedergabe steuern und
@@ -39,6 +40,7 @@ im Browser ausgehen. Skripte und `curl` sind davon nicht betroffen.
 | DELETE | `/api/slots/{n}/file` | – | Ausgabe leeren |
 | PATCH | `/api/slots/{n}` | beliebig aus `track`, `device`, `volume`, `muted`, `offsetMs` | Tonspur, Gerät, Lautstärke (0 bis 100), Stumm, Versatz in Millisekunden |
 | POST | `/api/slots` | – oder `{"empty": true}` | Ausgabe hinzufügen; sie übernimmt die Quelle von Ausgabe 1 mit einer noch freien Tonspur, mit `empty` bleibt sie leer |
+| POST | `/api/slots/{n}/move` | `{"to": 1}` | Ausgabe an eine andere Stelle setzen; die dazwischen rücken auf. Nicht für und nicht vor Ausgabe 1 (422) |
 | DELETE | `/api/slots/{n}` | – | Ausgabe entfernen; spätere rücken auf. Nicht für Ausgabe 1 und nicht unter zwei Ausgaben (422) |
 | PUT | `/api/video` | `{"show": false}` | Bild ein- oder ausblenden; die Oberfläche selbst nutzt das nicht mehr |
 | POST | `/api/play` | – | Wiedergabe starten |

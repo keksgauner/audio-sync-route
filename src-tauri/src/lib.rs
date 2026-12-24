@@ -42,6 +42,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::set_offset,
             commands::add_slot,
             commands::remove_slot,
+            commands::move_slot,
             commands::set_show_video,
             commands::play,
             commands::pause,
@@ -52,6 +53,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::set_picture_rect,
             commands::get_remote,
             commands::set_remote,
+            commands::open_remote,
         ])
         .setup(move |app| {
             // The remote control serves the UI files bundled into the app.

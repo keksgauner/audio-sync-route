@@ -83,9 +83,11 @@
             </div>
           </div>
           <div class="timeline-foot">
-            <button id="add-slot" class="mini-button" type="button" aria-label="Ausgabe hinzufügen" title="Ausgabe hinzufügen" disabled>
-              <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-            </button>
+            <div class="rail">
+              <button id="add-slot" class="rail-button" type="button" aria-label="Ausgabe hinzufügen" title="Ausgabe hinzufügen" disabled>
+                <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              </button>
+            </div>
           </div>
         </section>
       </div>
@@ -109,7 +111,7 @@
             <div id="remote-details" hidden>
               <ul id="remote-urls" class="urls"></ul>
               <p class="hint">
-                Diese Adresse im Browser eines anderen Geräts im selben Netzwerk öffnen. Es gibt keine Anmeldung: Jeder
+                Diese Adresse im Browser eines anderen Geräts im selben Netzwerk öffnen. Ein Klick öffnet sie hier. Es gibt keine Anmeldung: Jeder
                 im Netzwerk kann die Wiedergabe steuern.
               </p>
             </div>
@@ -180,10 +182,16 @@
 
     <template id="slot-template">
       <section class="th">
-        <div class="th-top">
-          <button class="remove-slot mini-button" type="button" aria-label="Ausgabe entfernen" title="Ausgabe entfernen" hidden>
+        <!-- The bar at the left edge: move the output, remove it. Output 1 has neither. -->
+        <div class="rail">
+          <button class="move-slot rail-button" type="button" aria-label="Ausgabe verschieben" title="Ziehen, um die Ausgabe zu verschieben. Pfeiltasten: nach oben oder unten." hidden>
+            <svg class="icon icon-small" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
+          </button>
+          <button class="remove-slot rail-button" type="button" aria-label="Ausgabe entfernen" title="Ausgabe entfernen" hidden>
             <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
           </button>
+        </div>
+        <div class="th-top">
           <h2 class="th-title"><span class="badge" aria-hidden="true"></span><span class="slot-title"></span></h2>
           <button class="test mini-button" type="button" aria-label="Testton" title="Testton" disabled>
             <svg class="icon icon-small" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.3" cy="17" r="3.3" /><path d="M9.6 17V4.2l8.4 2.5v3.6l-6.4-1.9V17z" /></svg>

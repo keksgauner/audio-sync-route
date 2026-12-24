@@ -164,6 +164,14 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
             to_json(player.add_slot(!empty)?)
         }
         ("DELETE", ["slots", slot]) => to_json(player.remove_slot(slot_index(slot)?)?),
+        ("POST", ["slots", slot, "move"]) => {
+            let body = parse_body(request.body)?;
+            let to = number(&body, "to")?;
+            if to < 0.0 || to.fract() != 0.0 {
+                return Err(missing("to"));
+            }
+            to_json(player.move_slot(slot_index(slot)?, to as usize)?)
+        }
         ("PATCH", ["slots", slot]) => {
             let slot = slot_index(slot)?;
             if slot >= player.state().slots.len() {
@@ -563,6 +571,29 @@ mod tests {
         assert_eq!(state["slots"][1]["volume"], 10.0);
         // The first output stays, and there is an upper limit.
         call(&player, "POST", "/api/slots", "");
+        // Outputs change places, settings included, but never with the first.
+        call(&player, "PATCH", "/api/slots/2", r#"{"volume":70}"#);
+        let (status, state) = call(&player, "POST", "/api/slots/2/move", r#"{"to":1}"#);
+        assert_eq!(status, 200);
+        assert_eq!(state["slots"][1]["volume"], 70.0);
+        assert_eq!(state["slots"][2]["volume"], 10.0);
+        assert_eq!(state["slots"][2]["offsetMs"], 40.0);
+        for (path, body) in [
+            ("/api/slots/0/move", r#"{"to":1}"#),
+            ("/api/slots/1/move", r#"{"to":0}"#),
+        ] {
+            let (status, error) = call(&player, "POST", path, body);
+            assert_eq!(status, 422);
+            assert_eq!(error["error"], AppError::MasterStays.to_string());
+        }
+        assert_eq!(
+            call(&player, "POST", "/api/slots/1/move", r#"{"to":7}"#).0,
+            404
+        );
+        assert_eq!(
+            call(&player, "POST", "/api/slots/1/move", r#"{"to":1.5}"#).0,
+            400
+        );
         assert_eq!(call(&player, "DELETE", "/api/slots/0", "").0, 422);
         assert_eq!(call(&player, "DELETE", "/api/slots/9", "").0, 404);
         for _ in 0..5 {

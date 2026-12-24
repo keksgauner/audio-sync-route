@@ -46,6 +46,10 @@ pub enum AppError {
     SlotRequired,
     #[error("Der Ordner lässt sich nicht lesen: {0}")]
     Folder(String),
+    #[error("Die erste Ausgabe gibt den Takt vor und bleibt an erster Stelle.")]
+    MasterStays,
+    #[error("Die Adresse lässt sich nicht im Browser öffnen: {0}")]
+    OpenFailed(String),
     #[error("Interner Fehler: {0}")]
     Internal(String),
 }

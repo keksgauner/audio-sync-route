@@ -25,8 +25,8 @@ For Linux and Windows. The app's interface is in German.
 
 ## What else it does
 
-- Up to eight outputs at once. Add one with the plus below the outputs, remove one with
-  the minus next to its name.
+- Up to eight outputs at once. The bar at the left edge has a plus to add one, and for
+  each output a minus to remove it and a handle to drag it to another place.
 - An offset per output, in case a device sounds a little early or late, as Bluetooth
   headphones do.
 - A start position per output on a timeline, like in a video editor.

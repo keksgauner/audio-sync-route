@@ -26,7 +26,9 @@
   --alert-bg: #fdecea;
   --shadow: 0 2px 14px rgb(20 30 50 / 0.16);
   /* Width of the track headers beside the lanes. */
-  --header-w: 336px;
+  --rail-w: 30px;
+  --rail-button: 24px;
+  --header-w: 366px;
   font-family: system-ui, "Segoe UI", sans-serif;
   font-size: 15px;
 }
@@ -476,15 +478,44 @@ summary.open-button:hover { color: #fff; }
 .clip-name { font-weight: 600; font-size: 0.9rem; }
 .clip-meta { font-size: 0.8rem; font-variant-numeric: tabular-nums; opacity: 0.85; }
 
-.timeline-foot {
-  display: flex;
-  align-items: center;
-  gap: 6px 14px;
-  flex-wrap: wrap;
-  padding: 10px;
-  border-top: 1px solid var(--border);
+/* The end of the bar, with the button that adds an output. */
+.timeline-foot { position: relative; min-height: 38px; border-top: 1px solid var(--border); }
+
+/* ---- The bar at the left edge of the outputs ----
+   One strip from the title row to the foot. Each output has its handle for
+   moving and its minus there, the foot the plus. */
+.tl-corner, .th { padding-left: calc(var(--rail-w) + 10px); }
+.tl-corner::before, .rail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--rail-w);
+  background: var(--lane);
+  border-right: 1px solid var(--border);
 }
-.remove-slot.spacer { visibility: hidden; }
+.tl-corner::before { content: ""; }
+.rail { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0; }
+.timeline-foot .rail { justify-content: center; }
+.rail .rail-button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--rail-button);
+  height: var(--rail-button);
+  min-height: 0;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+.rail .rail-button:not(:disabled):hover { border-color: var(--border); background: var(--panel); color: var(--text); }
+.move-slot { cursor: grab; touch-action: none; }
+.move-slot:active { cursor: grabbing; }
+/* While an output is dragged: it fades, and a line shows where it will go. */
+.th.dragging, .lane.dragging { opacity: 0.5; }
+.th.drop-above, .lane.drop-above { box-shadow: inset 0 3px 0 var(--accent); }
+.th.drop-below, .lane.drop-below { box-shadow: inset 0 -3px 0 var(--accent); }
 /* Says what the − and + beside it are for; the outputs have their own. */
 .zoom-label { font-size: 0.8rem; color: var(--muted); margin-right: 2px; }
 
@@ -538,10 +569,10 @@ summary:hover::before { border-color: var(--accent); }
 .device-list { margin: 0; padding-left: 1.2em; display: grid; gap: 3px; }
 #remote-panel { display: grid; gap: 10px; justify-items: start; }
 .urls { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; }
-.urls code {
+.urls a {
+  font-family: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace;
   font-size: 1rem;
-  user-select: all;
-  -webkit-user-select: all;
+  color: var(--accent);
   overflow-wrap: anywhere;
 }
 .about { display: flex; align-items: center; gap: 12px; }
@@ -719,6 +750,9 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   .zoom button { min-width: 40px; min-height: 36px; }
   .th select, .th button, .th input[type="number"] { min-height: 38px; }
   .th .mini-button { width: 42px; }
+  /* The bar is wide enough for a finger, too. */
+  .timeline { --rail-w: 46px; --rail-button: 38px; }
+  .tl-corner, .th { padding-left: calc(var(--rail-w) + 10px); }
   .clock-note { min-height: 0; }
   .more > summary { min-height: 36px; }
   .drift { line-height: 36px; }

@@ -86,6 +86,11 @@ pub async fn remove_slot(player: Shared<'_>, slot: usize) -> Result<PlayerState>
 }
 
 #[tauri::command]
+pub async fn move_slot(player: Shared<'_>, slot: usize, to: usize) -> Result<PlayerState> {
+    blocking(&player, move |p| p.move_slot(slot, to)).await
+}
+
+#[tauri::command]
 pub async fn set_show_video(player: Shared<'_>, show: bool) -> Result<PlayerState> {
     blocking(&player, move |p| p.set_show_video(show)).await
 }
@@ -130,6 +135,17 @@ pub fn set_picture_rect(app: AppHandle, rect: picture::Rect) {
 #[tauri::command]
 pub async fn get_remote(remote: State<'_, Arc<Remote>>) -> Result<RemoteInfo> {
     Ok(remote.info())
+}
+
+/// Opens the remote control in this machine's browser. Only the addresses the
+/// app itself shows are opened, never one the web UI made up.
+#[tauri::command]
+pub async fn open_remote(remote: State<'_, Arc<Remote>>, url: String) -> Result<()> {
+    if !remote.info().urls.contains(&url) {
+        return Err(AppError::OpenFailed(url));
+    }
+    tauri_plugin_opener::open_url(&url, None::<&str>)
+        .map_err(|error| AppError::OpenFailed(error.to_string()))
 }
 
 /// Switches the remote control on or off and remembers the choice.
