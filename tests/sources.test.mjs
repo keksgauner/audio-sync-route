@@ -123,6 +123,24 @@ test('planOutputs: fewer sources than outputs removes from the end', () => {
   assert.deepEqual(planOutputs(8, 7), { remove: [7], add: 0 });
 });
 
+test('planOutputs: the main output is never removed', () => {
+  assert.deepEqual(planOutputs(5, 2, 4), { remove: [3, 2, 1], add: 0 });
+  assert.deepEqual(planOutputs(4, 3, 3), { remove: [2], add: 0 });
+  assert.deepEqual(planOutputs(4, 2, 1), { remove: [3, 2], add: 0 });
+});
+
+test('planLoads: one source goes to the main output first', () => {
+  assert.deepEqual(planLoads(3, ['/film.mkv'], 2), [
+    { slot: 2, source: '/film.mkv' },
+    { slot: 0, source: '/film.mkv' },
+    { slot: 1, source: '/film.mkv' },
+  ]);
+  assert.deepEqual(planLoads(2, ['/a.mp3', '/b.mp3'], 1), [
+    { slot: 0, source: '/a.mp3' },
+    { slot: 1, source: '/b.mp3' },
+  ]);
+});
+
 test('planOutputs: one source plays on the outputs there are', () => {
   assert.deepEqual(planOutputs(5, 1), { remove: [], add: 0 });
   assert.deepEqual(planOutputs(2, 1), { remove: [], add: 0 });

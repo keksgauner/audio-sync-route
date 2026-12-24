@@ -6,6 +6,7 @@ pub mod mpv;
 pub mod picture;
 pub mod player;
 pub mod settings;
+pub mod setup;
 pub mod source;
 pub mod sync;
 
@@ -43,6 +44,10 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::add_slot,
             commands::remove_slot,
             commands::move_slot,
+            commands::set_master,
+            commands::set_slot_name,
+            commands::save_setup,
+            commands::load_setup,
             commands::set_show_video,
             commands::play,
             commands::pause,
@@ -99,7 +104,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
 pub fn run() {
     picture::prepare();
     if let Err(error) = start() {
-        eprintln!("AudioRoute konnte nicht gestartet werden: {error}");
+        eprintln!("Audio Sync Route konnte nicht gestartet werden: {error}");
         std::process::exit(1);
     }
 }

@@ -37,6 +37,8 @@ Pfade werden nie fest eingetragen, sondern über die Pfad-Schnittstelle von Taur
 ## Projektdateien
 
 - Der Anwender bestimmt den Speicherort. Endung: `.asproj`, Inhalt: JSON.
+- Die Datei hält den Aufbau der Ausgaben: je Ausgabe Name, Gerät, Lautstärke, Stumm,
+  Versatz, Quelle und Tonspur, dazu welche die Haupttonspur ist.
 - Die Datei enthält ein Feld `version` für das Format. Ältere Versionen werden beim
   Öffnen umgewandelt, unbekannte neuere mit einer klaren Meldung abgelehnt.
 - Audiodateien werden nicht kopiert, sondern verwiesen: als Pfad relativ zur

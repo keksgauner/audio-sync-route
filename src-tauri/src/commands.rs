@@ -1,6 +1,7 @@
 //! Tauri commands: a thin layer over `Player`. They run on the blocking pool
 //! because talking to mpv can take a moment.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use tauri::{AppHandle, Manager, State};
@@ -12,6 +13,7 @@ use crate::mpv::protocol::OutputDevice;
 use crate::picture;
 use crate::player::{Player, PlayerState};
 use crate::settings::Settings;
+use crate::setup::Setup;
 
 type Shared<'a> = State<'a, Arc<Player>>;
 
@@ -88,6 +90,39 @@ pub async fn remove_slot(player: Shared<'_>, slot: usize) -> Result<PlayerState>
 #[tauri::command]
 pub async fn move_slot(player: Shared<'_>, slot: usize, to: usize) -> Result<PlayerState> {
     blocking(&player, move |p| p.move_slot(slot, to)).await
+}
+
+#[tauri::command]
+pub async fn set_master(player: Shared<'_>, slot: usize) -> Result<PlayerState> {
+    blocking(&player, move |p| p.set_master(slot)).await
+}
+
+#[tauri::command]
+pub async fn set_slot_name(player: Shared<'_>, slot: usize, name: String) -> Result<PlayerState> {
+    blocking(&player, move |p| p.set_name(slot, &name)).await
+}
+
+/// Saves the outputs as they are now to the file the user chose: names,
+/// devices, volume, starts and sources. Gives the path written.
+#[tauri::command]
+pub async fn save_setup(player: Shared<'_>, path: String) -> Result<String> {
+    blocking(&player, move |p| {
+        let written =
+            p.setup().stamped().save(Path::new(&path)).map_err(|e| {
+                AppError::Internal(format!("Die Datei wurde nicht gespeichert: {e}"))
+            })?;
+        Ok(written.display().to_string())
+    })
+    .await
+}
+
+/// Sets the outputs up as a saved file says and loads their sources.
+#[tauri::command]
+pub async fn load_setup(player: Shared<'_>, path: String) -> Result<PlayerState> {
+    blocking(&player, move |p| {
+        p.apply_setup(&Setup::load(Path::new(&path))?)
+    })
+    .await
 }
 
 #[tauri::command]

@@ -3,10 +3,10 @@
 // application serves on the same origin.
 
 import { invoke } from '@tauri-apps/api/core';
-import { open } from '@tauri-apps/plugin-dialog';
+import { open, save } from '@tauri-apps/plugin-dialog';
 import type { DirListing, OutputDevice, PlayerState, RemoteInfo } from './types.ts';
 
-/** Position of an output in `PlayerState.slots`. Output 0 sets the clock. */
+/** Position of an output in `PlayerState.slots`. */
 export type SlotIndex = number;
 
 export const isDesktop: boolean = '__TAURI_INTERNALS__' in window;
@@ -137,7 +137,17 @@ export function removeSlot(slot: SlotIndex): Promise<PlayerState> {
   return call('remove_slot', { slot }, { method: 'DELETE', path: `/api/slots/${slot}` });
 }
 
-/** Puts an output at another place; those in between move over. Output 1 stays first. */
+/** Makes an output the main one: it sets the clock and shows the picture. */
+export function setMaster(slot: SlotIndex): Promise<PlayerState> {
+  return call('set_master', { slot }, { method: 'PUT', path: '/api/master', body: { slot } });
+}
+
+/** Names an output; an empty name gives it back its number. */
+export function setSlotName(slot: SlotIndex, name: string): Promise<PlayerState> {
+  return call('set_slot_name', { slot, name }, { method: 'PATCH', path: `/api/slots/${slot}`, body: { name } });
+}
+
+/** Puts an output at another place; those in between move over. */
 export function moveSlot(slot: SlotIndex, to: SlotIndex): Promise<PlayerState> {
   return call('move_slot', { slot, to }, { method: 'POST', path: `/api/slots/${slot}/move`, body: { to } });
 }
@@ -184,6 +194,41 @@ export function pictureEmbedded(): Promise<boolean> {
 /** Lays the picture over this part of the window. */
 export function setPictureRect(rect: PictureRect): Promise<void> {
   return invokeCommand('set_picture_rect', { rect });
+}
+
+const SETUP_FILTERS = [{ name: 'Audio Sync Route (*.asproj)', extensions: ['asproj'] }];
+
+function dialogError(error: unknown): Error {
+  return new Error(typeof error === 'string' ? error : error instanceof Error ? error.message : String(error));
+}
+
+/** Desktop only. Lets the user say where to save the outputs. Resolves with the path, or null if cancelled. */
+export async function pickSetupToSave(): Promise<string | null> {
+  try {
+    return await save({ title: 'Ausgaben speichern', defaultPath: 'Ausgaben.asproj', filters: SETUP_FILTERS });
+  } catch (error) {
+    throw dialogError(error);
+  }
+}
+
+/** Desktop only. Lets the user choose a file with saved outputs. Resolves with its path, or null if cancelled. */
+export async function pickSetupToLoad(): Promise<string | null> {
+  try {
+    const filters = [...SETUP_FILTERS, { name: 'Alle Dateien', extensions: ['*'] }];
+    return await open({ title: 'Ausgaben laden', multiple: false, directory: false, filters });
+  } catch (error) {
+    throw dialogError(error);
+  }
+}
+
+/** Desktop only. Saves the outputs as they are now to `path`. Resolves with the path written. */
+export function saveSetup(path: string): Promise<string> {
+  return invokeCommand('save_setup', { path });
+}
+
+/** Desktop only. Sets the outputs up as the file at `path` says and loads their sources. */
+export function loadSetup(path: string): Promise<PlayerState> {
+  return invokeCommand('load_setup', { path });
 }
 
 export function getRemote(): Promise<RemoteInfo> {

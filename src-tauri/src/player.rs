@@ -1,8 +1,9 @@
-//! The two outputs and what keeps them together.
+//! The outputs and what keeps them together.
 //!
 //! Each output is its own mpv instance, because one mpv plays to one device.
-//! The first output is the master: it shows the picture and sets the clock.
-//! Every other output follows the master's audio clock (see `sync`).
+//! One output is the main one, the master: it shows the picture and sets the
+//! clock. At first that is output 1; the user can choose another. Every other
+//! output follows the master's audio clock (see `sync`).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,13 +19,17 @@ use crate::mpv::process::{Mpv, locate_binary};
 use crate::mpv::protocol::{
     AUTO_DEVICE, AudioTrack, OutputDevice, has_video, parse_audio_tracks, parse_devices,
 };
+use crate::setup::{OutputSetup, Setup};
 use crate::source::Source;
 use crate::sync::{Correction, SEEK_LEAD, correction, follower_active, follower_target};
 
-/// Index of the output that sets the clock.
+/// The output that is the main one until another is chosen: it sets the
+/// clock and shows the picture.
 pub const MASTER: usize = 0;
-/// Index of the first following output.
+/// The first output that follows it then.
 pub const FOLLOWER: usize = 1;
+/// Longest name an output can be given, in characters.
+pub const MAX_NAME_CHARS: usize = 40;
 /// The app always has at least this many outputs.
 pub const MIN_SLOTS: usize = 2;
 pub const MAX_SLOTS: usize = 8;
@@ -99,7 +104,7 @@ pub struct MpvOptions {
     pub binary: PathBuf,
     /// Appended to every mpv start. Tests use it to run without picture and sound.
     pub extra_args: Vec<String>,
-    /// A window of the app that the first output draws the picture into.
+    /// A window of the app that the main output draws the picture into.
     /// Without one mpv opens a window of its own.
     pub video_window: Option<u64>,
 }
@@ -115,6 +120,8 @@ impl Default for MpvOptions {
 }
 
 struct Slot {
+    /// A name the user gave this output; without one it is "Ausgabe n".
+    name: Option<String>,
     source: Option<Source>,
     track: Option<i64>,
     device: String,
@@ -131,13 +138,13 @@ struct Slot {
     /// joined a live stream at different moments still agree on the time.
     start: f64,
     /// mpv's time at this output's timeline zero. Its own `start`, or the
-    /// first output's if both play the same stream.
+    /// main output's if both play the same stream.
     base: f64,
     /// A stream without a fixed end; its length keeps growing.
     live: bool,
     /// The playback speed last sent to mpv.
     speed: f64,
-    /// Delay relative to the master in ms; negative plays earlier. Unused for the master.
+    /// Delay relative to the main output in ms; negative plays earlier. Zero for the main output.
     offset_ms: f64,
     /// How far this output currently is from where it should be, in ms.
     drift_ms: Option<f64>,
@@ -148,6 +155,7 @@ struct Slot {
 impl Slot {
     fn new() -> Self {
         Self {
+            name: None,
             source: None,
             track: None,
             device: AUTO_DEVICE.to_string(),
@@ -183,6 +191,13 @@ impl Slot {
         self.source.as_ref().is_some_and(Source::is_stream)
     }
 
+    /// What to call this output in a message; `index` is its place in the list.
+    fn label(&self, index: usize) -> String {
+        self.name
+            .clone()
+            .unwrap_or_else(|| format!("Ausgabe {}", index + 1))
+    }
+
     /// How far this instance's own start lies after its timeline zero.
     fn shift(&self) -> f64 {
         self.start - self.base
@@ -214,6 +229,7 @@ impl Slot {
 
     fn state(&self) -> SlotState {
         SlotState {
+            name: self.name.clone(),
             path: self.source.as_ref().map(Source::text),
             file_name: self.source.as_ref().map(Source::name),
             is_stream: self.is_stream(),
@@ -233,6 +249,8 @@ impl Slot {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SlotState {
+    /// The name the user gave this output, if any.
+    pub name: Option<String>,
     /// The file's path or the stream's address.
     pub path: Option<String>,
     /// A short name for display.
@@ -245,7 +263,7 @@ pub struct SlotState {
     pub muted: bool,
     pub has_video: bool,
     pub duration: Option<f64>,
-    /// Delay relative to the first output in ms; negative plays earlier.
+    /// Delay relative to the main output in ms; negative plays earlier.
     pub offset_ms: f64,
     /// How far this output currently is from where it should be, in ms.
     pub drift_ms: Option<f64>,
@@ -255,11 +273,13 @@ pub struct SlotState {
 #[serde(rename_all = "camelCase")]
 pub struct PlayerState {
     pub slots: Vec<SlotState>,
+    /// Place of the main output in `slots`: it sets the clock and shows the picture.
+    pub master: usize,
     pub playing: bool,
-    /// Seconds on the first output's timeline.
+    /// Seconds on the main output's timeline.
     pub position: f64,
     pub duration: f64,
-    /// The first output plays a live stream: no fixed end, `duration` grows.
+    /// The main output plays a live stream: no fixed end, `duration` grows.
     pub live: bool,
     pub show_video: bool,
     /// Something the user should know, e.g. that the player window was closed.
@@ -269,6 +289,8 @@ pub struct PlayerState {
 struct Inner {
     options: MpvOptions,
     slots: Vec<Slot>,
+    /// Place of the main output in `slots`.
+    master: usize,
     show_video: bool,
     playing: bool,
     position: f64,
@@ -313,6 +335,51 @@ fn wait_seek(mpv: &mut Mpv) -> Result<()> {
         thread::sleep(Duration::from_millis(10));
     }
     Ok(())
+}
+
+/// The main output and the others, each with its place in the list.
+fn split_main(slots: &mut [Slot], master: usize) -> Option<(&mut Slot, Vec<(usize, &mut Slot)>)> {
+    if master >= slots.len() {
+        return None;
+    }
+    let (before, rest) = slots.split_at_mut(master);
+    let (main, after) = rest.split_first_mut()?;
+    let followers = before
+        .iter_mut()
+        .enumerate()
+        .chain(
+            after
+                .iter_mut()
+                .enumerate()
+                .map(|(index, slot)| (index + master + 1, slot)),
+        )
+        .collect();
+    Some((main, followers))
+}
+
+/// Where the main output ends up when the output at `from` moves to `to`.
+fn master_after_move(master: usize, from: usize, to: usize) -> usize {
+    if master == from {
+        to
+    } else if from < master && to >= master {
+        master - 1
+    } else if from > master && to <= master {
+        master + 1
+    } else {
+        master
+    }
+}
+
+/// A name as it is kept: single spaces, not too long; `None` if nothing is left.
+fn clean_name(name: &str) -> Option<String> {
+    let name: String = name
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(MAX_NAME_CHARS)
+        .collect();
+    (!name.is_empty()).then_some(name)
 }
 
 struct FollowOutcome {
@@ -387,7 +454,7 @@ impl Inner {
 
     fn spawn_args(&self, index: usize, source: &Source) -> Vec<String> {
         let slot = &self.slots[index];
-        let video = index == MASTER && self.show_video;
+        let video = index == self.master && self.show_video;
         let mut args = vec![
             format!("--audio-device={}", slot.device),
             format!("--volume={}", slot.volume),
@@ -395,9 +462,9 @@ impl Inner {
             format!("--vid={}", if video { "auto" } else { "no" }),
             // Cover art must not open a window.
             "--audio-display=no".to_string(),
-            "--title=AudioRoute – Bild".to_string(),
+            "--title=Audio Sync Route – Bild".to_string(),
         ];
-        if let Some(window) = self.options.video_window.filter(|_| index == MASTER) {
+        if let Some(window) = self.options.video_window.filter(|_| index == self.master) {
             args.push(format!("--wid={window}"));
             // Inside the app its own controls apply; mpv's would compete with them.
             args.extend(
@@ -423,10 +490,10 @@ impl Inner {
     }
 
     /// Sets every output's timeline zero. Outputs on the same stream as the
-    /// first one share its zero; all others count from their own start.
+    /// main one share its zero; all others count from their own start.
     fn rebase(&mut self) {
-        let master_start = self.slots[MASTER].start;
-        let master_source = self.slots[MASTER].source.clone();
+        let master_start = self.slots[self.master].start;
+        let master_source = self.slots[self.master].source.clone();
         for slot in &mut self.slots {
             slot.base = if slot.is_stream() && slot.source == master_source {
                 master_start
@@ -472,7 +539,21 @@ impl Inner {
             .or_else(|| tracks.first().map(|t| t.id))
     }
 
+    /// Loads a source into an output. A player that answered too late, which
+    /// can happen on the first start with a picture, gets a second try.
     fn load(&mut self, index: usize, source: &Source, wanted_track: Option<i64>) -> Result<()> {
+        match self.load_once(index, source, wanted_track) {
+            Err(AppError::Ipc(_)) => self.load_once(index, source, wanted_track),
+            outcome => outcome,
+        }
+    }
+
+    fn load_once(
+        &mut self,
+        index: usize,
+        source: &Source,
+        wanted_track: Option<i64>,
+    ) -> Result<()> {
         self.check_slot(index)?;
         self.pause_all();
         // The old choice must not count as taken when the same output reloads.
@@ -520,7 +601,7 @@ impl Inner {
         slot.drift_ms = None;
         slot.mpv = Some(mpv);
         self.rebase();
-        if index == MASTER {
+        if index == self.master {
             self.position = 0.0;
         }
         self.notice = None;
@@ -540,8 +621,8 @@ impl Inner {
             let track = self.slots[index].track;
             self.load(index, &source, track)?;
             // A live stream has moved on; it resumes where it is now.
-            if index == MASTER && resume_at > 0.0 && !self.slots[MASTER].is_stream() {
-                if let Some(mpv) = self.slots[MASTER].mpv.as_mut() {
+            if index == self.master && resume_at > 0.0 && !self.slots[index].is_stream() {
+                if let Some(mpv) = self.slots[index].mpv.as_mut() {
                     mpv.seek(resume_at)?;
                     wait_seek(mpv)?;
                 }
@@ -553,12 +634,11 @@ impl Inner {
 
     fn play(&mut self) -> Result<()> {
         self.ensure_loaded()?;
-        let (master_slot, followers) = self.slots.split_at_mut(FOLLOWER);
-        let master_base = master_slot[MASTER].base;
-        let master = master_slot[MASTER]
-            .mpv
-            .as_mut()
-            .ok_or(AppError::NothingLoaded)?;
+        let Some((main, mut followers)) = split_main(&mut self.slots, self.master) else {
+            return Err(AppError::NothingLoaded);
+        };
+        let master_base = main.base;
+        let master = main.mpv.as_mut().ok_or(AppError::NothingLoaded)?;
         if master.get_bool("eof-reached")?.unwrap_or(false) {
             master.seek(master_base)?;
             wait_seek(master)?;
@@ -568,8 +648,8 @@ impl Inner {
         // start. Begin where all of them have sound.
         let lead = followers
             .iter()
-            .filter(|slot| slot.mpv.is_some())
-            .map(Slot::shift)
+            .filter(|(_, slot)| slot.mpv.is_some())
+            .map(|(_, slot)| slot.shift())
             .fold(0.0, f64::max);
         if position < lead {
             master.seek(master_base + lead)?;
@@ -580,7 +660,7 @@ impl Inner {
         // Line the followers up first so all start from rest together. Trouble
         // with a follower must not keep the others from playing.
         let mut ready = Vec::new();
-        for (index, slot) in followers.iter_mut().enumerate() {
+        for (index, slot) in &mut followers {
             slot.refresh_duration();
             let target = follower_target(position, slot.offset_ms);
             let covered = slot.covers(target);
@@ -592,14 +672,14 @@ impl Inner {
                 .and_then(|()| follower.seek(base + target))
                 .and_then(|()| wait_seek(follower));
             if prepared.is_ok() && covered {
-                ready.push(index);
+                ready.push(*index);
             }
         }
         master.set("pause", false)?;
         let settle_until = Instant::now() + SETTLE;
-        for (index, slot) in followers.iter_mut().enumerate() {
+        for (index, slot) in &mut followers {
             slot.settle_until = settle_until;
-            if ready.contains(&index)
+            if ready.contains(index)
                 && let Some(follower) = slot.mpv.as_mut()
             {
                 let _ = follower.set("pause", false);
@@ -612,15 +692,16 @@ impl Inner {
     }
 
     fn seek(&mut self, seconds: f64) -> Result<()> {
-        let (master_slot, followers) = self.slots.split_at_mut(FOLLOWER);
-        let master_slot = &mut master_slot[MASTER];
+        let Some((master_slot, followers)) = split_main(&mut self.slots, self.master) else {
+            return Err(AppError::NothingLoaded);
+        };
         master_slot.refresh_duration();
         let seconds = seconds.clamp(0.0, master_slot.duration.unwrap_or(0.0));
         let master_base = master_slot.base;
         let master = master_slot.mpv.as_mut().ok_or(AppError::NothingLoaded)?;
         master.seek(master_base + seconds)?;
         let settle_until = Instant::now() + SETTLE;
-        for slot in followers {
+        for (_, slot) in followers {
             let base = slot.base;
             if let Some(follower) = slot.mpv.as_mut() {
                 let _ = follower.seek(base + follower_target(seconds, slot.offset_ms));
@@ -633,10 +714,12 @@ impl Inner {
 
     fn sync_step(&mut self) -> Result<()> {
         let now = Instant::now();
-        let (master_slot, followers) = self.slots.split_at_mut(FOLLOWER);
-        master_slot[MASTER].refresh_duration();
-        let master_base = master_slot[MASTER].base;
-        let Some(master) = master_slot[MASTER].mpv.as_mut() else {
+        let Some((master_slot, followers)) = split_main(&mut self.slots, self.master) else {
+            return Ok(());
+        };
+        master_slot.refresh_duration();
+        let master_base = master_slot.base;
+        let Some(master) = master_slot.mpv.as_mut() else {
             return Ok(());
         };
         let paused = master.get_bool("pause")?.unwrap_or(true);
@@ -650,7 +733,7 @@ impl Inner {
         self.position = position;
         self.playing = playing;
 
-        for (index, slot) in followers.iter_mut().enumerate() {
+        for (index, slot) in followers {
             slot.drift_ms = None;
             slot.refresh_duration();
             let target = follower_target(position, slot.offset_ms);
@@ -677,8 +760,8 @@ impl Inner {
                 Err(_) => {
                     slot.unload();
                     self.notice = Some(format!(
-                        "Ausgabe {} wurde beendet. „Wiedergabe“ startet sie neu.",
-                        index + FOLLOWER + 1
+                        "{} wurde beendet. „Wiedergabe“ startet sie neu.",
+                        slot.label(index)
                     ));
                 }
             }
@@ -687,7 +770,7 @@ impl Inner {
     }
 
     fn tick(&mut self) {
-        if self.slots[MASTER].mpv.is_none() {
+        if self.slots[self.master].mpv.is_none() {
             return;
         }
         if self.sync_step().is_err() {
@@ -706,10 +789,11 @@ impl Inner {
     fn state(&self) -> PlayerState {
         PlayerState {
             slots: self.slots.iter().map(Slot::state).collect(),
+            master: self.master,
             playing: self.playing,
             position: self.position,
-            duration: self.slots[MASTER].duration.unwrap_or(0.0),
-            live: self.slots[MASTER].live,
+            duration: self.slots[self.master].duration.unwrap_or(0.0),
+            live: self.slots[self.master].live,
             show_video: self.show_video,
             notice: self.notice.clone(),
         }
@@ -738,6 +822,7 @@ impl Player {
         let inner = Arc::new(Mutex::new(Inner {
             options,
             slots: (0..MIN_SLOTS).map(|_| Slot::new()).collect(),
+            master: MASTER,
             show_video: true,
             playing: false,
             position: 0.0,
@@ -799,7 +884,7 @@ impl Player {
     pub fn clear(&self, slot: usize) -> Result<PlayerState> {
         self.with(|inner| {
             inner.check_slot(slot)?;
-            if slot == MASTER {
+            if slot == inner.master {
                 inner.pause_all();
                 inner.position = 0.0;
             }
@@ -868,13 +953,13 @@ impl Player {
         })
     }
 
-    /// Delay of an output relative to the first one in ms; negative plays
-    /// earlier. Takes effect on the next sync step. The first output sets the
+    /// Delay of an output relative to the main one in ms; negative plays
+    /// earlier. Takes effect on the next sync step. The main output sets the
     /// clock and has no offset.
     pub fn set_offset(&self, slot: usize, offset_ms: f64) -> Result<PlayerState> {
         self.with(|inner| {
             inner.check_slot(slot)?;
-            if slot == MASTER {
+            if slot == inner.master {
                 return Err(AppError::MasterOffset);
             }
             if offset_ms.is_finite() {
@@ -884,7 +969,7 @@ impl Player {
         })
     }
 
-    /// Adds an output. With `copy` and a file in the first output, the new one
+    /// Adds an output. With `copy` and a file in the main output, the new one
     /// plays the same file on a track no other output uses yet.
     pub fn add_slot(&self, copy: bool) -> Result<PlayerState> {
         self.with(|inner| {
@@ -893,7 +978,7 @@ impl Player {
             }
             let was_playing = inner.playing;
             inner.slots.push(Slot::new());
-            if copy && let Some(path) = inner.slots[MASTER].source.clone() {
+            if copy && let Some(path) = inner.slots[inner.master].source.clone() {
                 let index = inner.slots.len() - 1;
                 // The output exists even if its file fails to load.
                 if let Err(error) = inner.load(index, &path, None) {
@@ -907,30 +992,159 @@ impl Player {
         })
     }
 
-    /// Removes an output; later outputs move up. The first output and the last
+    /// Removes an output; later outputs move up. The main output and the last
     /// two cannot be removed.
     pub fn remove_slot(&self, slot: usize) -> Result<PlayerState> {
         self.with(|inner| {
             inner.check_slot(slot)?;
-            if slot == MASTER || inner.slots.len() <= MIN_SLOTS {
+            if slot == inner.master || inner.slots.len() <= MIN_SLOTS {
                 return Err(AppError::SlotRequired);
             }
             inner.slots.remove(slot);
+            if slot < inner.master {
+                inner.master -= 1;
+            }
             Ok(())
         })
     }
 
     /// Puts an output at another place in the list; those in between move
-    /// over. Output 1 sets the clock and shows the picture, so it stays first.
+    /// over. The main output stays the main one wherever it ends up.
     pub fn move_slot(&self, from: usize, to: usize) -> Result<PlayerState> {
         self.with(|inner| {
             inner.check_slot(from)?;
             inner.check_slot(to)?;
-            if from == MASTER || to == MASTER {
-                return Err(AppError::MasterStays);
-            }
             let slot = inner.slots.remove(from);
             inner.slots.insert(to, slot);
+            inner.master = master_after_move(inner.master, from, to);
+            Ok(())
+        })
+    }
+
+    /// Makes another output the main one: it sets the clock from now on and
+    /// shows the picture. What is heard stays as it was lined up, so the
+    /// starts are counted from the new main output. Both outputs start their
+    /// players anew, because only the main one has a picture.
+    pub fn set_master(&self, slot: usize) -> Result<PlayerState> {
+        self.with(|inner| {
+            inner.check_slot(slot)?;
+            let old = inner.master;
+            if slot == old {
+                return Ok(());
+            }
+            let was_playing = inner.playing;
+            inner.pause_all();
+            let shift = inner.slots[slot].offset_ms;
+            for other in &mut inner.slots {
+                other.offset_ms = (other.offset_ms - shift).clamp(-MAX_OFFSET_MS, MAX_OFFSET_MS);
+            }
+            inner.slots[slot].offset_ms = 0.0;
+            // The same moment, on the new main output's timeline.
+            let position = follower_target(inner.position, shift).max(0.0);
+            inner.master = slot;
+            for index in [old, slot] {
+                inner.slots[index].mpv = None;
+            }
+            inner.position = position;
+            inner.ensure_loaded()?;
+            inner.rebase();
+            if inner.slots[slot].mpv.is_some() {
+                inner.seek(position)?;
+                if was_playing {
+                    inner.play()?;
+                }
+            } else {
+                inner.position = 0.0;
+            }
+            Ok(())
+        })
+    }
+
+    /// Names an output. An empty name gives it back its number.
+    pub fn set_name(&self, slot: usize, name: &str) -> Result<PlayerState> {
+        self.with(|inner| {
+            inner.check_slot(slot)?;
+            inner.slots[slot].name = clean_name(name);
+            Ok(())
+        })
+    }
+
+    /// The outputs as they are set up right now, to be saved.
+    pub fn setup(&self) -> Setup {
+        let inner = lock(&self.inner);
+        Setup {
+            master: inner.master,
+            outputs: inner
+                .slots
+                .iter()
+                .map(|slot| OutputSetup {
+                    name: slot.name.clone(),
+                    device: slot.device.clone(),
+                    volume: slot.volume,
+                    muted: slot.muted,
+                    offset_ms: slot.offset_ms,
+                    source: slot.source.as_ref().map(Source::text),
+                    track: slot.track,
+                })
+                .collect(),
+            ..Setup::default()
+        }
+    }
+
+    /// Replaces the outputs by a saved setup and loads its sources, the main
+    /// output's first. A source that fails leaves its output empty and is
+    /// named in the notice; everything else is still restored.
+    pub fn apply_setup(&self, setup: &Setup) -> Result<PlayerState> {
+        self.with(|inner| {
+            inner.pause_all();
+            let count = setup.outputs.len().clamp(MIN_SLOTS, MAX_SLOTS);
+            let master = if setup.master < count {
+                setup.master
+            } else {
+                MASTER
+            };
+            // The old outputs end here, their players with them.
+            inner.slots = (0..count)
+                .map(|index| {
+                    let mut slot = Slot::new();
+                    let Some(saved) = setup.outputs.get(index) else {
+                        return slot;
+                    };
+                    slot.name = saved.name.as_deref().and_then(clean_name);
+                    if !saved.device.trim().is_empty() {
+                        slot.device = saved.device.clone();
+                    }
+                    if saved.volume.is_finite() {
+                        slot.volume = saved.volume.clamp(0.0, 100.0);
+                    }
+                    slot.muted = saved.muted;
+                    if saved.offset_ms.is_finite() && index != master {
+                        slot.offset_ms = saved.offset_ms.clamp(-MAX_OFFSET_MS, MAX_OFFSET_MS);
+                    }
+                    slot
+                })
+                .collect();
+            inner.master = master;
+            inner.position = 0.0;
+
+            let mut failed = Vec::new();
+            let order = std::iter::once(master).chain((0..count).filter(|index| *index != master));
+            for index in order {
+                let Some(saved) = setup.outputs.get(index) else {
+                    continue;
+                };
+                let Some(text) = saved.source.as_deref() else {
+                    continue;
+                };
+                let loaded =
+                    Source::parse(text).and_then(|source| inner.load(index, &source, saved.track));
+                if let Err(error) = loaded {
+                    failed.push(error.to_string());
+                }
+            }
+            inner.notice = failed
+                .first()
+                .map(|error| format!("Nicht alles ließ sich laden. {error}"));
             Ok(())
         })
     }
@@ -982,7 +1196,7 @@ impl Player {
             .collect()
     }
 
-    /// Sets the app window the first output draws into. Takes effect the next
+    /// Sets the app window the main output draws into. Takes effect the next
     /// time that output loads something.
     pub fn set_video_window(&self, window: Option<u64>) {
         lock(&self.inner).options.video_window = window;
@@ -991,7 +1205,8 @@ impl Player {
     pub fn set_show_video(&self, show: bool) -> Result<PlayerState> {
         self.with(|inner| {
             inner.show_video = show;
-            if let Some(mpv) = inner.slots[MASTER].mpv.as_mut() {
+            let master = inner.master;
+            if let Some(mpv) = inner.slots[master].mpv.as_mut() {
                 mpv.set("vid", if show { "auto" } else { "no" })?;
             }
             Ok(())
@@ -1012,7 +1227,7 @@ impl Player {
     pub fn stop(&self) -> Result<PlayerState> {
         self.with(|inner| {
             inner.pause_all();
-            if inner.slots[MASTER].mpv.is_some() {
+            if inner.slots[inner.master].mpv.is_some() {
                 inner.seek(0.0)?;
             }
             inner.position = 0.0;
@@ -1086,6 +1301,126 @@ impl Drop for Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_main_output_keeps_its_role_when_outputs_move() {
+        // It moves itself.
+        assert_eq!(master_after_move(0, 0, 3), 3);
+        assert_eq!(master_after_move(2, 2, 0), 0);
+        // Another one passes it, in either direction.
+        assert_eq!(master_after_move(2, 0, 2), 1);
+        assert_eq!(master_after_move(2, 0, 3), 1);
+        assert_eq!(master_after_move(1, 3, 1), 2);
+        assert_eq!(master_after_move(1, 3, 0), 2);
+        // Moves on one side of it leave it alone.
+        assert_eq!(master_after_move(2, 0, 1), 2);
+        assert_eq!(master_after_move(0, 1, 3), 0);
+        assert_eq!(master_after_move(1, 1, 1), 1);
+    }
+
+    #[test]
+    fn the_others_keep_their_places_around_the_main_output() {
+        let mut slots: Vec<Slot> = (0..4).map(|_| Slot::new()).collect();
+        for (index, slot) in slots.iter_mut().enumerate() {
+            slot.volume = index as f64;
+        }
+        let (main, followers) = split_main(&mut slots, 2).unwrap();
+        assert_eq!(main.volume, 2.0);
+        let places: Vec<(usize, f64)> = followers
+            .iter()
+            .map(|(index, slot)| (*index, slot.volume))
+            .collect();
+        assert_eq!(places, [(0, 0.0), (1, 1.0), (3, 3.0)]);
+        assert!(split_main(&mut slots, 4).is_none());
+    }
+
+    #[test]
+    fn outputs_are_named_and_get_their_number_back() {
+        let options = MpvOptions {
+            binary: "mpv-is-not-needed-here".into(),
+            ..MpvOptions::default()
+        };
+        let player = Player::new(options).unwrap();
+        let state = player.set_name(1, "  Kopfhörer \t links ").unwrap();
+        assert_eq!(state.slots[1].name.as_deref(), Some("Kopfhörer links"));
+        let long = "ä".repeat(MAX_NAME_CHARS + 5);
+        let state = player.set_name(0, &long).unwrap();
+        assert_eq!(
+            state.slots[0]
+                .name
+                .as_ref()
+                .map(|name| name.chars().count()),
+            Some(MAX_NAME_CHARS)
+        );
+        assert!(player.set_name(1, "   ").unwrap().slots[1].name.is_none());
+        assert!(matches!(player.set_name(9, "x"), Err(AppError::BadSlot(9))));
+    }
+
+    #[test]
+    fn a_saved_setup_comes_back_as_it_was() {
+        let options = MpvOptions {
+            binary: "mpv-is-not-needed-here".into(),
+            ..MpvOptions::default()
+        };
+        let player = Player::new(options).unwrap();
+        player.add_slot(false).unwrap();
+        player.set_name(2, "Kopfhörer").unwrap();
+        player.set_device(2, "pipewire/headset").unwrap();
+        player.set_volume(2, 40.0).unwrap();
+        player.set_muted(1, true).unwrap();
+        player.set_offset(1, -250.0).unwrap();
+        player.move_slot(0, 1).unwrap();
+        let saved = player.setup();
+        assert_eq!(saved.master, 1);
+        assert_eq!(saved.outputs.len(), 3);
+
+        let other = Player::new(MpvOptions {
+            binary: "mpv-is-not-needed-here".into(),
+            ..MpvOptions::default()
+        })
+        .unwrap();
+        let state = other.apply_setup(&saved).unwrap();
+        assert_eq!(other.setup(), saved);
+        assert_eq!(state.master, 1);
+        assert_eq!(state.slots[2].name.as_deref(), Some("Kopfhörer"));
+        assert_eq!(state.slots[0].offset_ms, -250.0);
+        assert!(state.notice.is_none());
+    }
+
+    #[test]
+    fn a_setup_from_a_file_is_brought_into_bounds() {
+        let options = MpvOptions {
+            binary: "mpv-is-not-needed-here".into(),
+            ..MpvOptions::default()
+        };
+        let player = Player::new(options).unwrap();
+        let wild = Setup {
+            master: 7,
+            outputs: vec![OutputSetup {
+                volume: 900.0,
+                offset_ms: f64::NAN,
+                device: "  ".to_string(),
+                name: Some("   ".to_string()),
+                source: Some("av://lavfi:anullsrc".to_string()),
+                ..OutputSetup::default()
+            }],
+            ..Setup::default()
+        };
+        let state = player.apply_setup(&wild).unwrap();
+        // Never fewer than two outputs, and the main one is among them.
+        assert_eq!((state.slots.len(), state.master), (MIN_SLOTS, MASTER));
+        assert_eq!(state.slots[0].volume, 100.0);
+        assert_eq!(state.slots[0].device, AUTO_DEVICE);
+        assert!(state.slots[0].name.is_none());
+        // Only files and network streams are opened, also from a saved setup.
+        assert!(state.slots[0].path.is_none());
+        assert!(state.notice.is_some_and(|notice| notice.contains("av://")));
+        let many = Setup {
+            outputs: vec![OutputSetup::default(); MAX_SLOTS + 3],
+            ..Setup::default()
+        };
+        assert_eq!(player.apply_setup(&many).unwrap().slots.len(), MAX_SLOTS);
+    }
 
     #[test]
     fn every_output_has_its_own_gentle_melody() {

@@ -25,7 +25,9 @@ im Browser ausgehen. Skripte und `curl` sind davon nicht betroffen.
 - Daten gehen als JSON hin und zurück.
 - Ausgaben werden ab `0` gezählt: Ausgabe 1 hat die Nummer `0`, Ausgabe 2 die Nummer `1`
   und so weiter. Es gibt mindestens 2 und höchstens 8 Ausgaben.
-- Ausgabe 1 gibt den Takt vor und zeigt das Bild; die anderen richten sich nach ihr.
+- Eine Ausgabe ist die Haupttonspur: Sie gibt den Takt vor und zeigt das Bild, die
+  anderen richten sich nach ihr. Am Anfang ist das Ausgabe 1; welche es ist, steht im
+  Zustand unter `master`.
 - Fast alle Aufrufe antworten mit dem vollständigen Zustand (siehe unten).
 - Fehler kommen mit passendem Statuscode und `{"error": "Text"}`:
   400 fehlerhafte Eingabe, 403 fremde Webseite, 404 unbekannte Adresse oder Ausgabe,
@@ -40,10 +42,11 @@ im Browser ausgehen. Skripte und `curl` sind davon nicht betroffen.
 | POST | `/api/devices/test` | `{"name": "auto", "melody": 0}` | Testmelodie auf einem Gerät; `melody` (0 bis 7, freiwillig) wählt eine von acht, üblich ist die Nummer der Ausgabe. 422, wenn sich das Gerät nicht öffnen lässt |
 | PUT | `/api/slots/{n}/file` | `{"path": "/pfad/film.mkv"}` | Datei oder Stream in eine Ausgabe laden; `path` ist ein Pfad oder eine Stream-Adresse (`https://…`) |
 | DELETE | `/api/slots/{n}/file` | – | Ausgabe leeren |
-| PATCH | `/api/slots/{n}` | beliebig aus `track`, `device`, `volume`, `muted`, `offsetMs` | Tonspur, Gerät, Lautstärke (0 bis 100), Stumm, Versatz in Millisekunden |
-| POST | `/api/slots` | – oder `{"empty": true}` | Ausgabe hinzufügen; sie übernimmt die Quelle von Ausgabe 1 mit einer noch freien Tonspur, mit `empty` bleibt sie leer |
-| POST | `/api/slots/{n}/move` | `{"to": 1}` | Ausgabe an eine andere Stelle setzen; die dazwischen rücken auf. Nicht für und nicht vor Ausgabe 1 (422) |
-| DELETE | `/api/slots/{n}` | – | Ausgabe entfernen; spätere rücken auf. Nicht für Ausgabe 1 und nicht unter zwei Ausgaben (422) |
+| PATCH | `/api/slots/{n}` | beliebig aus `track`, `device`, `volume`, `muted`, `offsetMs`, `name` | Tonspur, Gerät, Lautstärke (0 bis 100), Stumm, Versatz in Millisekunden, Name (höchstens 40 Zeichen; leer gibt der Ausgabe ihre Nummer zurück) |
+| POST | `/api/slots` | – oder `{"empty": true}` | Ausgabe hinzufügen; sie übernimmt die Quelle der Haupttonspur mit einer noch freien Tonspur, mit `empty` bleibt sie leer |
+| POST | `/api/slots/{n}/move` | `{"to": 1}` | Ausgabe an eine andere Stelle setzen; die dazwischen rücken auf. Die Haupttonspur bleibt Haupttonspur, wohin sie auch rückt |
+| PUT | `/api/master` | `{"slot": 1}` | Ausgabe zur Haupttonspur machen. Der Versatz aller Ausgaben wird auf sie umgerechnet, sodass alles so klingt wie zuvor |
+| DELETE | `/api/slots/{n}` | – | Ausgabe entfernen; spätere rücken auf. Nicht für die Haupttonspur und nicht unter zwei Ausgaben (422) |
 | PUT | `/api/video` | `{"show": false}` | Bild ein- oder ausblenden. Die App merkt sich nur die Wahl aus ihren eigenen Einstellungen, nicht die über diese Adresse |
 | POST | `/api/play` | – | Wiedergabe starten |
 | POST | `/api/pause` | – | Anhalten |
@@ -51,8 +54,8 @@ im Browser ausgehen. Skripte und `curl` sind davon nicht betroffen.
 | POST | `/api/seek` | `{"seconds": 754.5}` | Zu einer Stelle springen |
 | GET | `/api/files?path=/pfad` | – | Ordner auflisten; ohne `path` der persönliche Ordner |
 
-Positiver Versatz: Die Ausgabe spielt später als Ausgabe 1. Negativer Versatz: Sie spielt
-früher. Ausgabe 1 selbst hat keinen Versatz (422).
+Positiver Versatz: Die Ausgabe spielt später als die Haupttonspur. Negativer Versatz: Sie
+spielt früher. Die Haupttonspur selbst hat keinen Versatz (422).
 
 ## Zustand
 
@@ -60,6 +63,7 @@ früher. Ausgabe 1 selbst hat keinen Versatz (422).
 {
   "slots": [
     {
+      "name": null,
       "path": "/filme/film.mkv",
       "fileName": "film.mkv",
       "isStream": false,
@@ -78,6 +82,7 @@ früher. Ausgabe 1 selbst hat keinen Versatz (422).
     },
     { "…": "Ausgabe 2 und weitere, gleicher Aufbau" }
   ],
+  "master": 0,
   "playing": true,
   "position": 754.5,
   "duration": 6312.4,
@@ -87,16 +92,18 @@ früher. Ausgabe 1 selbst hat keinen Versatz (422).
 }
 ```
 
-- `position`, `duration`: Sekunden auf der Zeitachse von Ausgabe 1.
+- `master`: Nummer der Haupttonspur in `slots`.
+- `name`: Name, den der Anwender der Ausgabe gegeben hat, sonst `null`.
+- `position`, `duration`: Sekunden auf der Zeitachse der Haupttonspur.
 - `path`, `fileName`, `isStream`: Pfad der Datei oder Adresse des Streams, ein kurzer
   Name zum Anzeigen und ob es ein Stream ist. Erlaubt sind `http`, `https`, `rtsp`,
   `rtsps`, `rtmp`, `rtmps`, `rtp`, `udp`, `srt`, `mms` und `mmsh`; alles andere wird
   mit 422 abgelehnt.
-- `live`: Ausgabe 1 spielt einen Live-Stream. Er hat kein festes Ende, `duration`
+- `live`: Die Haupttonspur spielt einen Live-Stream. Er hat kein festes Ende, `duration`
   wächst mit.
-- `offsetMs`: Versatz der Ausgabe gegenüber Ausgabe 1.
+- `offsetMs`: Versatz der Ausgabe gegenüber der Haupttonspur.
 - `driftMs`: gemessene Abweichung der Ausgabe von ihrem Soll, `null` solange sie nicht
-  spielt und immer bei Ausgabe 1.
+  spielt und immer bei der Haupttonspur.
 - `notice`: Hinweis an den Anwender, etwa wenn das Bildfenster geschlossen wurde.
 - `device`: Gerätename aus `/api/devices`; `auto` ist der Systemstandard.
 

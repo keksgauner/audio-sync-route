@@ -41,6 +41,6 @@ export function parsePort(text: string): number | null {
 /** Who can open the address shown, in words. */
 export function reachHint(address: string): string {
   return address === THIS_MACHINE || address === '::1'
-    ? 'Nur von diesem Rechner aus erreichbar. Ein Klick öffnet die Adresse im Browser.'
-    : 'Diese Adresse im Browser eines anderen Geräts im selben Netzwerk öffnen. Ein Klick öffnet sie hier.';
+    ? 'Nur von diesem Rechner aus erreichbar.'
+    : 'Diese Adresse im Browser eines anderen Geräts im selben Netzwerk öffnen.';
 }

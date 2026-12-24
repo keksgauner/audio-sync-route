@@ -23,10 +23,13 @@ Oberfläche (src/, TypeScript)          gleiche Oberfläche im Browser
   Ausgabe ein eigener mpv-Prozess. Die App steuert beide über mpvs JSON-Schnittstelle
   (Unix-Socket unter Linux, Named Pipe unter Windows). mpv bringt ffmpeg mit und liest
   damit alle gängigen Film- und Tonformate samt AC3 und DTS.
-- **Ausgabe 1 gibt den Takt vor.** Sie zeigt auch das Bild. Pause und Sprünge an ihr
-  nehmen alle anderen Ausgaben mit.
+- **Die Haupttonspur gibt den Takt vor.** Sie zeigt auch das Bild. Pause und Sprünge an
+  ihr nehmen alle anderen Ausgaben mit. Am Anfang ist das Ausgabe 1; der Haken in der
+  Leiste links macht eine andere dazu. Dabei wird der Versatz aller Ausgaben auf die neue
+  Haupttonspur umgerechnet, und die alte und die neue starten ihren mpv neu, weil nur
+  die Haupttonspur ein Bild hat.
 - **Alle weiteren Ausgaben folgen.** Alle 100 ms vergleicht `player.rs` die Tonuhr
-  (`audio-pts`) jeder Ausgabe mit der von Ausgabe 1. `sync.rs` entscheidet: Abweichungen bis zu einer
+  (`audio-pts`) jeder Ausgabe mit der der Haupttonspur. `sync.rs` entscheidet: Abweichungen bis zu einer
   Viertelsekunde gleicht eine geänderte Abspielgeschwindigkeit aus, größere ein Sprung.
   Das Tempo weicht umso stärker ab, je größer der Fehler ist: unter 25 ms weniger als
   5 % und damit unhörbar, ab einer Zehntelsekunde bis zu 20 %, damit Ausgaben nicht
@@ -50,16 +53,17 @@ Oberfläche (src/, TypeScript)          gleiche Oberfläche im Browser
 | `http.rs` | REST-Schnittstelle und Auslieferung der Oberfläche ins Netzwerk. |
 | `files.rs` | Ordnerlisten für die Fernbedienung. |
 | `settings.rs` | Dauerhafte Einstellungen. |
+| `setup.rs` | Projektdatei: der Aufbau der Ausgaben, gespeichert in eine Datei und daraus geladen (die zwei Knöpfe neben „Öffnen“). |
 | `error.rs` | Fehlertyp mit den Meldungen für den Anwender. |
 
 ## Bild im Fenster
 
 mpv kann in ein fremdes Fenster zeichnen (`--wid`). `picture.rs` legt dafür im
-App-Fenster ein eigenes kleines Fenster an und gibt dessen Nummer an Ausgabe 1. Das Bild
-ist damit kein Teil der Webseite, sondern liegt über ihr:
+App-Fenster ein eigenes kleines Fenster an und gibt dessen Nummer an die Haupttonspur.
+Das Bild ist damit kein Teil der Webseite, sondern liegt über ihr:
 
-- Die Oberfläche hält über den Ausgaben ein Feld frei (`#picture`), auch bevor etwas
-  geladen ist. Hat die Quelle ein Bild, meldet sie die Lage des Feldes bei jeder
+- Über den Ausgaben steht die Vorschau: oben der Name dessen, was die Haupttonspur
+  spielt, darunter das Feld für das Bild (`#picture`), auch bevor etwas geladen ist. Hat die Quelle ein Bild, meldet sie die Lage des Feldes bei jeder
   Änderung (`set_picture_rect`), und `picture.rs` schiebt das Bildfenster genau darüber.
   Ohne Bild bleibt das Fenster weg und das Feld zeigt einen Hinweis.
 - Was aus dem Fenster gescrollt ist oder unter der Wiedergabeleiste läge, wird
@@ -90,7 +94,7 @@ Jede Ausgabe öffnet den Stream selbst, mit eigener Verbindung. Damit die Ausgab
 trotzdem dieselbe Zeit meinen, lässt mpv bei Streams die Zeitstempel des Streams
 unverändert (`--rebase-start-time=no`). Jede Ausgabe merkt sich, bei welcher Zeit ihr
 Stück des Streams beginnt (`start`) und wo der Nullpunkt ihrer Zeitachse liegt (`base`).
-Spielen Ausgaben denselben Stream wie Ausgabe 1, teilen sie deren Nullpunkt. Das ist
+Spielen Ausgaben denselben Stream wie die Haupttonspur, teilen sie deren Nullpunkt. Das ist
 bei Live-Streams nötig: Wer später einsteigt, beginnt an einer späteren Stelle.
 
 Ein Stream gilt als live, sobald seine Länge nach dem Laden weiter wächst. Die

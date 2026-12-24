@@ -241,6 +241,9 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
             if body.get("device").is_some() {
                 player.set_device(slot, text(&body, "device")?)?;
             }
+            if body.get("name").is_some() {
+                player.set_name(slot, text(&body, "name")?)?;
+            }
             if body.get("volume").is_some() {
                 player.set_volume(slot, number(&body, "volume")?)?;
             }
@@ -251,6 +254,13 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
                 player.set_muted(slot, flag(&body, "muted")?)?;
             }
             to_json(player.state())
+        }
+        ("PUT", ["master"]) => {
+            let slot = number(&parse_body(request.body)?, "slot")?;
+            if slot < 0.0 || slot.fract() != 0.0 {
+                return Err(missing("slot"));
+            }
+            to_json(player.set_master(slot as usize)?)
         }
         ("PUT", ["video"]) => {
             to_json(player.set_show_video(flag(&parse_body(request.body)?, "show")?)?)
@@ -630,7 +640,7 @@ mod tests {
             (status, &state["slots"][1]["offsetMs"]),
             (200, &json!(-120.5))
         );
-        // The first output sets the clock.
+        // The main output, at first output 1, sets the clock.
         assert_eq!(
             call(&player, "PATCH", "/api/slots/0", r#"{"offsetMs":5}"#).0,
             422
@@ -672,23 +682,45 @@ mod tests {
         );
         assert_eq!(state["slots"][1]["offsetMs"], 40.0);
         assert_eq!(state["slots"][1]["volume"], 10.0);
-        // The first output stays, and there is an upper limit.
         call(&player, "POST", "/api/slots", "");
-        // Outputs change places, settings included, but never with the first.
+        // Outputs change places, settings included.
         call(&player, "PATCH", "/api/slots/2", r#"{"volume":70}"#);
         let (status, state) = call(&player, "POST", "/api/slots/2/move", r#"{"to":1}"#);
         assert_eq!(status, 200);
         assert_eq!(state["slots"][1]["volume"], 70.0);
         assert_eq!(state["slots"][2]["volume"], 10.0);
         assert_eq!(state["slots"][2]["offsetMs"], 40.0);
-        for (path, body) in [
-            ("/api/slots/0/move", r#"{"to":1}"#),
-            ("/api/slots/1/move", r#"{"to":0}"#),
-        ] {
-            let (status, error) = call(&player, "POST", path, body);
-            assert_eq!(status, 422);
-            assert_eq!(error["error"], AppError::MasterStays.to_string());
-        }
+        // The main output moves like any other and stays the main one.
+        assert_eq!(state["master"], 0);
+        let (status, state) = call(&player, "POST", "/api/slots/0/move", r#"{"to":2}"#);
+        assert_eq!((status, &state["master"]), (200, &json!(2)));
+        assert_eq!(state["slots"][0]["volume"], 70.0);
+        let (status, state) = call(&player, "POST", "/api/slots/2/move", r#"{"to":0}"#);
+        assert_eq!((status, &state["master"]), (200, &json!(0)));
+        // Another output becomes the main one; with nothing loaded nothing else changes.
+        let (status, state) = call(&player, "PUT", "/api/master", r#"{"slot":1}"#);
+        assert_eq!((status, &state["master"]), (200, &json!(1)));
+        assert_eq!(call(&player, "DELETE", "/api/slots/1", "").0, 422);
+        assert_eq!(call(&player, "PUT", "/api/master", r#"{"slot":9}"#).0, 404);
+        assert_eq!(
+            call(&player, "PUT", "/api/master", r#"{"slot":0.5}"#).0,
+            400
+        );
+        let (_, state) = call(&player, "PUT", "/api/master", r#"{"slot":0}"#);
+        assert_eq!(state["master"], 0);
+        // Names: trimmed, and an empty one gives the number back.
+        let (status, state) = call(
+            &player,
+            "PATCH",
+            "/api/slots/1",
+            r#"{"name":"  Kopfhörer   links "}"#,
+        );
+        assert_eq!(
+            (status, &state["slots"][1]["name"]),
+            (200, &json!("Kopfhörer links"))
+        );
+        let (_, state) = call(&player, "PATCH", "/api/slots/1", r#"{"name":" "}"#);
+        assert_eq!(state["slots"][1]["name"], Value::Null);
         assert_eq!(
             call(&player, "POST", "/api/slots/1/move", r#"{"to":7}"#).0,
             404

@@ -10,7 +10,6 @@ import {
   foldedSummary,
   formatMs,
   formatTime,
-  knownDeviceNames,
   timeReadout,
   trackLabel,
   type DeviceOption,
@@ -63,7 +62,7 @@ const VOLUME_SEND_MS = 100;
 /** A slider counts as "in use" for this long after its last input event. */
 const SLIDER_SETTLE_MS = 600;
 const NO_SOURCE = 'Keine Quelle geladen';
-const CLOCK_HINT = 'Gibt den Takt vor. Die anderen Ausgaben richten sich nach ihr.';
+const CLOCK_HINT = 'Haupttonspur: Sie gibt den Takt vor, die anderen Ausgaben richten sich nach ihr.';
 /** A press on a clip becomes a drag once the pointer moved this many pixels. */
 const DRAG_THRESHOLD_PX = 3;
 /** Step of the arrow keys on a clip and of the "±10 ms" buttons; Shift multiplies by ten. */
@@ -240,6 +239,10 @@ const pictureBox = $('#picture');
 const picturePanel = $('#picture-panel');
 const pictureNote = $('#picture-note');
 const pictureSetting = $('#picture-setting');
+const saveSetupButton = $<HTMLButtonElement>('#save-setup');
+const loadSetupButton = $<HTMLButtonElement>('#load-setup');
+/** Timer that takes the green light off the save button again. */
+let savedTimer: number | undefined;
 const showVideoInput = $<HTMLInputElement>('#show-video');
 const transportBar = $('.transport');
 const openFilmButton = $<HTMLButtonElement>('#open-film');
@@ -262,9 +265,6 @@ const overviewFrame = $('#overview-window');
 const overviewPlayhead = $('#overview-playhead');
 const slotTemplate = $<HTMLTemplateElement>('#slot-template');
 const addSlotButton = $<HTMLButtonElement>('#add-slot');
-const deviceList = $<HTMLUListElement>('#device-list');
-const deviceListEmpty = $('#device-list-empty');
-const refreshDevicesButton = $<HTMLButtonElement>('#refresh-devices');
 const remotePanel = $('#remote-panel');
 const remoteNote = $('#remote-note');
 const remoteInput = $<HTMLInputElement>('#remote-enabled');
@@ -319,14 +319,19 @@ async function run(command: () => Promise<PlayerState>, slow = false): Promise<b
   }
 }
 
+/** Set while the list of devices is being read. */
+let refreshingDevices = false;
+
 async function refreshDevices(): Promise<void> {
-  refreshDevicesButton.disabled = true;
+  if (refreshingDevices) return;
+  refreshingDevices = true;
+  render();
   try {
     devices = await backend.listDevices();
   } catch (error) {
     reportError(error);
   } finally {
-    refreshDevicesButton.disabled = false;
+    refreshingDevices = false;
     render();
   }
 }
@@ -373,6 +378,21 @@ async function ask<T>(dialog: () => Promise<T | null>): Promise<T | null> {
   }
 }
 
+/** The output that sets the clock and shows the picture. */
+function mainSlot(current: PlayerState | null): SlotState | undefined {
+  return current?.slots[current.master];
+}
+
+/** An output's number, used until the user names it. */
+function numberLabel(index: SlotIndex): string {
+  return `Ausgabe ${index + 1}`;
+}
+
+/** What to call an output: its name, or else its number. */
+function outputLabel(index: SlotIndex): string {
+  return state?.slots[index]?.name ?? numberLabel(index);
+}
+
 function load(slot: SlotIndex, source: string): Promise<boolean> {
   return run(() => backend.loadFile(slot, source), true);
 }
@@ -380,7 +400,7 @@ function load(slot: SlotIndex, source: string): Promise<boolean> {
 /** Loads one source (a file path or a stream address) into one output. */
 async function loadInto(slot: SlotIndex, source: string | null): Promise<void> {
   if (source === null || sourcesBusy()) return;
-  progress = `Lade Ausgabe ${slot + 1} …`;
+  progress = `Lade ${outputLabel(slot)} …`;
   render();
   try {
     await load(slot, source);
@@ -402,7 +422,7 @@ async function openSources(chosen: string[] | null): Promise<void> {
   progress = 'Bereite Ausgaben vor …';
   render();
   try {
-    const plan = planOutputs(state.slots.length, sources.length);
+    const plan = planOutputs(state.slots.length, sources.length, state.master);
     for (const index of plan.remove) {
       if (!(await run(() => backend.removeSlot(index)))) return;
     }
@@ -410,7 +430,7 @@ async function openSources(chosen: string[] | null): Promise<void> {
       if (!(await run(() => backend.addSlot(true), true))) return;
     }
     // The backend knows how many outputs there are now.
-    const steps = planLoads(state?.slots.length ?? MIN_OUTPUTS, sources);
+    const steps = planLoads(state?.slots.length ?? MIN_OUTPUTS, sources, state?.master ?? 0);
     for (const [index, step] of steps.entries()) {
       progress = progressText(index, steps.length);
       render();
@@ -436,7 +456,7 @@ function layout(): Layout {
 }
 /** Width of the visible part of the lanes. */
 let viewWidth = 0;
-/** File of output 1 the zoom belongs to; a new file shows everything again. */
+/** File of the main output the zoom belongs to; a new file shows everything again. */
 let zoomedPath: string | null = null;
 /** Scroll position this code set last; any other position means the user scrolled. */
 let ownScrollLeft = 0;
@@ -603,7 +623,7 @@ function renderTimeline(current: PlayerState): void {
   const lanesLeft = ruler.offsetLeft;
   viewWidth = Math.max(0, scroller.clientWidth - lanesLeft);
 
-  const masterPath = current.slots[0]?.path ?? null;
+  const masterPath = mainSlot(current)?.path ?? null;
   if (masterPath !== zoomedPath) {
     zoomedPath = masterPath;
     zoomScale = null;
@@ -717,7 +737,7 @@ function previewScrub(current: PlayerState): void {
 }
 
 ruler.addEventListener('pointerdown', (event) => {
-  if (event.button !== 0 || !state || state.slots[0]?.path == null || scrub?.pointerId != null) return;
+  if (event.button !== 0 || !state || mainSlot(state)?.path == null || scrub?.pointerId != null) return;
   capturePointer(ruler, event.pointerId);
   scrub = { pointerId: event.pointerId, seconds: rulerTime(event.clientX, state) };
   ruler.classList.add('scrubbing');
@@ -772,27 +792,33 @@ interface SlotView {
   deviceSelect: HTMLSelectElement;
   testButton: HTMLButtonElement;
   testStatus: HTMLElement;
+  /** Timer that takes the green light off the test tone button again. */
+  testTimer: number | undefined;
+  refreshDevicesButton: HTMLButtonElement;
   fileName: HTMLElement;
   streamTag: HTMLElement;
   chooseFileButton: HTMLButtonElement;
   chooseStreamButton: HTMLButtonElement;
-  /** Not on the first output: it carries the playback and cannot be emptied. */
-  clearFileButton: HTMLButtonElement | null;
-  /** Not on the first output. */
-  removeSlotButton: HTMLButtonElement | null;
-  /** Not on the first output: it sets the clock and stays first. */
-  moveSlotButton: HTMLButtonElement | null;
+  nameInput: HTMLInputElement;
+  /** Hidden on the main output: it carries the playback and cannot be emptied. */
+  clearFileButton: HTMLButtonElement;
+  /** Hidden on the main output. */
+  removeSlotButton: HTMLButtonElement;
+  moveSlotButton: HTMLButtonElement;
+  /** The tick: pressed on the main output, makes any other the main one. */
+  mainButton: HTMLButtonElement;
+  startRow: HTMLElement;
   volume: HTMLInputElement;
   volumeOut: HTMLOutputElement;
   muteButton: HTMLButtonElement;
   volumeInUse: () => boolean;
   /** Reminder, next to "Mehr", of a folded-away volume that is not at its default. */
   moreNote: HTMLElement;
-  /** Not on the first output: it sets the clock, the others are placed against it. */
-  startInput: HTMLInputElement | null;
-  startButtons: HTMLButtonElement[];
-  driftText: HTMLElement | null;
+  /** Hidden on the main output: it sets the clock, the others are placed against it. */
+  startInput: HTMLInputElement;
+  driftText: HTMLElement;
   clip: HTMLElement;
+  clipLock: SVGElement;
   clipName: HTMLElement;
   clipMeta: HTMLElement;
   clipStream: SVGElement;
@@ -805,9 +831,24 @@ interface SlotView {
 
 const slotViews: SlotView[] = [];
 
+/** How long the test tone button stays green after a tone that played. */
+const TEST_OK_MS = 4000;
+
 function clearTestStatus(view: SlotView): void {
-  view.testStatus.classList.remove('ok', 'failed');
+  window.clearTimeout(view.testTimer);
+  view.testButton.classList.remove('ok', 'failed');
+  view.testButton.title = 'Testton';
   view.testStatus.textContent = '';
+}
+
+/** Lights the test tone button: green for a while if the tone played, red until the next try if not. */
+function showTestResult(view: SlotView, error: string | null): void {
+  view.testButton.classList.add(error === null ? 'ok' : 'failed');
+  const text = error ?? 'Gerät funktioniert';
+  view.testButton.title = `Testton – ${text}`;
+  // Read out by screen readers; not shown, so nothing moves.
+  view.testStatus.textContent = text;
+  if (error === null) view.testTimer = window.setTimeout(() => clearTestStatus(view), TEST_OK_MS);
 }
 
 async function playTestTone(view: SlotView): Promise<void> {
@@ -817,11 +858,9 @@ async function playTestTone(view: SlotView): Promise<void> {
   render();
   try {
     await backend.testDevice(device, view.index);
-    view.testStatus.classList.add('ok');
-    view.testStatus.textContent = 'Gerät funktioniert';
+    showTestResult(view, null);
   } catch (error) {
-    view.testStatus.classList.add('failed');
-    view.testStatus.textContent = errorMessage(error);
+    showTestResult(view, errorMessage(error));
   } finally {
     view.testing = false;
     render();
@@ -845,10 +884,10 @@ async function changeSlots(command: () => Promise<PlayerState>, slow = false): P
 /** The output being dragged by its handle, and the row it is over. */
 let slotDrag: { from: SlotIndex; target: SlotIndex; pointerId: number } | null = null;
 
-/** The row at this height of the window, among the outputs that can move. */
+/** The row at this height of the window. */
 function rowAt(y: number): SlotIndex {
-  let row = 1;
-  for (const view of slotViews.slice(1)) {
+  let row = 0;
+  for (const view of slotViews) {
     if (view.header.getBoundingClientRect().top <= y) row = view.index;
   }
   return row;
@@ -876,14 +915,14 @@ function endSlotDrag(commit: boolean): void {
   if (commit) moveOutput(from, target);
 }
 
-/** Puts an output at another place. Output 1 stays where it is. */
+/** Puts an output at another place. */
 function moveOutput(from: SlotIndex, to: SlotIndex): void {
-  if (from === to || to < 1 || to >= slotViews.length) return;
+  if (from === to || to < 0 || to >= slotViews.length) return;
   void changeSlots(() => backend.moveSlot(from, to)).then((moved) => {
     if (!moved) return;
     // Other outputs sit in these rows now, so the test results shown there are theirs no more.
     for (const view of slotViews.slice(Math.min(from, to), Math.max(from, to) + 1)) clearTestStatus(view);
-    slotViews[to]?.moveSlotButton?.focus();
+    slotViews[to]?.moveSlotButton.focus();
   });
 }
 
@@ -933,6 +972,8 @@ function wireClipDrag(view: SlotView): void {
   clip.addEventListener('pointerdown', (event) => {
     const slot = state?.slots[view.index];
     if (event.button !== 0 || !state || !slot || slot.path === null || clipDrag) return;
+    // The main output sets the clock: its clip stays put.
+    if (state.master === view.index) return;
     capturePointer(clip, event.pointerId);
     const originMs = view.pendingStartMs ?? slot.offsetMs;
     clipDrag = {
@@ -969,7 +1010,7 @@ function wireClipDrag(view: SlotView): void {
 
   clip.addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    if (event.ctrlKey || event.metaKey || event.altKey || clipDrag) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || clipDrag || state?.master === view.index) return;
     event.preventDefault();
     const step = NUDGE_MS * (event.shiftKey ? 10 : 1);
     nudgeStart(view, event.key === 'ArrowLeft' ? -step : step);
@@ -981,7 +1022,6 @@ function buildSlot(index: SlotIndex): SlotView {
   const header = $('.th', fragment);
   const lane = $('.lane', fragment);
   const number = index + 1;
-  const first = index === 0;
   const id = (part: string): string => `slot${index}-${part}`;
 
   // Row 1 of the grid is the ruler.
@@ -991,10 +1031,9 @@ function buildSlot(index: SlotIndex): SlotView {
   }
 
   $('.badge', header).textContent = String(number);
-  const title = $('.slot-title', header);
-  title.textContent = `Ausgabe ${number}`;
-  title.id = id('title');
-  header.setAttribute('aria-labelledby', title.id);
+  const nameInput = $<HTMLInputElement>('.slot-name', header);
+  nameInput.id = id('name');
+  nameInput.value = numberLabel(index);
 
   const bind = (labelSelector: string, control: HTMLElement, part: string): void => {
     control.id = id(part);
@@ -1015,36 +1054,12 @@ function buildSlot(index: SlotIndex): SlotView {
   const volumeOut = $<HTMLOutputElement>('.volume-out', header);
   volumeOut.htmlFor.add(volume.id);
 
-  let clearFileButton: HTMLButtonElement | null = $<HTMLButtonElement>('.clear-file', header);
-  let removeSlotButton: HTMLButtonElement | null = $<HTMLButtonElement>('.remove-slot', header);
-  let startInput: HTMLInputElement | null = $<HTMLInputElement>('.start-input', header);
-  let driftText: HTMLElement | null = $('.drift', header);
-  let startButtons = [...header.querySelectorAll<HTMLButtonElement>('.th-start button')];
-  let moveSlotButton: HTMLButtonElement | null = $<HTMLButtonElement>('.move-slot', header);
-  if (first) {
-    clearFileButton.remove();
-    // Output 1 can be neither removed nor moved; its part of the bar is empty.
-    removeSlotButton.remove();
-    moveSlotButton.remove();
-    removeSlotButton = moveSlotButton = null;
-    $('.th-start', header).remove();
-    driftText.remove();
-    clearFileButton = startInput = driftText = null;
-    startButtons = [];
-    // Output 1 sets the clock: its clip cannot be moved.
-    clip.classList.add('locked');
-    clip.setAttribute('role', 'img');
-    clip.setAttribute('aria-label', 'Ausgabe 1, gibt den Takt vor');
-    clip.title = CLOCK_HINT;
-  } else {
-    $('.clock-note', header).remove();
-    $('.clip-lock', clip).remove();
-    bind('.start-label', startInput, 'start');
-    clip.tabIndex = 0;
-    clip.setAttribute('role', 'slider');
-    clip.setAttribute('aria-orientation', 'horizontal');
-    clip.title = 'Ziehen, um den Start zu verschieben. Pfeiltasten: 10 ms, mit Umschalt 100 ms.';
-  }
+  const startInput = $<HTMLInputElement>('.start-input', header);
+  bind('.start-label', startInput, 'start');
+  const moveSlotButton = $<HTMLButtonElement>('.move-slot', header);
+  const removeSlotButton = $<HTMLButtonElement>('.remove-slot', header);
+  const mainButton = $<HTMLButtonElement>('.main-slot', header);
+  const clearFileButton = $<HTMLButtonElement>('.clear-file', header);
 
   const view: SlotView = {
     index,
@@ -1054,22 +1069,27 @@ function buildSlot(index: SlotIndex): SlotView {
     deviceSelect,
     testButton,
     testStatus: $('.test-status', header),
+    testTimer: undefined,
+    refreshDevicesButton: $<HTMLButtonElement>('.refresh-devices', header),
     fileName: $('.slot-file', header),
     streamTag: $('.slot-stream', header),
     chooseFileButton,
     chooseStreamButton,
+    nameInput,
     clearFileButton,
     removeSlotButton,
     moveSlotButton,
+    mainButton,
+    startRow: $('.th-start', header),
     volume,
     volumeOut,
     muteButton,
     volumeInUse: trackSliderUse(volume),
     moreNote: $('.more-note', header),
     startInput,
-    startButtons,
-    driftText,
+    driftText: $('.drift', header),
     clip,
+    clipLock: $<SVGElement>('.clip-lock', clip),
     clipName: $('.clip-name', clip),
     clipMeta: $('.clip-meta', clip),
     clipStream: $<SVGElement>('.clip-stream', clip),
@@ -1092,17 +1112,39 @@ function buildSlot(index: SlotIndex): SlotView {
   });
 
   testButton.addEventListener('click', () => void playTestTone(view));
+  view.refreshDevicesButton.addEventListener('click', () => void refreshDevices());
   chooseFileButton.addEventListener('click', () => {
     void ask(backend.pickFile).then((path) => loadInto(index, path));
   });
   chooseStreamButton.addEventListener('click', () => {
     const slot = state?.slots[index];
     const current = slot?.isStream ? (slot.path ?? '') : '';
-    void ask(() => streamDialog.askOne(`Stream-Adresse für Ausgabe ${number}`, current)).then((address) => loadInto(index, address));
+    void ask(() => streamDialog.askOne(`Stream-Adresse für ${outputLabel(index)}`, current)).then((address) => loadInto(index, address));
   });
-  clearFileButton?.addEventListener('click', () => void run(() => backend.clearSlot(index)));
+  clearFileButton.addEventListener('click', () => void run(() => backend.clearSlot(index)));
 
-  if (moveSlotButton) {
+  // The name: typed into its box, sent when the box is left or Enter is pressed.
+  nameInput.addEventListener('focus', () => nameInput.select());
+  nameInput.addEventListener('change', () => {
+    const typed = nameInput.value.trim();
+    // The number is what an output without a name shows; it is not a name.
+    void run(() => backend.setSlotName(index, typed === numberLabel(index) ? '' : typed));
+  });
+  nameInput.addEventListener('blur', () => render());
+  nameInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      nameInput.blur();
+    } else if (event.key === 'Escape') {
+      nameInput.value = outputLabel(index);
+      nameInput.blur();
+    }
+  });
+
+  mainButton.addEventListener('click', () => {
+    if (state?.master !== index) void changeSlots(() => backend.setMaster(index), true);
+  });
+
+  {
     const handle = moveSlotButton;
     handle.addEventListener('pointerdown', (event) => {
       if (event.button !== 0 || handle.disabled || slotDrag !== null) return;
@@ -1134,7 +1176,7 @@ function buildSlot(index: SlotIndex): SlotView {
     });
   }
 
-  removeSlotButton?.addEventListener('click', () => {
+  removeSlotButton.addEventListener('click', () => {
     void changeSlots(() => backend.removeSlot(index)).then((removed) => {
       // The outputs behind the removed one moved up into these rows, so the
       // test results shown there belong to other outputs now.
@@ -1153,7 +1195,7 @@ function buildSlot(index: SlotIndex): SlotView {
     void run(() => backend.setMuted(index, muted));
   });
 
-  if (startInput) {
+  {
     const input = startInput;
     input.addEventListener('change', () => {
       if (Number.isFinite(input.valueAsNumber)) sendStart(view, secondsToMs(input.valueAsNumber));
@@ -1232,6 +1274,7 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
   syncSelect(view.deviceSelect, deviceOptions(devices, inUse, slot.device), slot.device, force);
   view.deviceSelect.disabled = false;
   view.testButton.disabled = view.testing;
+  view.refreshDevicesButton.disabled = refreshingDevices;
 
   const busy = sourcesBusy();
   setText(view.fileName, sourceLabel(slot));
@@ -1239,17 +1282,25 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
   view.streamTag.hidden = !(slot.path !== null && slot.isStream);
   view.chooseFileButton.disabled = busy;
   view.chooseStreamButton.disabled = busy;
-  if (view.clearFileButton) view.clearFileButton.disabled = slot.path === null || busy;
-  if (view.removeSlotButton) {
-    // The backend keeps at least two outputs.
-    view.removeSlotButton.hidden = current.slots.length <= MIN_OUTPUTS;
-    view.removeSlotButton.disabled = busy;
-  }
-  if (view.moveSlotButton) {
-    // Output 1 stays first, so it takes three outputs to have a choice.
-    view.moveSlotButton.hidden = current.slots.length <= MIN_OUTPUTS;
-    view.moveSlotButton.disabled = busy;
-  }
+  const main = current.master === view.index;
+  const label = slot.name ?? numberLabel(view.index);
+  setAttr(view.header, 'aria-label', label);
+  // Not while the user is typing a new name into the box.
+  if (document.activeElement !== view.nameInput && view.nameInput.value !== label) view.nameInput.value = label;
+  view.nameInput.disabled = false;
+
+  view.clearFileButton.hidden = main;
+  view.clearFileButton.disabled = slot.path === null || busy;
+  // The backend keeps the main output and at least two outputs.
+  view.removeSlotButton.hidden = main || current.slots.length <= MIN_OUTPUTS;
+  view.removeSlotButton.disabled = busy;
+  view.moveSlotButton.hidden = false;
+  view.moveSlotButton.disabled = busy;
+  setAttr(view.mainButton, 'aria-pressed', String(main));
+  setAttr(view.mainButton, 'title', main ? CLOCK_HINT : 'Als Haupttonspur festlegen');
+  view.mainButton.disabled = busy;
+  view.startRow.hidden = main;
+  view.driftText.hidden = main;
 
   const volume = Math.round(slot.volume);
   if (!view.volumeInUse() && view.volume.valueAsNumber !== volume) view.volume.value = String(volume);
@@ -1259,13 +1310,11 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
   view.muteButton.disabled = false;
   setText(view.moreNote, foldedSummary(slot.volume));
 
-  if (view.startInput && (force || document.activeElement !== view.startInput)) {
+  if (force || document.activeElement !== view.startInput) {
     const value = startInputValue(shownStartMs(view, slot));
     if (view.startInput.value !== value) view.startInput.value = value;
   }
-  if (view.driftText) {
-    setText(view.driftText, `Aktuelle Abweichung: ${slot.driftMs === null ? '–' : formatMs(slot.driftMs)}`);
-  }
+  setText(view.driftText, `Aktuelle Abweichung: ${slot.driftMs === null ? '–' : formatMs(slot.driftMs)}`);
 }
 
 /** The clip of one output: where it sits on the lane and what it says. */
@@ -1285,11 +1334,27 @@ function renderClip(view: SlotView, slot: SlotState, current: PlayerState, limit
   view.clipStream.toggleAttribute('hidden', !slot.isStream);
   const trackIndex = slot.tracks.findIndex((track) => track.id === slot.track);
   const parts = [trackIndex >= 0 ? trackLabel(slot.tracks[trackIndex], trackIndex) : null];
-  if (view.index > 0 && startMs !== 0) parts.push(`Start ${formatStart(startMs)}`);
+  const main = current.master === view.index;
+  if (!main && startMs !== 0) parts.push(`Start ${formatStart(startMs)}`);
   setText(view.clipMeta, parts.filter((part): part is string => part !== null).join(' · '));
 
-  if (view.index > 0) {
-    setAttr(view.clip, 'aria-label', `Ausgabe ${view.index + 1}, Start ${formatStart(startMs)}`);
+  const label = slot.name ?? numberLabel(view.index);
+  view.clip.classList.toggle('locked', main);
+  view.clipLock.toggleAttribute('hidden', !main);
+  if (main) {
+    // The main output sets the clock: its clip cannot be moved.
+    setAttr(view.clip, 'role', 'img');
+    setAttr(view.clip, 'aria-label', `${label}, Haupttonspur`);
+    setAttr(view.clip, 'title', CLOCK_HINT);
+    for (const name of ['tabindex', 'aria-orientation', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext']) {
+      if (view.clip.hasAttribute(name)) view.clip.removeAttribute(name);
+    }
+  } else {
+    setAttr(view.clip, 'role', 'slider');
+    setAttr(view.clip, 'tabindex', '0');
+    setAttr(view.clip, 'aria-orientation', 'horizontal');
+    setAttr(view.clip, 'title', 'Ziehen, um den Start zu verschieben. Pfeiltasten: 10 ms, mit Umschalt 100 ms.');
+    setAttr(view.clip, 'aria-label', `${label}, Start ${formatStart(startMs)}`);
     setAttr(view.clip, 'aria-valuemin', String(-limitMs));
     setAttr(view.clip, 'aria-valuemax', String(limitMs));
     setAttr(view.clip, 'aria-valuenow', String(startMs));
@@ -1298,7 +1363,7 @@ function renderClip(view: SlotView, slot: SlotState, current: PlayerState, limit
 }
 
 function renderTransport(current: PlayerState): void {
-  const hasFile = current.slots[0]?.path != null;
+  const hasFile = mainSlot(current)?.path != null;
   playButton.disabled = !hasFile;
   stopButton.disabled = !hasFile;
   positionInput.disabled = !hasFile;
@@ -1372,35 +1437,16 @@ function renderRemote(): void {
   setText(remoteError, remote?.error ?? '');
 }
 
-let deviceListSignature: string | null = null;
-
-/** The list of known devices in the settings. */
-function renderDeviceList(): void {
-  const names = knownDeviceNames(devices);
-  const signature = names.join('\n');
-  if (signature === deviceListSignature) return;
-  deviceListSignature = signature;
-  deviceList.replaceChildren(
-    ...names.map((name) => {
-      const item = document.createElement('li');
-      item.textContent = name;
-      return item;
-    }),
-  );
-  deviceList.hidden = names.length === 0;
-  deviceListEmpty.hidden = names.length > 0;
-}
-
 /** The three ways to open something, and what is loaded. */
 function renderSource(current: PlayerState | null): void {
   const busy = sourcesBusy();
   for (const button of [openFilmButton, openFilesButton, openStreamButton]) button.disabled = current === null || busy;
   setAttr(openSummary, 'aria-disabled', String(current === null || busy));
   if (busy) openMenu.open = false;
-  // The picture takes its place above the outputs as soon as there is one.
-  // The box for the picture is there from the start, not only once a film is loaded.
-  picturePanel.hidden = !(pictureEmbedded && current !== null && current.showVideo);
-  const master = current?.slots[0];
+  // The preview always carries the title. Its picture is there from the
+  // start, not only once a film is loaded, unless it is switched off.
+  pictureBox.hidden = !(pictureEmbedded && current !== null && current.showVideo);
+  const master = mainSlot(current);
   setText(
     pictureNote,
     master?.hasVideo === true ? '' : master?.path == null ? 'Hier erscheint das Bild des Films.' : 'Diese Quelle hat kein Bild.',
@@ -1408,10 +1454,10 @@ function renderSource(current: PlayerState | null): void {
   showVideoInput.disabled = current === null;
   if (current !== null && !showVideoPending) showVideoInput.checked = current.showVideo;
   sourceBusy.hidden = progress === null;
-  setAttr(sourcePanel, 'aria-busy', String(progress !== null));
+  setAttr(picturePanel, 'aria-busy', String(progress !== null));
   if (current === null) return;
 
-  const first = current.slots[0];
+  const first = mainSlot(current);
   setText(sourceName, progress ?? sourceLabel(first));
   sourceName.title = progress === null ? (first?.path ?? '') : '';
   sourceStreamTag.hidden = progress !== null || !(first?.path != null && first.isStream);
@@ -1425,9 +1471,9 @@ function renderSource(current: PlayerState | null): void {
  */
 function render(force = false): void {
   renderBanner();
-  renderDeviceList();
   const current = state;
   renderSource(current);
+  renderSetup();
   if (current === null) return;
 
   syncSlotViews(current.slots.length);
@@ -1490,9 +1536,9 @@ const PICTURE_MIN_VISIBLE = 48;
  */
 function pictureRect(): backend.PictureRect {
   const none = { x: 0, y: 0, width: 0, height: 0, clipTop: 0, clipBottom: 0 };
-  if (picturePanel.hidden || shownView !== 'playback' || openMenu.open) return none;
+  if (pictureBox.hidden || shownView !== 'playback' || openMenu.open) return none;
   // Without a picture the box shows its note; the picture window would only cover it in black.
-  if (state?.slots[0]?.hasVideo !== true) return none;
+  if (mainSlot(state)?.hasVideo !== true) return none;
   if (document.querySelector('dialog[open]') !== null) return none;
   const box = pictureBox.getBoundingClientRect();
   // Scrolled partly out of view, the picture is cut off, not squeezed.
@@ -1539,10 +1585,9 @@ openStreamButton.addEventListener('click', () => {
   void ask(streamDialog.askMany).then(openSources);
 });
 
-// The new output starts with the source of output 1, which may be a slow stream.
+// The new output starts with the source of the main output, which may be a slow stream.
 addSlotButton.addEventListener('click', () => void changeSlots(() => backend.addSlot(), true));
 
-refreshDevicesButton.addEventListener('click', () => void refreshDevices());
 
 // ---- Remote control (desktop only) ----
 
@@ -1557,7 +1602,52 @@ async function updateRemote(request: () => Promise<RemoteInfo>): Promise<void> {
   renderRemote();
 }
 
+// ---- Saving the outputs to a file and loading them from one (desktop only) ----
+
+/** How long the save button stays green after saving. */
+const SAVED_OK_MS = 2500;
+
+function renderSetup(): void {
+  saveSetupButton.disabled = state === null || sourcesBusy();
+  loadSetupButton.disabled = state === null || sourcesBusy();
+}
+
+async function saveSetup(): Promise<void> {
+  const path = await ask(backend.pickSetupToSave);
+  if (path === null) return;
+  try {
+    await backend.saveSetup(path);
+    actionError = null;
+    window.clearTimeout(savedTimer);
+    saveSetupButton.classList.add('ok');
+    savedTimer = window.setTimeout(() => saveSetupButton.classList.remove('ok'), SAVED_OK_MS);
+  } catch (error) {
+    reportError(error);
+  } finally {
+    render();
+  }
+}
+
+async function loadSetup(): Promise<void> {
+  const path = await ask(backend.pickSetupToLoad);
+  if (path === null || sourcesBusy()) return;
+  progress = 'Lade Ausgaben …';
+  render();
+  try {
+    await run(() => backend.loadSetup(path), true);
+  } finally {
+    progress = null;
+    // Other outputs sit in the rows now, so the test results shown there are theirs no more.
+    for (const view of slotViews) clearTestStatus(view);
+    render();
+  }
+}
+
 if (backend.isDesktop) {
+  saveSetupButton.hidden = false;
+  loadSetupButton.hidden = false;
+  saveSetupButton.addEventListener('click', () => void saveSetup());
+  loadSetupButton.addEventListener('click', () => void loadSetup());
   void backend.pictureEmbedded().then((embedded) => {
     pictureEmbedded = embedded;
     if (embedded) {

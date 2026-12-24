@@ -1,6 +1,6 @@
 <img src="docs/logo.svg" alt="" width="96" align="right">
 
-# AudioRoute
+# Audio Sync Route
 
 Plays several audio tracks at the same time, each on its own speakers or headphones.
 A film can run in German on the speakers while someone else hears it in English on
@@ -8,7 +8,7 @@ headphones.
 
 For Linux and Windows. The app's interface is in German.
 
-![AudioRoute with a film: the picture above three outputs in German, English and French](docs/screenshot.png)
+![Audio Sync Route with a film: the preview with the picture above three outputs in German, English and French](docs/screenshot.png)
 
 ## How it works
 
@@ -18,25 +18,39 @@ For Linux and Windows. The app's interface is in German.
    - **Separate files** ("Einzelne Dateien"): several audio files, one per output.
    - **Stream** ("Stream öffnen"): an address on the network or the internet, live
      streams included.
-2. Pick the audio track (language) and the device for each output.
-3. Check with the test melody (the note button) that the device plays. Every output has
-   its own short melody, so you can tell them apart.
-4. Press play. All outputs run together, and the picture appears in a box above the
-   outputs. It can be switched off in the settings.
+2. Pick the audio track (language) and the device for each output. The round arrow next
+   to the device list reads the devices again, for headphones you have just plugged in.
+3. Check with the test melody (the note button) that the device plays: the button
+   lights up green, or red if the device cannot be opened. Every output has its own
+   short melody, so you can tell them apart.
+4. Press play. All outputs run together. The preview above the outputs shows the name
+   of what is loaded and, below it, the picture of the film.
+
+## The outputs
+
+- Up to eight outputs at once, each with its own name: type it into the box next to
+  the number.
+- The bar at the left edge has a plus to add an output, and for each output a handle
+  to drag it to another place, a tick and a minus to remove it.
+- The tick marks the main track. It sets the clock and shows the picture; the other
+  outputs follow it. Tick another output to make that one the main track.
+- A start position per output on a timeline, like in a video editor: drag the clip or
+  type the offset, in case a device sounds a little early or late, as Bluetooth
+  headphones do.
+- Volume and mute per output, and a separate file or stream per output, for languages
+  that come as separate files.
 
 ## What else it does
 
-- Up to eight outputs at once. The bar at the left edge has a plus to add one, and for
-  each output a minus to remove it and a handle to drag it to another place.
-- An offset per output, in case a device sounds a little early or late, as Bluetooth
-  headphones do.
-- A start position per output on a timeline, like in a video editor.
+- Save and load: the two buttons next to Open save how the outputs are set up (names,
+  devices, volume, start positions, sources, main track) to a file ending in `.asproj`
+  and load it again later. The audio and film files themselves are not copied.
 - A zoom bar above the timeline: plus and minus to zoom, and a strip that shows which
   part is in view and can be dragged.
-- Volume and mute per output.
-- A separate file per output, for languages that come as separate files.
-- Remote control: if you switch it on, the app can be operated from a phone or another
-  computer on the same network, in the browser.
+- The picture can be switched off in the settings.
+- Remote control: if you switch it on in the settings, the app can be operated from a
+  phone or another computer on the same network, in the browser. Address and port can
+  be chosen. There is no login, so it is off until you switch it on.
 
 ## Streams
 
@@ -52,7 +66,7 @@ Copy-protected streams (DRM), as the large paid services use them, cannot be pla
 The installers are under [Releases](../../releases): `.deb`, `.rpm` and `.AppImage` for
 Linux, `.msi` and a setup `.exe` for Windows.
 
-AudioRoute needs the player [mpv](https://mpv.io):
+Audio Sync Route needs the player [mpv](https://mpv.io):
 
 - Linux: the `mpv` package. The `.deb` and `.rpm` packages pull it in as a dependency.
 - Windows: put `mpv.exe` into the application's folder.

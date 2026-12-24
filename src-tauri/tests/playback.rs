@@ -130,11 +130,16 @@ fn wait_for(
 }
 
 fn in_sync(state: &PlayerState) -> bool {
-    // Every output after the first must be playing and close to its target.
-    state.slots[FOLLOWER..].iter().all(|slot| {
-        slot.drift_ms
-            .is_some_and(|drift| drift.abs() < TOLERANCE_MS)
-    })
+    // Every output but the main one must be playing and close to its target.
+    state
+        .slots
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| *index != state.master)
+        .all(|(_, slot)| {
+            slot.drift_ms
+                .is_some_and(|drift| drift.abs() < TOLERANCE_MS)
+        })
 }
 
 /// Watches the outputs for a few seconds; goes into the message of a failed check.
@@ -338,6 +343,67 @@ fn further_outputs_join_in_with_their_own_offset() {
         player.remove_slot(MASTER),
         Err(AppError::SlotRequired)
     ));
+    let _ = std::fs::remove_file(film);
+}
+
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
+fn another_output_becomes_the_main_one_while_playing() {
+    let film = film("main");
+    let player = Player::new(options()).unwrap();
+    player.load(MASTER, &film).unwrap();
+    player.load(FOLLOWER, &film).unwrap();
+    player.set_offset(FOLLOWER, 500.0).unwrap();
+    player.play().unwrap();
+    let before = wait_for(&player, Duration::from_secs(5), |s| {
+        s.position > 1.5 && in_sync(s)
+    });
+    assert_eq!(before.master, MASTER);
+
+    // What is heard stays lined up: the starts are counted from the new main output.
+    let state = player.set_master(FOLLOWER).unwrap();
+    assert_eq!(state.master, FOLLOWER);
+    assert_eq!(state.slots[FOLLOWER].offset_ms, 0.0);
+    assert_eq!(state.slots[MASTER].offset_ms, -500.0);
+    assert!(
+        state.playing,
+        "changing the main output must not stop playback"
+    );
+    assert!(state.slots[FOLLOWER].has_video);
+    let state = wait_for(&player, Duration::from_secs(6), |s| {
+        s.playing && s.slots[MASTER].drift_ms.is_some() && in_sync(s)
+    });
+    assert!(
+        in_sync(&state) && state.slots[MASTER].drift_ms.is_some(),
+        "not in sync after the change: {:?}{}",
+        drifts(&state),
+        trace(&player)
+    );
+    // The new main output is half a second behind the old one.
+    assert!(
+        state.position > before.position - 0.7,
+        "playback jumped back: {} -> {}",
+        before.position,
+        state.position
+    );
+    assert!(state.slots[FOLLOWER].drift_ms.is_none());
+    assert!(matches!(
+        player.set_offset(FOLLOWER, 10.0),
+        Err(AppError::MasterOffset)
+    ));
+
+    // It keeps its role wherever it is moved, and cannot be removed.
+    let state = player.move_slot(FOLLOWER, MASTER).unwrap();
+    assert_eq!(state.master, MASTER);
+    assert_eq!(state.slots[FOLLOWER].offset_ms, -500.0);
+    player.add_slot(true).unwrap();
+    let state = player.move_slot(2, 0).unwrap();
+    assert_eq!(state.master, 1);
+    assert!(matches!(player.remove_slot(1), Err(AppError::SlotRequired)));
+    let state = player.remove_slot(0).unwrap();
+    assert_eq!(state.master, 0);
+    let state = wait_for(&player, Duration::from_secs(6), |s| s.playing && in_sync(s));
+    assert!(state.playing && in_sync(&state), "{:?}", drifts(&state));
     let _ = std::fs::remove_file(film);
 }
 

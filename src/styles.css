@@ -79,8 +79,9 @@ header {
   background: var(--panel);
 }
 
-h1 { flex: none; margin: 0; font-size: 1.15rem; font-weight: 600; display: flex; align-items: center; gap: 10px; }
-.logo { display: block; }
+h1 { flex: 0 1 auto; min-width: 0; margin: 0; font-size: 1.15rem; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+.logo { display: block; flex: none; }
+.app-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 h2 { margin: 0; font-size: 1rem; font-weight: 600; }
 h3 { margin: 0 0 8px; font-size: 0.95rem; font-weight: 600; }
 p { margin: 0; }
@@ -129,7 +130,10 @@ main {
 
 /* In the header, at the right beside the settings: what is loaded, then the
    button that opens something else. Takes the room the title leaves. */
-.source { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.source { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+/* Saving worked: the button lights up green for a moment. */
+#save-setup { transition: box-shadow 0.25s, color 0.25s, border-color 0.25s; }
+#save-setup.ok { color: var(--ok); border-color: var(--ok); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 35%, transparent), 0 0 10px var(--ok); }
 .open-menu { flex: none; position: relative; }
 /* Keeps the settings at the right edge when the source is hidden. */
 #settings-toggle { margin-left: auto; }
@@ -187,7 +191,9 @@ summary.open-button:hover { color: #fff; }
 .way-button .icon { color: var(--accent); }
 .way-button:disabled .icon { color: inherit; }
 
-.loaded { display: flex; align-items: center; gap: 8px; margin: 0; min-width: 0; }
+/* The preview: its title says what is loaded, the picture follows below. */
+.preview { display: grid; gap: 10px; }
+.loaded { display: flex; align-items: center; gap: 8px; margin: 0; min-width: 0; font-size: 0.95rem; font-weight: 600; }
 /* A long name is cut short with an ellipsis; its tooltip has the full path. */
 .loaded .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -410,26 +416,33 @@ summary.open-button:hover { color: #fff; }
 }
 
 .th-top { display: flex; align-items: center; gap: 6px; }
-.th-title { display: flex; align-items: center; gap: 8px; margin-right: auto; font-size: 0.95rem; min-width: 0; }
+.th-title { display: flex; align-items: center; gap: 8px; flex: 1 1 0; min-width: 0; }
+/* The output's name is a box to type into. */
+.th .slot-name { flex: 1 1 0; width: 0; min-width: 0; min-height: 26px; padding: 1px 8px; font-size: 0.95rem; font-weight: 600; text-overflow: ellipsis; }
 
 .th select, .th button, .th input[type="number"] { min-height: 26px; padding: 1px 8px; }
 .th .mini-button { flex: none; display: grid; place-items: center; width: 32px; padding: 0; }
 
-.th-selects { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+/* Track, device, and the button that reads the devices again. */
+.th-selects { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; }
 .th-selects select { width: 100%; }
 
 .th-start { display: flex; align-items: center; gap: 5px; }
 .start-label { color: var(--muted); }
 .start-input { flex: 1 1 0; width: 0; min-width: 7ch; text-align: right; font-variant-numeric: tabular-nums; }
 .th-start button { white-space: nowrap; }
-.clock-note { display: flex; align-items: center; min-height: 26px; color: var(--muted); }
 
 /* Stays in the layout while empty (a live region must exist before its text
    arrives) but takes no room then: the negative margin takes back its gap. */
-.test-status { font-size: 0.82rem; overflow-wrap: anywhere; }
-.test-status:empty { height: 0; margin-top: calc(-1 * var(--gap)); }
-.test-status.ok { color: var(--ok); }
-.test-status.failed { color: var(--alert); }
+/* The result of a test tone is read out, not shown as text: text would push
+   the rows below it around. The button itself lights up green or red. */
+.test-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.th .test.ok { color: var(--ok); border-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, var(--panel)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 35%, transparent), 0 0 10px var(--ok); }
+.th .test.failed { color: var(--alert); border-color: var(--alert); background: color-mix(in srgb, var(--alert) 12%, var(--panel)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--alert) 35%, transparent), 0 0 10px var(--alert); }
+.test { transition: box-shadow 0.25s, color 0.25s, border-color 0.25s; }
+@media (prefers-reduced-motion: reduce) {
+  .test { transition: none; }
+}
 
 /* Muted: crossed-out speaker in the alert colour. */
 .icon-waves, .icon-cross { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
@@ -543,6 +556,10 @@ summary.open-button:hover { color: #fff; }
   color: var(--muted);
 }
 .rail .rail-button:not(:disabled):hover { border-color: var(--border); background: var(--panel); color: var(--text); }
+/* The tick of the main output is lit; on the others it waits to be chosen. */
+.rail .main-slot[aria-pressed="true"] { color: var(--on-colour); background: var(--ok); border-color: var(--ok); cursor: default; }
+.rail .main-slot[aria-pressed="false"] { opacity: 0.7; }
+.rail .main-slot[aria-pressed="false"]:not(:disabled):hover { opacity: 1; }
 .move-slot { cursor: grab; touch-action: none; }
 .move-slot:active { cursor: grabbing; }
 /* While an output is dragged: it fades, and a line shows where it will go. */
@@ -597,7 +614,6 @@ summary:hover::before { border-color: var(--accent); }
 .setting { display: grid; gap: 10px; justify-items: start; }
 .setting h3 { margin: 0; }
 .setting .hint { margin: 0; }
-.device-list { margin: 0; padding-left: 1.2em; display: grid; gap: 3px; }
 #remote-panel { display: grid; gap: 10px; justify-items: start; }
 .endpoint { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .endpoint label { color: var(--muted); }
@@ -760,11 +776,9 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
 /* Each output becomes: header on top, its lane right below. The headers keep
    the width of the window while the lanes scroll sideways underneath. */
 @media (max-width: 760px) {
-  /* The name of what is loaded gets a line of its own below the title. */
-  header { padding: 6px 12px; flex-wrap: wrap; }
-  .source { display: contents; }
-  .loaded { order: 5; flex: 1 0 100%; }
-  .open-menu { margin-left: auto; }
+  header { padding: 6px 12px; }
+  /* The folder says enough where the app's name needs the room. */
+  .open-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   main { padding: 12px 12px 24px; }
 
   button { padding: 9px 12px; }
@@ -789,7 +803,6 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   /* The bar is wide enough for a finger, too. */
   .timeline { --rail-w: 46px; --rail-button: 38px; }
   .tl-corner, .th { padding-left: calc(var(--rail-w) + 10px); }
-  .clock-note { min-height: 0; }
   .more > summary { min-height: 36px; }
   .drift { line-height: 36px; }
 

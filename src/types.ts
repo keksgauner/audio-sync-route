@@ -4,9 +4,13 @@
 export interface AudioTrack { id: number; lang: string | null; title: string | null; codec: string | null; channels: number | null }
 export interface OutputDevice { name: string; description: string; preferred: boolean }
 /** `path` is a file path or a stream address; `fileName` is the short name to show for either. */
-export interface SlotState { path: string | null; fileName: string | null; isStream: boolean; tracks: AudioTrack[]; track: number | null; device: string; volume: number; muted: boolean; hasVideo: boolean; duration: number | null; offsetMs: number; driftMs: number | null }
-/** `live`: output 1 plays a live stream without a fixed end; `duration` keeps growing then. */
-export interface PlayerState { slots: SlotState[]; playing: boolean; position: number; duration: number; live: boolean; showVideo: boolean; notice: string | null }
+/** `name`: what the user called the output; without one it is "Ausgabe n". */
+export interface SlotState { name: string | null; path: string | null; fileName: string | null; isStream: boolean; tracks: AudioTrack[]; track: number | null; device: string; volume: number; muted: boolean; hasVideo: boolean; duration: number | null; offsetMs: number; driftMs: number | null }
+/**
+ * `master`: place of the main output in `slots`; it sets the clock and shows the picture.
+ * `live`: the main output plays a live stream without a fixed end; `duration` keeps growing then.
+ */
+export interface PlayerState { slots: SlotState[]; master: number; playing: boolean; position: number; duration: number; live: boolean; showVideo: boolean; notice: string | null }
 export interface DirEntry { name: string; path: string; isDir: boolean }
 export interface DirListing { path: string; parent: string | null; entries: DirEntry[] }
 export interface RemoteInfo { enabled: boolean; address: string; port: number; addresses: string[]; urls: string[]; error: string | null }

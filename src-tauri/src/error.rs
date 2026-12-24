@@ -30,24 +30,26 @@ pub enum AppError {
         "Adressen mit „{0}://“ werden nicht geöffnet. Möglich sind http, https, rtsp, rtmp, srt, udp, rtp und mms."
     )]
     UnsupportedStream(String),
-    #[error("Es ist noch keine Datei für Ausgabe 1 geladen.")]
+    #[error("Für die Haupttonspur ist noch nichts geladen.")]
     NothingLoaded,
     #[error("Unbekannte Ausgabe: {0}")]
     BadSlot(usize),
     #[error("Das Ausgabegerät lässt sich nicht öffnen: {0}")]
     DeviceUnavailable(String),
-    #[error("Die erste Ausgabe gibt den Takt vor und hat keinen Versatz.")]
+    #[error("Die Haupttonspur gibt den Takt vor und hat keinen Versatz.")]
     MasterOffset,
     #[error("Mehr als {0} Ausgaben sind nicht möglich.")]
     TooManySlots(usize),
     #[error(
-        "Diese Ausgabe kann nicht entfernt werden: Die erste und mindestens zwei Ausgaben bleiben bestehen."
+        "Diese Ausgabe kann nicht entfernt werden: Die Haupttonspur und mindestens zwei Ausgaben bleiben bestehen."
     )]
     SlotRequired,
     #[error("Der Ordner lässt sich nicht lesen: {0}")]
     Folder(String),
-    #[error("Die erste Ausgabe gibt den Takt vor und bleibt an erster Stelle.")]
-    MasterStays,
+    #[error("Das ist keine Datei mit gespeicherten Ausgaben: {0}")]
+    SetupUnreadable(String),
+    #[error("Die Datei stammt von einer neueren Version der App.")]
+    SetupTooNew,
     #[error("„{0}“ ist keine IP-Adresse.")]
     BadAddress(String),
     #[error("Port {0} geht nicht. Möglich sind 1024 bis 65535.")]

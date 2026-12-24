@@ -56,7 +56,7 @@ export function parseAddresses(text: string): ParsedAddresses {
 }
 
 export interface OutputPlan {
-  /** Indexes of the outputs to remove, in the order to remove them: from the end. */
+  /** Indexes of the outputs to remove, in the order to remove them: from the end, never the main one. */
   remove: number[];
   /** Number of outputs to append. */
   add: number;
@@ -65,13 +65,16 @@ export interface OutputPlan {
 /**
  * How to get from `outputs` outputs to one per source. A single source plays
  * on all outputs there are, so nothing changes then. There are never fewer
- * than two outputs and never more than eight.
+ * than two outputs and never more than eight. The main output, at `master`,
+ * always stays.
  */
-export function planOutputs(outputs: number, sources: number): OutputPlan {
+export function planOutputs(outputs: number, sources: number, master = 0): OutputPlan {
   if (sources <= 1) return { remove: [], add: 0 };
   const target = Math.min(Math.max(sources, MIN_OUTPUTS), MAX_OUTPUTS);
   const remove: number[] = [];
-  for (let index = outputs - 1; index >= target; index--) remove.push(index);
+  for (let index = outputs - 1; index >= 0 && remove.length < outputs - target; index--) {
+    if (index !== master) remove.push(index);
+  }
   return { remove, add: Math.max(0, target - outputs) };
 }
 
@@ -82,11 +85,13 @@ export interface LoadStep {
 
 /**
  * Which source goes to which output, in the order to load them. One source
- * goes to every output; several go to one output each.
+ * goes to every output, the main one (at `master`) first, so it gets the
+ * track the file prefers. Several go to one output each.
  */
-export function planLoads(outputs: number, sources: string[]): LoadStep[] {
-  if (sources.length === 1) return Array.from({ length: outputs }, (_, slot) => ({ slot, source: sources[0] }));
-  return sources.slice(0, outputs).map((source, slot) => ({ slot, source }));
+export function planLoads(outputs: number, sources: string[], master = 0): LoadStep[] {
+  if (sources.length !== 1) return sources.slice(0, outputs).map((source, slot) => ({ slot, source }));
+  const steps = Array.from({ length: outputs }, (_, slot) => ({ slot, source: sources[0] }));
+  return [...steps.filter((step) => step.slot === master), ...steps.filter((step) => step.slot !== master)];
 }
 
 /** "Lade Ausgabe 2 von 3 …"; `step` counts from 0. */

@@ -143,11 +143,6 @@ export function visibleDevices(devices: OutputDevice[], selected: string[]): Out
   return devices.filter((device) => device.preferred || selected.includes(device.name));
 }
 
-/** Names to list in the settings: the preferred devices, without the system default. */
-export function knownDeviceNames(devices: OutputDevice[]): string[] {
-  return devices.filter((device) => device.preferred && device.name !== AUTO_DEVICE).map(deviceLabel);
-}
-
 export interface DeviceOption {
   value: string;
   label: string;
