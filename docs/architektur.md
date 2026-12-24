@@ -45,7 +45,7 @@ Oberfläche (src/, TypeScript)          gleiche Oberfläche im Browser
 | `sync.rs` | Regelung: wann Geschwindigkeit, wann Sprung. Reine Funktionen. |
 | `player.rs` | Die Ausgaben, Laden, Wiedergabe, Versatz, Gerätetest. |
 | `source.rs` | Was eine Ausgabe spielt: Datei oder Stream. Prüft die Adresse. |
-| `picture.rs` | Der Bildbereich oben im App-Fenster, in den mpv zeichnet. |
+| `picture.rs` | Das Bildfenster im App-Fenster, in das mpv zeichnet. |
 | `commands.rs` | Tauri-Commands, dünne Schicht. |
 | `http.rs` | REST-Schnittstelle und Auslieferung der Oberfläche ins Netzwerk. |
 | `files.rs` | Ordnerlisten für die Fernbedienung. |
@@ -54,12 +54,19 @@ Oberfläche (src/, TypeScript)          gleiche Oberfläche im Browser
 
 ## Bild im Fenster
 
-mpv kann in ein fremdes Fenster zeichnen (`--wid`). `picture.rs` legt dafür oben im
-App-Fenster einen eigenen Bereich an, über der Web-Oberfläche, und gibt dessen
-Fensternummer an Ausgabe 1. Der Bereich ist ein Stück GTK, kein Teil der Webseite;
-deshalb sitzt er immer ganz oben und fehlt in der Fernbedienung im Browser. Er ist so
-breit wie das Fenster, im Format 16:9, höchstens aber 35 % der Fensterhöhe, und
-verschwindet, wenn die Quelle kein Bild hat.
+mpv kann in ein fremdes Fenster zeichnen (`--wid`). `picture.rs` legt dafür im
+App-Fenster ein eigenes kleines Fenster an und gibt dessen Nummer an Ausgabe 1. Das Bild
+ist damit kein Teil der Webseite, sondern liegt über ihr:
+
+- Die Oberfläche hält über den Ausgaben einen Platz frei (`#picture`), sobald die
+  Quelle ein Bild hat, und meldet dessen Lage bei jeder Änderung (`set_picture_rect`).
+  `picture.rs` schiebt das Bildfenster genau darüber.
+- Was aus dem Fenster gescrollt ist oder unter der Wiedergabeleiste läge, wird
+  abgeschnitten, nicht verkleinert.
+- Das Bildfenster verdeckt alles darunter. Solange das Öffnen-Menü oder ein Dialog
+  offen ist und in den Einstellungen meldet die Oberfläche deshalb „kein Platz“, und
+  das Bild verschwindet so lange.
+- In der Fernbedienung im Browser gibt es kein Bild.
 
 Das geht unter Linux nur mit X11. Auf einem Wayland-Desktop läuft die App deshalb über
 XWayland (`GDK_BACKEND=x11`, gesetzt beim Start, wenn ein X-Server da ist), und mpv für

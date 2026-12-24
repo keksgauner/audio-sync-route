@@ -160,6 +160,22 @@ export function listDir(path: string | null): Promise<DirListing> {
 }
 
 /** Desktop only: the remote control cannot switch itself on or off. */
+/**
+ * Where the picture goes inside the window, in CSS pixels; all zero hides it.
+ * `clipTop` and `clipBottom` say how much of it is out of view at either end.
+ */
+export interface PictureRect { x: number; y: number; width: number; height: number; clipTop: number; clipBottom: number }
+
+/** Whether the app can show the picture inside its window. Never in the browser. */
+export function pictureEmbedded(): Promise<boolean> {
+  return isDesktop ? invokeCommand<boolean>('picture_embedded') : Promise.resolve(false);
+}
+
+/** Lays the picture over this part of the window. */
+export function setPictureRect(rect: PictureRect): Promise<void> {
+  return invokeCommand('set_picture_rect', { rect });
+}
+
 export function getRemote(): Promise<RemoteInfo> {
   return invokeCommand('get_remote');
 }

@@ -48,6 +48,8 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::stop,
             commands::seek,
             commands::list_dir,
+            commands::picture_embedded,
+            commands::set_picture_rect,
             commands::get_remote,
             commands::set_remote,
         ])
@@ -69,7 +71,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             }
             app.manage(remote);
             if let Some(window) = app.get_webview_window("main") {
-                picture::embed(&window, Arc::clone(&player));
+                picture::embed(&window, &player);
             }
             Ok(())
         })

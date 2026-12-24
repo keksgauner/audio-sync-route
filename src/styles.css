@@ -126,30 +126,74 @@ main {
 
 /* ---- The three ways to open something, and what is loaded ---- */
 
-.ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.way { display: grid; gap: 6px; align-content: start; }
-.way .hint { margin: 0; }
+.open-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.open-menu { position: relative; }
+.open-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.open-button::-webkit-details-marker { display: none; }
+/* This fold-out looks like a button: no arrow in front, white text also on hover. */
+summary.open-button::before { content: none; display: none; }
+summary.open-button:hover { color: #fff; }
+.open-button[aria-disabled="true"] { opacity: 0.55; cursor: default; }
+.open-button .caret { transition: transform 0.12s; }
+.open-menu[open] .caret { transform: rotate(180deg); }
+/* The three ways drop down below the button, one under the other. */
+.ways {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(380px, calc(100vw - 48px));
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.way { display: grid; gap: 0; }
+.way .hint { margin: 0 12px 8px 44px; }
 .way-button {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 44px;
+  justify-content: flex-start;
+  gap: 12px;
+  min-height: 40px;
   padding: 6px 12px;
+  border-color: transparent;
+  background: none;
   font-weight: 600;
+  text-align: left;
 }
 .way-button .icon { color: var(--accent); }
 .way-button:disabled .icon { color: inherit; }
 
-.loaded {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
+.loaded { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; min-width: 0; }
+
+/* The film's picture. The app draws it into a window of its own that it lays
+   exactly over this box, so the box only keeps the place free. */
+.picture {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 38vh;
+  border-radius: 4px;
+  background: #000;
 }
+
 
 /* Small label behind a name: "Stream", "Live". */
 .tag {
@@ -648,8 +692,6 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   header { padding: 6px 12px; }
   main { padding: 12px 12px 24px; }
 
-  /* One way per line: the button, its explanation below. */
-  .ways { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   button { padding: 9px 12px; }
   .icon-button { padding: 0; }
   summary { min-height: 36px; }

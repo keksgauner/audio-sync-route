@@ -1,17 +1,52 @@
-//! Shows the film's picture inside the app window, above the web UI.
+//! Shows the film's picture inside the app window, above the outputs.
 //!
 //! mpv can draw into a window it is given (`--wid`). On Linux that only works
 //! with X11 windows, so the app runs on X11 (through XWayland on a Wayland
-//! desktop) and reserves a native area at the top of its window for mpv.
-//! Where that is not possible the picture opens in a window of its own.
+//! desktop) and keeps a child window of its own for mpv. The web UI reserves
+//! the place and reports where it is; the child window is laid exactly over
+//! it. Where that is not possible the picture opens in a window of its own.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use serde::Deserialize;
 
 use crate::player::Player;
 
-/// Share of the window height the picture may take at most, in percent.
-#[cfg(target_os = "linux")]
-const MAX_HEIGHT_PERCENT: i32 = 35;
+/// Whether the picture is drawn into the app window.
+static EMBEDDED: AtomicBool = AtomicBool::new(false);
+
+/// A place inside the app window, in the web UI's pixels. An empty one hides
+/// the picture.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    /// Rows at the top that are scrolled out of view.
+    pub clip_top: i32,
+    /// Rows at the bottom that are out of view or under the transport bar.
+    pub clip_bottom: i32,
+}
+
+impl Rect {
+    /// The rows of the picture that can be seen, as (first, count).
+    fn visible_rows(self) -> (i32, i32) {
+        let first = self.clip_top.clamp(0, self.height.max(0));
+        let last = (self.height - self.clip_bottom.max(0)).max(first);
+        (first, last - first)
+    }
+
+    fn is_empty(self) -> bool {
+        self.width <= 0 || self.visible_rows().1 <= 0
+    }
+}
+
+pub fn embedded() -> bool {
+    EMBEDDED.load(Ordering::Relaxed)
+}
 
 /// Must run before anything else starts: makes GTK use X11 when there is an
 /// X server, because the picture cannot be embedded on plain Wayland.
@@ -24,85 +59,149 @@ pub fn prepare() {
     }
 }
 
-/// Height of the picture area for a window of the given size: 16:9 across the
-/// full width, but never more than `MAX_HEIGHT_PERCENT` of the window.
 #[cfg(target_os = "linux")]
-fn area_height(window_width: i32, window_height: i32) -> i32 {
-    (window_width * 9 / 16)
-        .min(window_height * MAX_HEIGHT_PERCENT / 100)
-        .max(0)
+mod linux {
+    use std::cell::RefCell;
+
+    use gtk::prelude::*;
+    use gtk::{cairo, gdk};
+
+    use super::Rect;
+
+    pub struct Area {
+        /// The child window mpv draws into.
+        pub picture: gdk::Window,
+        /// The widget holding the web UI; its corner is the UI's origin.
+        pub content: gtk::Box,
+        pub toplevel: gtk::ApplicationWindow,
+    }
+
+    thread_local! {
+        /// GTK objects stay on the main thread.
+        pub static AREA: RefCell<Option<Area>> = const { RefCell::new(None) };
+    }
+
+    /// Creates the hidden child window and gives its X11 id, if there is one.
+    pub fn create(window: &tauri::WebviewWindow) -> Option<u64> {
+        let content = window.default_vbox().ok()?;
+        let toplevel = window.gtk_window().ok()?;
+        let parent = toplevel.window()?;
+        let attributes = gdk::WindowAttr {
+            window_type: gdk::WindowType::Child,
+            wclass: gdk::WindowWindowClass::InputOutput,
+            x: Some(0),
+            y: Some(0),
+            width: 1,
+            height: 1,
+            ..gdk::WindowAttr::default()
+        };
+        let picture = gdk::Window::new(Some(&parent), &attributes);
+        if !picture.ensure_native() {
+            return None;
+        }
+        // On Wayland there is no window id mpv could use.
+        let id = picture.clone().downcast::<gdkx11::X11Window>().ok()?.xid();
+        AREA.with(|area| {
+            *area.borrow_mut() = Some(Area {
+                picture,
+                content,
+                toplevel,
+            });
+        });
+        // The id is 32 bits wide on 32-bit systems, hence the conversion.
+        #[allow(clippy::useless_conversion)]
+        Some(u64::from(id))
+    }
+
+    /// Moves the picture over `rect`, or hides it. Main thread only.
+    pub fn place(rect: Rect) {
+        AREA.with(|area| {
+            let area = area.borrow();
+            let Some(area) = area.as_ref() else {
+                return;
+            };
+            if rect.is_empty() {
+                area.picture.hide();
+                return;
+            }
+            let (left, top) = area
+                .content
+                .translate_coordinates(&area.toplevel, 0, 0)
+                .unwrap_or((0, 0));
+            area.picture
+                .move_resize(left + rect.x, top + rect.y, rect.width, rect.height);
+            // What is out of view is cut off; the picture keeps its size.
+            let (first, rows) = rect.visible_rows();
+            let visible = cairo::Region::create_rectangle(&cairo::RectangleInt::new(
+                0, first, rect.width, rows,
+            ));
+            area.picture.shape_combine_region(Some(&visible), 0, 0);
+            if !area.picture.is_visible() {
+                // Showing also puts it above the web UI.
+                area.picture.show();
+            }
+        });
+    }
 }
 
-/// Adds the picture area to the window and tells the player to draw into it.
-/// Does nothing if the window system cannot embed; the player then keeps
-/// opening its own window.
+/// Prepares the window mpv draws into and tells the player about it. Does
+/// nothing if the window system cannot embed; the player then keeps opening
+/// its own window.
 #[cfg(target_os = "linux")]
-pub fn embed(window: &tauri::WebviewWindow, player: Arc<Player>) {
-    use std::time::Duration;
-
-    use gtk::glib;
-    use gtk::prelude::*;
-
-    let (Ok(vbox), Ok(gtk_window)) = (window.default_vbox(), window.gtk_window()) else {
-        return;
-    };
-    let area = gtk::DrawingArea::new();
-    // mpv needs a window of its own to draw into, not a share of the main one.
-    area.set_has_window(true);
-    area.set_size_request(-1, 0);
-    area.connect_draw(|_, context| {
-        context.set_source_rgb(0.0, 0.0, 0.0);
-        let _ = context.paint();
-        glib::Propagation::Proceed
-    });
-    vbox.pack_start(&area, false, true, 0);
-    vbox.reorder_child(&area, 0);
-    area.show();
-    area.realize();
-
-    let Some(gdk_window) = area.window() else {
-        return;
-    };
-    if !gdk_window.ensure_native() {
-        return;
+pub fn embed(window: &tauri::WebviewWindow, player: &Arc<Player>) {
+    if let Some(id) = linux::create(window) {
+        player.set_video_window(Some(id));
+        EMBEDDED.store(true, Ordering::Relaxed);
     }
-    let Ok(x11_window) = gdk_window.downcast::<gdkx11::X11Window>() else {
-        // GTK runs on Wayland; there is no window id mpv could use.
-        return;
-    };
-    // The id is 32 bits wide on 32-bit systems, hence the conversion.
-    #[allow(clippy::useless_conversion)]
-    let id = u64::from(x11_window.xid());
-    player.set_video_window(Some(id));
-
-    // The area is only as tall as needed: nothing without a picture.
-    glib::timeout_add_local(Duration::from_millis(200), move || {
-        let (width, height) = gtk_window.size();
-        let wanted = if player.shows_picture() {
-            area_height(width, height)
-        } else {
-            0
-        };
-        if area.height_request() != wanted {
-            area.set_size_request(-1, wanted);
-        }
-        glib::ControlFlow::Continue
-    });
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn embed(_window: &tauri::WebviewWindow, _player: Arc<Player>) {}
+pub fn embed(_window: &tauri::WebviewWindow, _player: &Arc<Player>) {}
 
-#[cfg(all(test, target_os = "linux"))]
+/// Lays the picture over `rect` of the web UI. Safe to call from any thread.
+pub fn place(app: &tauri::AppHandle, rect: Rect) {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = app.run_on_main_thread(move || linux::place(rect));
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (app, rect);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    fn rect(width: i32, height: i32, clip_top: i32, clip_bottom: i32) -> Rect {
+        Rect {
+            x: 20,
+            y: 140,
+            width,
+            height,
+            clip_top,
+            clip_bottom,
+        }
+    }
+
     #[test]
-    fn picture_is_wide_screen_but_leaves_room_for_the_controls() {
-        // Narrow window: the full 16:9 height fits.
-        assert_eq!(area_height(480, 900), 270);
-        // A wide window: capped at 35 % of the height.
-        assert_eq!(area_height(960, 980), 343);
-        assert_eq!(area_height(0, 0), 0);
+    fn a_place_without_size_hides_the_picture() {
+        assert!(rect(0, 0, 0, 0).is_empty());
+        assert!(rect(640, 0, 0, 0).is_empty());
+        assert!(rect(-5, 360, 0, 0).is_empty());
+        assert!(!rect(640, 360, 0, 0).is_empty());
+    }
+
+    #[test]
+    fn scrolled_out_rows_are_cut_off() {
+        assert_eq!(rect(640, 360, 0, 0).visible_rows(), (0, 360));
+        assert_eq!(rect(640, 360, 100, 0).visible_rows(), (100, 260));
+        assert_eq!(rect(640, 360, 0, 60).visible_rows(), (0, 300));
+        assert_eq!(rect(640, 360, 100, 60).visible_rows(), (100, 200));
+        // Entirely out of view, or nonsense from the page.
+        assert!(rect(640, 360, 360, 0).is_empty());
+        assert!(rect(640, 360, 300, 200).is_empty());
+        assert_eq!(rect(640, 360, -10, -10).visible_rows(), (0, 360));
     }
 }

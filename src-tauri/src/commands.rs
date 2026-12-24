@@ -9,6 +9,7 @@ use crate::error::{AppError, Result};
 use crate::files::{self, DirListing};
 use crate::http::{Remote, RemoteInfo};
 use crate::mpv::protocol::OutputDevice;
+use crate::picture;
 use crate::player::{Player, PlayerState};
 use crate::settings::Settings;
 
@@ -112,6 +113,18 @@ pub async fn seek(player: Shared<'_>, seconds: f64) -> Result<PlayerState> {
 #[tauri::command]
 pub async fn list_dir(path: Option<String>) -> Result<DirListing> {
     files::list_dir(path.as_deref().map(std::path::Path::new))
+}
+
+/// Whether the picture is shown inside the app window.
+#[tauri::command]
+pub fn picture_embedded() -> bool {
+    picture::embedded()
+}
+
+/// Lays the picture over this part of the web UI; an empty place hides it.
+#[tauri::command]
+pub fn set_picture_rect(app: AppHandle, rect: picture::Rect) {
+    picture::place(&app, rect);
 }
 
 #[tauri::command]

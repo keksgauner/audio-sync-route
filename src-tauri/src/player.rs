@@ -971,12 +971,6 @@ impl Player {
         lock(&self.inner).options.video_window = window;
     }
 
-    /// Whether there is a picture to show right now.
-    pub fn shows_picture(&self) -> bool {
-        let state = self.state();
-        state.show_video && state.slots[MASTER].has_video
-    }
-
     pub fn set_show_video(&self, show: bool) -> Result<PlayerState> {
         self.with(|inner| {
             inner.show_video = show;

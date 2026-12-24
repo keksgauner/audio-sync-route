@@ -231,6 +231,10 @@ const settingsBack = $<HTMLButtonElement>('#settings-back');
 const playbackView = $('#view-playback');
 const settingsView = $('#view-settings');
 const sourcePanel = $('#source-panel');
+const openMenu = $<HTMLDetailsElement>('#open-menu');
+const openSummary = $('#open-summary');
+const pictureBox = $('#picture');
+const transportBar = $('.transport');
 const openFilmButton = $<HTMLButtonElement>('#open-film');
 const openFilesButton = $<HTMLButtonElement>('#open-files');
 const openStreamButton = $<HTMLButtonElement>('#open-stream');
@@ -1210,6 +1214,10 @@ function renderDeviceList(): void {
 function renderSource(current: PlayerState | null): void {
   const busy = sourcesBusy();
   for (const button of [openFilmButton, openFilesButton, openStreamButton]) button.disabled = current === null || busy;
+  setAttr(openSummary, 'aria-disabled', String(current === null || busy));
+  if (busy) openMenu.open = false;
+  // The picture takes its place above the outputs as soon as there is one.
+  pictureBox.hidden = !(pictureEmbedded && current !== null && current.showVideo && current.slots[0]?.hasVideo === true);
   sourceBusy.hidden = progress === null;
   setAttr(sourcePanel, 'aria-busy', String(progress !== null));
   if (current === null) return;
@@ -1246,6 +1254,74 @@ function render(force = false): void {
 
 // ---- Source, outputs, devices ----
 
+// The three ways sit in one menu. It closes once a way is chosen, on Escape
+// and on a click elsewhere, and stays shut while something is loading.
+openSummary.addEventListener('click', (event) => {
+  if (openSummary.getAttribute('aria-disabled') === 'true') event.preventDefault();
+});
+for (const button of [openFilmButton, openFilesButton, openStreamButton]) {
+  button.addEventListener('click', () => {
+    openMenu.open = false;
+  });
+}
+document.addEventListener('click', (event) => {
+  if (openMenu.open && event.target instanceof Node && !openMenu.contains(event.target)) openMenu.open = false;
+});
+openMenu.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && openMenu.open) {
+    openMenu.open = false;
+    openSummary.focus();
+    event.stopPropagation();
+  }
+});
+
+// ---- Picture ----
+
+/** Set once the app says it can draw the picture into its own window. */
+let pictureEmbedded = false;
+let reportedPicture = '';
+/** Less than this many pixels of the picture in view are not worth showing. */
+const PICTURE_MIN_VISIBLE = 48;
+
+/**
+ * The picture is not part of the page: the app lays a window of its own over
+ * the box that keeps its place. That window covers everything, so it must go
+ * while a menu or dialog is open, and must not reach under the transport bar.
+ */
+function pictureRect(): backend.PictureRect {
+  const none = { x: 0, y: 0, width: 0, height: 0, clipTop: 0, clipBottom: 0 };
+  if (pictureBox.hidden || shownView !== 'playback' || openMenu.open) return none;
+  if (document.querySelector('dialog[open]') !== null) return none;
+  const box = pictureBox.getBoundingClientRect();
+  // Scrolled partly out of view, the picture is cut off, not squeezed.
+  const lowest = Math.min(transportBar.getBoundingClientRect().top - 6, window.innerHeight);
+  const clipTop = Math.max(0, Math.round(-box.top));
+  const clipBottom = Math.max(0, Math.round(box.bottom - lowest));
+  if (box.height - clipTop - clipBottom < PICTURE_MIN_VISIBLE || box.width < PICTURE_MIN_VISIBLE) return none;
+  return {
+    x: Math.round(box.left),
+    y: Math.round(box.top),
+    width: Math.round(box.width),
+    height: Math.round(box.height),
+    clipTop,
+    clipBottom,
+  };
+}
+
+/** Tells the app where the picture belongs whenever that changes. */
+function followPicture(): void {
+  const rect = pictureRect();
+  const key = `${rect.x},${rect.y},${rect.width},${rect.height},${rect.clipTop},${rect.clipBottom}`;
+  if (key !== reportedPicture) {
+    reportedPicture = key;
+    void backend.setPictureRect(rect).catch(() => {
+      // Tried again with the next change.
+      reportedPicture = '';
+    });
+  }
+  requestAnimationFrame(followPicture);
+}
+
 // Way 1: one film, every output plays one of its audio tracks.
 openFilmButton.addEventListener('click', () => {
   void ask(backend.pickFile).then((path) => openSources(path === null ? null : [path]));
@@ -1278,6 +1354,13 @@ async function updateRemote(request: () => Promise<RemoteInfo>): Promise<void> {
 }
 
 if (backend.isDesktop) {
+  void backend.pictureEmbedded().then((embedded) => {
+    pictureEmbedded = embedded;
+    if (embedded) {
+      render();
+      requestAnimationFrame(followPicture);
+    }
+  });
   remotePanel.hidden = false;
   remoteInput.addEventListener('change', () => {
     const enabled = remoteInput.checked;

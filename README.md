@@ -8,11 +8,11 @@ headphones.
 
 For Linux and Windows. The app's interface is in German.
 
-![AudioRoute with a film: the picture on top, below it three outputs in German, English and French](docs/screenshot.png)
+![AudioRoute with a film: the picture above three outputs in German, English and French](docs/screenshot.png)
 
 ## How it works
 
-1. Open a source, in one of three ways:
+1. Press **Open** ("Öffnen") and choose one of three ways:
    - **Film** ("Film öffnen"): one file with several audio tracks. Each output gets a
      different language.
    - **Separate files** ("Einzelne Dateien"): several audio files, one per output.
@@ -21,8 +21,7 @@ For Linux and Windows. The app's interface is in German.
 2. Pick the audio track (language) and the device for each output.
 3. Check with the test melody (the note button) that the device plays. Every output has
    its own short melody, so you can tell them apart.
-4. Press play. All outputs run together, and the picture appears at the top of the
-   window.
+4. Press play. All outputs run together, and the picture appears above the outputs.
 
 ## What else it does
 
