@@ -42,11 +42,28 @@ Oberfläche (src/, TypeScript)          gleiche Oberfläche im Browser
 | `mpv/process.rs` | Einen mpv-Prozess starten, verbinden, Befehle schicken. |
 | `sync.rs` | Regelung: wann Geschwindigkeit, wann Sprung. Reine Funktionen. |
 | `player.rs` | Die Ausgaben, Laden, Wiedergabe, Versatz, Gerätetest. |
+| `source.rs` | Was eine Ausgabe spielt: Datei oder Stream. Prüft die Adresse. |
 | `commands.rs` | Tauri-Commands, dünne Schicht. |
 | `http.rs` | REST-Schnittstelle und Auslieferung der Oberfläche ins Netzwerk. |
 | `files.rs` | Ordnerlisten für die Fernbedienung. |
 | `settings.rs` | Dauerhafte Einstellungen. |
 | `error.rs` | Fehlertyp mit den Meldungen für den Anwender. |
+
+## Streams
+
+Eine Quelle ist ein Pfad oder eine Stream-Adresse. `source.rs` lässt nur
+Netzwerkprotokolle zu; mpv-eigene Quellen wie `av://` oder `edl://` bleiben gesperrt,
+weil die Adresse über die Fernbedienung von einem anderen Rechner kommen kann.
+
+Jede Ausgabe öffnet den Stream selbst, mit eigener Verbindung. Damit die Ausgaben
+trotzdem dieselbe Zeit meinen, lässt mpv bei Streams die Zeitstempel des Streams
+unverändert (`--rebase-start-time=no`). Jede Ausgabe merkt sich, bei welcher Zeit ihr
+Stück des Streams beginnt (`start`) und wo der Nullpunkt ihrer Zeitachse liegt (`base`).
+Spielen Ausgaben denselben Stream wie Ausgabe 1, teilen sie deren Nullpunkt. Das ist
+bei Live-Streams nötig: Wer später einsteigt, beginnt an einer späteren Stelle.
+
+Ein Stream gilt als live, sobald seine Länge nach dem Laden weiter wächst. Die
+Wiedergabe beginnt dann an der Stelle, ab der alle Ausgaben Ton haben.
 
 ## Tests
 

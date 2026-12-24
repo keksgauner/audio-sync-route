@@ -34,11 +34,11 @@ im Browser ausgehen. Skripte und `curl` sind davon nicht betroffen.
 | --- | --- | --- | --- |
 | GET | `/api/state` | – | Zustand lesen |
 | GET | `/api/devices` | – | Ausgabegeräte auflisten |
-| POST | `/api/devices/test` | `{"name": "auto"}` | Testton auf einem Gerät; 422, wenn es sich nicht öffnen lässt |
-| PUT | `/api/slots/{n}/file` | `{"path": "/pfad/film.mkv"}` | Datei in eine Ausgabe laden |
+| POST | `/api/devices/test` | `{"name": "auto", "melody": 0}` | Testmelodie auf einem Gerät; `melody` (0 bis 7, freiwillig) wählt eine von acht, üblich ist die Nummer der Ausgabe. 422, wenn sich das Gerät nicht öffnen lässt |
+| PUT | `/api/slots/{n}/file` | `{"path": "/pfad/film.mkv"}` | Datei oder Stream in eine Ausgabe laden; `path` ist ein Pfad oder eine Stream-Adresse (`https://…`) |
 | DELETE | `/api/slots/{n}/file` | – | Ausgabe leeren |
 | PATCH | `/api/slots/{n}` | beliebig aus `track`, `device`, `volume`, `muted`, `offsetMs` | Tonspur, Gerät, Lautstärke (0 bis 100), Stumm, Versatz in Millisekunden |
-| POST | `/api/slots` | – | Ausgabe hinzufügen; sie übernimmt die Datei von Ausgabe 1 mit einer noch freien Tonspur |
+| POST | `/api/slots` | – oder `{"empty": true}` | Ausgabe hinzufügen; sie übernimmt die Quelle von Ausgabe 1 mit einer noch freien Tonspur, mit `empty` bleibt sie leer |
 | DELETE | `/api/slots/{n}` | – | Ausgabe entfernen; spätere rücken auf. Nicht für Ausgabe 1 und nicht unter zwei Ausgaben (422) |
 | PUT | `/api/video` | `{"show": false}` | Bild ein- oder ausblenden |
 | POST | `/api/play` | – | Wiedergabe starten |
@@ -58,6 +58,7 @@ früher. Ausgabe 1 selbst hat keinen Versatz (422).
     {
       "path": "/filme/film.mkv",
       "fileName": "film.mkv",
+      "isStream": false,
       "tracks": [
         { "id": 1, "lang": "deu", "title": "Deutsch", "codec": "ac3", "channels": 6 },
         { "id": 2, "lang": "eng", "title": null, "codec": "dts", "channels": 6 }
@@ -76,12 +77,19 @@ früher. Ausgabe 1 selbst hat keinen Versatz (422).
   "playing": true,
   "position": 754.5,
   "duration": 6312.4,
+  "live": false,
   "showVideo": true,
   "notice": null
 }
 ```
 
 - `position`, `duration`: Sekunden auf der Zeitachse von Ausgabe 1.
+- `path`, `fileName`, `isStream`: Pfad der Datei oder Adresse des Streams, ein kurzer
+  Name zum Anzeigen und ob es ein Stream ist. Erlaubt sind `http`, `https`, `rtsp`,
+  `rtsps`, `rtmp`, `rtmps`, `rtp`, `udp`, `srt`, `mms` und `mmsh`; alles andere wird
+  mit 422 abgelehnt.
+- `live`: Ausgabe 1 spielt einen Live-Stream. Er hat kein festes Ende, `duration`
+  wächst mit.
 - `offsetMs`: Versatz der Ausgabe gegenüber Ausgabe 1.
 - `driftMs`: gemessene Abweichung der Ausgabe von ihrem Soll, `null` solange sie nicht
   spielt und immer bei Ausgabe 1.

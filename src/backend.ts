@@ -78,13 +78,24 @@ export function listDevices(): Promise<OutputDevice[]> {
   return call('list_devices', undefined, { method: 'GET', path: '/api/devices' });
 }
 
-/** Plays a short test tone on the device; resolves when the backend is done. */
-export async function testDevice(name: string): Promise<void> {
-  await call<unknown>('test_device', { name }, { method: 'POST', path: '/api/devices/test', body: { name } });
+/**
+ * Plays a short test melody on the device; resolves when the backend is done.
+ * `melody` picks one of eight, so every output can sound different.
+ */
+export async function testDevice(name: string, melody: number): Promise<void> {
+  await call<unknown>(
+    'test_device',
+    { name, melody },
+    { method: 'POST', path: '/api/devices/test', body: { name, melody } },
+  );
 }
 
-export function loadFile(slot: SlotIndex, path: string): Promise<PlayerState> {
-  return call('load_file', { slot, path }, { method: 'PUT', path: `/api/slots/${slot}/file`, body: { path } });
+/**
+ * Loads a source into an output: a file path or a stream address. Opening a
+ * stream can take up to about half a minute.
+ */
+export function loadFile(slot: SlotIndex, source: string): Promise<PlayerState> {
+  return call('load_file', { slot, path: source }, { method: 'PUT', path: `/api/slots/${slot}/file`, body: { path: source } });
 }
 
 export function clearSlot(slot: SlotIndex): Promise<PlayerState> {
@@ -113,9 +124,12 @@ export function setOffset(slot: SlotIndex, offsetMs: number): Promise<PlayerStat
   return call('set_offset', { slot, offsetMs }, { method: 'PATCH', path: `/api/slots/${slot}`, body: { offsetMs } });
 }
 
-/** Appends an output. The backend fills it from output 0 and picks a free track. */
-export function addSlot(): Promise<PlayerState> {
-  return call('add_slot', undefined, { method: 'POST', path: '/api/slots' });
+/**
+ * Appends an output. The backend fills it from output 0 and picks a free
+ * track, unless `empty` is set because another source follows right away.
+ */
+export function addSlot(empty = false): Promise<PlayerState> {
+  return call('add_slot', { empty }, { method: 'POST', path: '/api/slots', body: { empty } });
 }
 
 /** Removes an output (index 1 or higher, while more than two exist). Later outputs move up. */
@@ -164,7 +178,8 @@ const MEDIA_EXTENSIONS = [
   'mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg', 'opus', 'ac3', 'dts', 'mka',
 ];
 
-export type FilePicker = () => Promise<string | null>;
+/** Lets the user choose files; resolves with their paths, or null if cancelled. */
+export type FilePicker = (options: { multiple: boolean }) => Promise<string[] | null>;
 
 let browserFilePicker: FilePicker | null = null;
 
@@ -176,22 +191,34 @@ export function setBrowserFilePicker(picker: FilePicker): void {
   browserFilePicker = picker;
 }
 
-/** Lets the user choose a film or audio file. Resolves with its path, or null if cancelled. */
-export async function pickFile(): Promise<string | null> {
+async function pick(multiple: boolean): Promise<string[] | null> {
   if (!isDesktop) {
     if (!browserFilePicker) throw new Error('Die Dateiauswahl ist nicht verfügbar.');
-    return browserFilePicker();
+    return browserFilePicker({ multiple });
   }
   try {
-    return await open({
-      multiple: false,
-      directory: false,
-      filters: [
-        { name: 'Film und Audio', extensions: MEDIA_EXTENSIONS },
-        { name: 'Alle Dateien', extensions: ['*'] },
-      ],
-    });
+    const filters = [
+      { name: 'Film und Audio', extensions: MEDIA_EXTENSIONS },
+      { name: 'Alle Dateien', extensions: ['*'] },
+    ];
+    // Two calls, because the plugin derives its return type from the literal.
+    const chosen: string | string[] | null = multiple
+      ? await open({ multiple: true, directory: false, filters })
+      : await open({ multiple: false, directory: false, filters });
+    if (chosen === null) return null;
+    return Array.isArray(chosen) ? chosen : [chosen];
   } catch (error) {
     throw new Error(typeof error === 'string' ? error : error instanceof Error ? error.message : String(error));
   }
+}
+
+/** Lets the user choose a film or audio file. Resolves with its path, or null if cancelled. */
+export async function pickFile(): Promise<string | null> {
+  return (await pick(false))?.[0] ?? null;
+}
+
+/** Lets the user choose several audio files at once. Resolves with their paths, or null if cancelled. */
+export async function pickFiles(): Promise<string[] | null> {
+  const chosen = await pick(true);
+  return chosen === null || chosen.length === 0 ? null : chosen;
 }

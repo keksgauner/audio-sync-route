@@ -10,54 +10,93 @@
   </head>
   <body>
     <header>
+      <button id="settings-back" class="icon-button" type="button" aria-label="Zurück" title="Zurück" hidden>
+        <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5l-7 7 7 7M4.5 12H20" /></svg>
+      </button>
       <h1><img class="logo" src="/logo.svg" alt="" width="28" height="28" />AudioRoute</h1>
+      <button id="settings-toggle" class="icon-button toggle" type="button" aria-pressed="false" aria-controls="view-settings" aria-label="Einstellungen" title="Einstellungen">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M10.1 5.16l.38-2.74h3.04l.38 2.74 1.6.66 2.2-1.67 2.15 2.15-1.67 2.2.66 1.6 2.74.38v3.04l-2.74.38-.66 1.6 1.67 2.2-2.15 2.15-2.2-1.67-1.6.66-.38 2.74h-3.04l-.38-2.74-1.6-.66-2.2 1.67-2.15-2.15 1.67-2.2-.66-1.6-2.74-.38v-3.04l2.74-.38.66-1.6-1.67-2.2L6.3 4.15l2.2 1.67zM12 8.7a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z" /></svg>
+      </button>
     </header>
 
     <main>
       <div id="banner" class="banner" role="alert" hidden></div>
 
-      <section class="panel source" aria-label="Quelle">
-        <button id="open-file" class="primary" type="button" disabled>Film oder Audiodatei öffnen</button>
-        <span id="source-name" class="file-name">Keine Datei geladen</span>
-      </section>
-
-      <section class="panel timeline" aria-label="Zeitleiste">
-        <div id="tl-scroll" class="tl-scroll">
-          <div id="tl-grid" class="tl-grid">
-            <div class="tl-corner">
-              <span class="tl-corner-title">Ausgaben</span>
-              <div class="zoom" role="group" aria-label="Zoom der Zeitleiste">
-                <button id="zoom-out" type="button" aria-label="Zeitleiste verkleinern" title="Verkleinern" disabled>−</button>
-                <button id="zoom-in" type="button" aria-label="Zeitleiste vergrößern" title="Vergrößern" disabled>+</button>
-                <button id="zoom-fit" class="toggle" type="button" aria-pressed="true" title="Alles zeigen" disabled>Alles</button>
-              </div>
+      <div id="view-playback" class="view">
+        <section id="source-panel" class="panel" aria-label="Quelle öffnen">
+          <div class="ways">
+            <div class="way">
+              <button id="open-film" class="way-button" type="button" aria-describedby="open-film-hint" disabled>
+                <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7.5 5v14M16.5 5v14M3 9.7h4.5M3 14.3h4.5M16.5 9.7H21M16.5 14.3H21" /></svg>
+                Film öffnen
+              </button>
+              <p id="open-film-hint" class="hint">Eine Datei mit mehreren Tonspuren. Jede Ausgabe bekommt eine andere Sprache.</p>
             </div>
-            <!-- Pointer-only shortcut for seeking; the position slider below is the accessible control. -->
-            <div id="tl-ruler" class="tl-ruler" aria-hidden="true"></div>
-            <!-- One header and one lane per output are inserted here. -->
-            <div id="tl-gridlines" class="tl-gridlines" aria-hidden="true"></div>
-            <div id="tl-playhead" class="tl-playhead" aria-hidden="true" hidden></div>
+            <div class="way">
+              <button id="open-files" class="way-button" type="button" aria-describedby="open-files-hint" disabled>
+                <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h7l4 4v9.5a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM16 3v4h4M4.5 7.5V20a1 1 0 0 0 1 1H15" /></svg>
+                Einzelne Dateien
+              </button>
+              <p id="open-files-hint" class="hint">Mehrere Audiodateien, eine je Ausgabe.</p>
+            </div>
+            <div class="way">
+              <button id="open-stream" class="way-button" type="button" aria-describedby="open-stream-hint" disabled>
+                <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none" /><path d="M8.6 8.6a4.8 4.8 0 0 0 0 6.8M15.4 8.6a4.8 4.8 0 0 1 0 6.8M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8" /></svg>
+                Stream öffnen
+              </button>
+              <p id="open-stream-hint" class="hint">Eine Adresse aus dem Netzwerk oder Internet.</p>
+            </div>
           </div>
-        </div>
-        <div class="timeline-foot">
-          <button id="add-slot" type="button" disabled>+ Ausgabe hinzufügen</button>
-        </div>
-      </section>
+          <p class="loaded">
+            <span id="source-busy" class="spinner" aria-hidden="true" hidden></span>
+            <span id="source-name" class="file-name" role="status">Keine Quelle geladen</span>
+            <span id="source-stream" class="tag" hidden>Stream</span>
+            <span id="source-live" class="tag live" hidden>Live</span>
+          </p>
+        </section>
 
-      <details class="panel settings">
-        <summary>Einstellungen</summary>
-        <div class="settings-body">
+        <section class="panel timeline" aria-label="Zeitleiste">
+          <div id="tl-scroll" class="tl-scroll">
+            <div id="tl-grid" class="tl-grid">
+              <div class="tl-corner">
+                <span class="tl-corner-title">Ausgaben</span>
+                <div class="zoom" role="group" aria-label="Zoom der Zeitleiste">
+                  <button id="zoom-out" type="button" aria-label="Zeitleiste verkleinern" title="Verkleinern" disabled>−</button>
+                  <button id="zoom-in" type="button" aria-label="Zeitleiste vergrößern" title="Vergrößern" disabled>+</button>
+                  <button id="zoom-fit" class="toggle" type="button" aria-pressed="true" title="Alles zeigen" disabled>Alles</button>
+                </div>
+              </div>
+              <!-- Pointer-only shortcut for seeking; the position slider below is the accessible control. -->
+              <div id="tl-ruler" class="tl-ruler" aria-hidden="true"></div>
+              <!-- One header and one lane per output are inserted here. -->
+              <div id="tl-gridlines" class="tl-gridlines" aria-hidden="true"></div>
+              <div id="tl-playhead" class="tl-playhead" aria-hidden="true" hidden></div>
+            </div>
+          </div>
+          <div class="timeline-foot">
+            <button id="add-slot" type="button" disabled>+ Ausgabe hinzufügen</button>
+            <p class="hint">
+              Start einer Ausgabe: den Balken ziehen oder den Wert eintragen. Positiv: sie spielt später. Negativ: früher.
+            </p>
+          </div>
+        </section>
+      </div>
+
+      <div id="view-settings" class="view" hidden>
+        <h2 class="view-title">Einstellungen</h2>
+
+        <section class="panel setting" aria-labelledby="devices-title">
+          <h3 id="devices-title">Ausgabegeräte</h3>
+          <ul id="device-list" class="device-list"></ul>
+          <p id="device-list-empty" class="hint">Keine Ausgabegeräte gefunden.</p>
           <div>
             <button id="refresh-devices" type="button">Geräte neu einlesen</button>
           </div>
+        </section>
 
-          <p class="hint">
-            Start einer Ausgabe: den Balken in der Zeitleiste ziehen oder den Wert eintragen. Positiv: die Ausgabe
-            spielt später. Negativ: sie spielt früher.
-          </p>
-
-          <section id="remote-panel" class="remote" aria-labelledby="remote-title" hidden>
-            <h3 id="remote-title">Fernbedienung im Netzwerk</h3>
+        <section class="panel setting" aria-labelledby="remote-title">
+          <h3 id="remote-title">Fernbedienung im Netzwerk</h3>
+          <div id="remote-panel" hidden>
             <label class="check"><input id="remote-enabled" type="checkbox" /> Im lokalen Netzwerk erreichbar</label>
             <div id="remote-details" hidden>
               <ul id="remote-urls" class="urls"></ul>
@@ -67,9 +106,21 @@
               </p>
             </div>
             <p id="remote-error" class="error-text" role="status"></p>
-          </section>
-        </div>
-      </details>
+          </div>
+          <p id="remote-note" class="hint" hidden>Wird am Rechner selbst eingestellt, auf dem AudioRoute läuft.</p>
+        </section>
+
+        <section class="panel setting" aria-labelledby="about-title">
+          <h3 id="about-title">Über</h3>
+          <div class="about">
+            <img src="/logo.svg" alt="" width="48" height="48" />
+            <div>
+              <p class="about-name">AudioRoute</p>
+              <p class="hint">Spielt mehrere Tonspuren gleichzeitig, jede auf einem eigenen Ausgabegerät.</p>
+            </div>
+          </div>
+        </section>
+      </div>
 
       <section class="panel transport" aria-label="Wiedergabe">
         <button id="play" class="icon-button primary" type="button" aria-label="Wiedergabe" title="Wiedergabe" disabled>
@@ -80,7 +131,10 @@
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" /></svg>
         </button>
         <input id="position" type="range" min="0" max="0" step="1" value="0" aria-label="Position" disabled />
-        <span id="time">0:00 / 0:00</span>
+        <span class="time-box">
+          <span id="live-tag" class="tag live" hidden>Live</span>
+          <span id="time">0:00 / 0:00</span>
+        </span>
         <button id="show-video" class="icon-button" type="button" aria-pressed="true" aria-label="Bild ausblenden" disabled>
           <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true">
             <rect x="3" y="4.5" width="18" height="12" rx="1.5" />
@@ -97,8 +151,30 @@
       <p id="browser-error" class="error-text" role="alert"></p>
       <ul id="browser-list" class="browser-list"></ul>
       <div class="dialog-actions">
+        <span id="browser-count" class="browser-count" role="status" hidden></span>
         <button id="browser-cancel" type="button">Abbrechen</button>
+        <button id="browser-open" class="primary" type="button" hidden disabled>Öffnen</button>
       </div>
+    </dialog>
+
+    <dialog id="stream-dialog" aria-labelledby="stream-title">
+      <form id="stream-form" class="dialog-form" novalidate>
+        <h2 id="stream-title">Stream öffnen</h2>
+        <label id="stream-label" class="field-label" for="stream-addresses">Adresse</label>
+        <!-- Several outputs at once use the text area, a single output the one-line field. -->
+        <textarea id="stream-addresses" rows="4" placeholder="https://…/master.m3u8" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+        <input id="stream-address" type="text" inputmode="url" placeholder="https://…/master.m3u8" spellcheck="false" autocapitalize="off" autocomplete="off" hidden />
+        <p id="stream-error" class="error-text" role="alert"></p>
+        <p id="stream-hint" class="dialog-text">
+          Eine Adresse: alle Ausgaben spielen denselben Stream, jede mit ihrer Tonspur. Mehrere Zeilen: eine Adresse je
+          Ausgabe.
+        </p>
+        <p class="hint">Kopiergeschützte Streams (DRM) lassen sich nicht abspielen.</p>
+        <div class="dialog-actions">
+          <button id="stream-cancel" type="button">Abbrechen</button>
+          <button class="primary" type="submit">Öffnen</button>
+        </div>
+      </form>
     </dialog>
 
     <template id="slot-template">
@@ -119,7 +195,7 @@
 
         <div class="th-selects">
           <select class="track-select" aria-label="Tonspur" title="Tonspur" disabled>
-            <option>Keine Datei geladen</option>
+            <option>Keine Quelle geladen</option>
           </select>
           <select class="device-select" aria-label="Ausgabegerät" title="Ausgabegerät" disabled></select>
         </div>
@@ -143,10 +219,14 @@
           <details class="more">
             <summary><span>Mehr</span><span class="more-note"></span></summary>
             <div class="more-body">
-              <span class="file-name slot-file">Keine Datei geladen</span>
+              <p class="slot-source">
+                <span class="file-name slot-file">Keine Quelle geladen</span>
+                <span class="tag slot-stream" hidden>Stream</span>
+              </p>
               <div class="file-row">
-                <button class="own-file" type="button" disabled>Eigene Datei</button>
-                <button class="clear-file" type="button" disabled>Datei entfernen</button>
+                <button class="choose-file" type="button" disabled>Datei wählen</button>
+                <button class="choose-stream" type="button" disabled>Stream-Adresse</button>
+                <button class="clear-file" type="button" disabled>Quelle entfernen</button>
               </div>
               <div class="volume-row">
                 <label class="volume-label">Lautstärke</label>
@@ -161,10 +241,11 @@
       </section>
 
       <div class="lane">
-        <p class="lane-empty">Keine Datei</p>
+        <p class="lane-empty">Keine Quelle</p>
         <div class="clip" hidden>
           <span class="clip-text">
             <svg class="icon icon-small clip-lock" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7 10V8a5 5 0 0 1 10 0v2h1.2c.4 0 .8.4.8.8v8.4c0 .4-.4.8-.8.8H5.8c-.4 0-.8-.4-.8-.8v-8.4c0-.4.4-.8.8-.8zm2.2 0h5.6V8a2.8 2.8 0 0 0-5.6 0z" /></svg>
+            <svg class="icon icon-small icon-line clip-stream" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none" /><path d="M8.6 8.6a4.8 4.8 0 0 0 0 6.8M15.4 8.6a4.8 4.8 0 0 1 0 6.8M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8" /></svg>
             <span class="clip-lines">
               <span class="clip-name"></span>
               <span class="clip-meta"></span>

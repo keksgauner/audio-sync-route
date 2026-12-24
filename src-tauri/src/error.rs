@@ -20,6 +20,16 @@ pub enum AppError {
     Unreadable(String),
     #[error("Die Datei enthält keine Tonspur: {0}")]
     NoAudio(String),
+    #[error(
+        "Der Stream lässt sich nicht abspielen: {0}. Er ist nicht erreichbar, kein Audio- oder Videostream oder kopiergeschützt."
+    )]
+    StreamFailed(String),
+    #[error("Das ist weder eine Datei noch eine Stream-Adresse.")]
+    BadSource,
+    #[error(
+        "Adressen mit „{0}://“ werden nicht geöffnet. Möglich sind http, https, rtsp, rtmp, srt, udp, rtp und mms."
+    )]
+    UnsupportedStream(String),
     #[error("Es ist noch keine Datei für Ausgabe 1 geladen.")]
     NothingLoaded,
     #[error("Unbekannte Ausgabe: {0}")]

@@ -7,7 +7,9 @@ import {
   foldedSummary,
   formatMs,
   formatTime,
+  knownDeviceNames,
   languageName,
+  timeReadout,
   trackLabel,
   visibleDevices,
 } from '../src/format.ts';
@@ -194,4 +196,22 @@ test('foldedSummary: only a volume that is not at its default', () => {
   assert.equal(foldedSummary(60), '60 %');
   assert.equal(foldedSummary(59.5), '60 %');
   assert.equal(foldedSummary(0), '0 %');
+});
+
+test('timeReadout: position and length, for a live stream the position alone', () => {
+  assert.equal(timeReadout(754, 6843.2, false), '12:34 / 1:54:03');
+  assert.equal(timeReadout(0, 0, false), '0:00 / 0:00');
+  assert.equal(timeReadout(754, 760, true), '12:34');
+  assert.equal(timeReadout(3700, 3705, true), '1:01:40');
+});
+
+test('knownDeviceNames: preferred devices by their readable name, without the system default', () => {
+  const devices = [
+    { name: 'auto', description: 'Autoselect device', preferred: true },
+    { name: 'pipewire/a', description: 'Kopfhörer', preferred: true },
+    { name: 'alsa/hdmi', description: 'HDMI 0', preferred: false },
+    { name: 'pipewire/b', description: '  ', preferred: true },
+  ];
+  assert.deepEqual(knownDeviceNames(devices), ['Kopfhörer', 'pipewire/b']);
+  assert.deepEqual(knownDeviceNames([]), []);
 });

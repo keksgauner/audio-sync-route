@@ -2,8 +2,8 @@
 //! `mpv` and `ffmpeg` on the PATH and are therefore opt-in:
 //! `cargo test -- --include-ignored`.
 
-use std::path::PathBuf;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -47,6 +47,66 @@ fn film(name: &str) -> PathBuf {
         .expect("ffmpeg must be installed for this test");
     assert!(status.success(), "ffmpeg could not create the test film");
     path
+}
+
+/// A folder for one test's stream files.
+fn stream_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("audioroute-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// ffmpeg arguments for an HLS stream with a picture and two languages,
+/// the way film publishers offer them.
+fn hls_args(command: &mut Command) -> &mut Command {
+    command
+        .args(["-map", "0:v", "-map", "1:a", "-map", "2:a"])
+        .args(["-c:v", "libx264", "-preset", "ultrafast", "-g", "25"])
+        .args(["-c:a", "aac", "-ac", "2", "-f", "hls", "-hls_time", "1"])
+        .args([
+            "-var_stream_map",
+            "v:0,agroup:ton a:0,agroup:ton,language:deu,default:yes a:1,agroup:ton,language:eng",
+        ])
+        .args(["-master_pl_name", "master.m3u8"])
+}
+
+/// Endless test picture and two tones, delivered in real time.
+fn live_inputs(command: &mut Command) -> &mut Command {
+    command
+        .args(["-loglevel", "error", "-y"])
+        .args(["-re", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=25"])
+        .args(["-re", "-f", "lavfi", "-i", "sine=frequency=440"])
+        .args(["-re", "-f", "lavfi", "-i", "sine=frequency=880"])
+}
+
+/// Serves a folder over HTTP on a free local port until the test ends.
+fn serve(dir: &Path) -> String {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let port = server.server_addr().to_ip().unwrap().port();
+    let dir = dir.to_path_buf();
+    std::thread::spawn(move || {
+        for request in server.incoming_requests() {
+            let name = request.url().trim_start_matches('/').to_string();
+            let _ = match std::fs::read(dir.join(&name)) {
+                Ok(content) if !name.contains("..") => {
+                    request.respond(tiny_http::Response::from_data(content))
+                }
+                _ => request.respond(tiny_http::Response::empty(404)),
+            };
+        }
+    });
+    format!("http://127.0.0.1:{port}")
+}
+
+/// Stops the live encoder when the test ends, also when it fails.
+struct Encoder(Child);
+
+impl Drop for Encoder {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
 /// Polls until `done` holds or `timeout` passes; returns the last state.
@@ -210,13 +270,13 @@ fn further_outputs_join_in_with_their_own_offset() {
     });
 
     // Added while playing: gets the film, and with both tracks taken the first one.
-    let state = player.add_slot().unwrap();
+    let state = player.add_slot(true).unwrap();
     assert_eq!(state.slots.len(), 3);
     assert_eq!(state.slots[2].file_name, state.slots[MASTER].file_name);
     assert_eq!(state.slots[2].track, Some(1));
     assert!(state.playing, "adding an output must not stop playback");
     player.set_offset(2, 300.0).unwrap();
-    player.add_slot().unwrap();
+    player.add_slot(true).unwrap();
     player.set_offset(3, -300.0).unwrap();
 
     let state = wait_for(&player, Duration::from_secs(8), |s| {
@@ -322,7 +382,124 @@ fn devices_are_listed_and_can_be_tested() {
     let player = Player::new(options()).unwrap();
     let devices = player.devices().unwrap();
     assert!(devices.iter().any(|d| d.name == "auto" && d.preferred));
-    player.test_device("auto").unwrap();
+    player.test_device("auto", 0).unwrap();
+    player.test_device("auto", 7).unwrap();
+}
+
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
+fn a_stream_plays_like_a_film() {
+    let dir = stream_dir("vod");
+    let mut ffmpeg = Command::new("ffmpeg");
+    // Without `-re` the 20 s are written at once.
+    ffmpeg
+        .args(["-loglevel", "error", "-y", "-f", "lavfi"])
+        .args(["-i", "testsrc=size=160x120:rate=25:duration=20"])
+        .args(["-f", "lavfi", "-i", "sine=frequency=440:duration=20"])
+        .args(["-f", "lavfi", "-i", "sine=frequency=880:duration=20"]);
+    let status = hls_args(&mut ffmpeg)
+        .args(["-hls_playlist_type", "vod"])
+        .arg(dir.join("spur_%v.m3u8"))
+        .status()
+        .expect("ffmpeg must be installed for this test");
+    assert!(status.success(), "ffmpeg could not create the test stream");
+    let url = format!("{}/master.m3u8", serve(&dir));
+
+    let player = Player::new(options()).unwrap();
+    player.open(MASTER, &url).unwrap();
+    let state = player.open(FOLLOWER, &url).unwrap();
+    let a = &state.slots[MASTER];
+    let b = &state.slots[FOLLOWER];
+    assert!(a.is_stream && b.is_stream);
+    assert_eq!(a.path.as_deref(), Some(url.as_str()));
+    assert_eq!(a.file_name.as_deref(), Some("127.0.0.1 · master.m3u8"));
+    let languages: Vec<_> = a.tracks.iter().map(|t| t.lang.as_deref()).collect();
+    assert_eq!(languages, [Some("deu"), Some("eng")]);
+    assert_ne!(
+        a.track, b.track,
+        "the languages should spread across the outputs"
+    );
+    assert!(a.has_video);
+    assert!((state.duration - 20.0).abs() < 0.5, "{}", state.duration);
+    // The sound may begin a few ms after the stream's start.
+    assert!(state.position.abs() < 0.1, "{}", state.position);
+
+    player.set_offset(FOLLOWER, 150.0).unwrap();
+    player.play().unwrap();
+    let state = wait_for(&player, Duration::from_secs(8), in_sync);
+    assert!(in_sync(&state), "after play: {:?}", drifts(&state));
+    assert!(state.position < 8.0, "{}", state.position);
+
+    player.seek(12.0).unwrap();
+    sleep(Duration::from_millis(900));
+    let state = wait_for(&player, Duration::from_secs(8), in_sync);
+    assert!(in_sync(&state), "after seek: {:?}", drifts(&state));
+    assert!((12.0..16.0).contains(&state.position), "{}", state.position);
+    assert!(!state.live, "a stream with a fixed length is not live");
+
+    drop(player);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
+fn outputs_that_join_a_live_stream_at_different_times_agree() {
+    let dir = stream_dir("live");
+    let mut ffmpeg = Command::new("ffmpeg");
+    live_inputs(&mut ffmpeg);
+    let child = hls_args(&mut ffmpeg)
+        .args(["-hls_list_size", "8", "-hls_flags", "delete_segments"])
+        .arg(dir.join("spur_%v.m3u8"))
+        .stdin(Stdio::null())
+        .spawn()
+        .expect("ffmpeg must be installed for this test");
+    let _encoder = Encoder(child);
+    let url = format!("{}/master.m3u8", serve(&dir));
+    // Wait until a few seconds of every language are there.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !dir.join("spur_24.ts").exists() {
+        assert!(Instant::now() < deadline, "the live stream did not start");
+        sleep(Duration::from_millis(100));
+    }
+
+    let player = Player::new(options()).unwrap();
+    player.open(MASTER, &url).unwrap();
+    // The second output joins later and therefore at a later point of the stream.
+    sleep(Duration::from_secs(4));
+    let state = player.open(FOLLOWER, &url).unwrap();
+    assert_ne!(state.slots[MASTER].track, state.slots[FOLLOWER].track);
+
+    player.play().unwrap();
+    let state = wait_for(&player, Duration::from_secs(12), in_sync);
+    assert!(in_sync(&state), "after play: {:?}", drifts(&state));
+    assert!(state.playing);
+    let state = wait_for(&player, Duration::from_secs(6), |state| state.live);
+    assert!(state.live, "a stream that keeps growing is live");
+
+    sleep(Duration::from_secs(3));
+    let later = player.state();
+    assert!(in_sync(&later), "a while later: {:?}", drifts(&later));
+    assert!(later.position > state.position);
+    assert!(later.duration > later.position);
+}
+
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
+fn sources_that_are_not_files_or_streams_are_refused() {
+    let player = Player::new(options()).unwrap();
+    for source in ["av://lavfi:sine", "file:///etc/hostname", "edl://x", ""] {
+        let error = player.open(MASTER, source).unwrap_err();
+        assert!(
+            matches!(error, AppError::UnsupportedStream(_) | AppError::BadSource),
+            "{source}: {error}"
+        );
+    }
+    // Nothing listens on this port.
+    let error = player
+        .open(MASTER, "http://127.0.0.1:9/fehlt.m3u8")
+        .unwrap_err();
+    assert!(matches!(error, AppError::StreamFailed(_)), "{error}");
+    assert!(player.state().slots[MASTER].path.is_none());
 }
 
 #[test]

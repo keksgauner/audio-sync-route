@@ -146,15 +146,23 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
         ("GET", ["devices"]) => to_json(player.devices()?),
         ("POST", ["devices", "test"]) => {
             let body = parse_body(request.body)?;
-            player.test_device(text(&body, "name")?)?;
+            let melody = body.get("melody").and_then(Value::as_u64).unwrap_or(0);
+            player.test_device(text(&body, "name")?, melody as usize)?;
             Ok(Value::Null)
         }
         ("PUT", ["slots", slot, "file"]) => {
             let body = parse_body(request.body)?;
-            to_json(player.load(slot_index(slot)?, Path::new(text(&body, "path")?))?)
+            to_json(player.open(slot_index(slot)?, text(&body, "path")?)?)
         }
         ("DELETE", ["slots", slot, "file"]) => to_json(player.clear(slot_index(slot)?)?),
-        ("POST", ["slots"]) => to_json(player.add_slot()?),
+        ("POST", ["slots"]) => {
+            // `{"empty": true}` adds an output without copying the first one's source.
+            let empty = serde_json::from_str::<Value>(request.body)
+                .ok()
+                .and_then(|body| body.get("empty").and_then(Value::as_bool))
+                .unwrap_or(false);
+            to_json(player.add_slot(!empty)?)
+        }
         ("DELETE", ["slots", slot]) => to_json(player.remove_slot(slot_index(slot)?)?),
         ("PATCH", ["slots", slot]) => {
             let slot = slot_index(slot)?;
@@ -590,6 +598,24 @@ mod tests {
         assert_eq!(status, 422);
         assert_eq!(body["error"], AppError::NothingLoaded.to_string());
         let (status, body) = call(&player, "GET", "/api/devices", "");
+        assert_eq!(status, 500);
+        assert_eq!(body["error"], AppError::MpvNotFound.to_string());
+    }
+
+    #[test]
+    fn only_files_and_network_streams_can_be_loaded() {
+        let player = player();
+        for source in ["av://lavfi:sine", "file:///etc/hostname", "edl://x"] {
+            let body = json!({ "path": source }).to_string();
+            let (status, body) = call(&player, "PUT", "/api/slots/0/file", &body);
+            assert_eq!(status, 422, "{source}");
+            assert!(body["error"].as_str().unwrap().contains("://"), "{body}");
+        }
+        let (status, _) = call(&player, "PUT", "/api/slots/0/file", r#"{"path":"  "}"#);
+        assert_eq!(status, 422);
+        // A stream address gets as far as mpv, which these tests do not have.
+        let body = r#"{"path":"https://example.org/film.m3u8"}"#;
+        let (status, body) = call(&player, "PUT", "/api/slots/0/file", body);
         assert_eq!(status, 500);
         assert_eq!(body["error"], AppError::MpvNotFound.to_string());
     }

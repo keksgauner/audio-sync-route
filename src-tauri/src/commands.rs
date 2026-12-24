@@ -1,7 +1,6 @@
 //! Tauri commands: a thin layer over `Player`. They run on the blocking pool
 //! because talking to mpv can take a moment.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use tauri::{AppHandle, Manager, State};
@@ -36,13 +35,13 @@ pub async fn list_devices(player: Shared<'_>) -> Result<Vec<OutputDevice>> {
 }
 
 #[tauri::command]
-pub async fn test_device(player: Shared<'_>, name: String) -> Result<()> {
-    blocking(&player, move |p| p.test_device(&name)).await
+pub async fn test_device(player: Shared<'_>, name: String, melody: Option<usize>) -> Result<()> {
+    blocking(&player, move |p| p.test_device(&name, melody.unwrap_or(0))).await
 }
 
 #[tauri::command]
 pub async fn load_file(player: Shared<'_>, slot: usize, path: String) -> Result<PlayerState> {
-    blocking(&player, move |p| p.load(slot, &PathBuf::from(path))).await
+    blocking(&player, move |p| p.open(slot, &path)).await
 }
 
 #[tauri::command]
@@ -76,8 +75,8 @@ pub async fn set_offset(player: Shared<'_>, slot: usize, offset_ms: f64) -> Resu
 }
 
 #[tauri::command]
-pub async fn add_slot(player: Shared<'_>) -> Result<PlayerState> {
-    blocking(&player, Player::add_slot).await
+pub async fn add_slot(player: Shared<'_>, empty: Option<bool>) -> Result<PlayerState> {
+    blocking(&player, move |p| p.add_slot(!empty.unwrap_or(false))).await
 }
 
 #[tauri::command]

@@ -4,7 +4,27 @@
 import * as backend from './backend.ts';
 import type { SlotIndex } from './backend.ts';
 import { createFileBrowser } from './file-browser.ts';
-import { deviceOptions, foldedSummary, formatMs, formatTime, trackLabel, type DeviceOption } from './format.ts';
+import {
+  deviceOptions,
+  foldedSummary,
+  formatMs,
+  formatTime,
+  knownDeviceNames,
+  timeReadout,
+  trackLabel,
+  type DeviceOption,
+} from './format.ts';
+import {
+  MAX_OUTPUTS,
+  MIN_OUTPUTS,
+  droppedText,
+  limitSources,
+  planLoads,
+  planOutputs,
+  progressText,
+  sortByFileName,
+} from './sources.ts';
+import { createStreamDialog } from './stream-dialog.ts';
 import {
   MAX_SCALE,
   clampStartMs,
@@ -40,11 +60,8 @@ const VOLUME_SEND_MS = 100;
 /** A slider counts as "in use" for this long after its last input event. */
 const SLIDER_SETTLE_MS = 600;
 const VIDEO_HINT = 'Das Bild erscheint in einem eigenen Fenster auf dem Rechner.';
+const NO_SOURCE = 'Keine Quelle geladen';
 const CLOCK_HINT = 'Gibt den Takt vor. Die anderen Ausgaben richten sich nach ihr.';
-/** The backend never has fewer outputs than this. */
-const MIN_SLOTS = 2;
-/** The backend refuses to add more outputs than this. */
-const MAX_SLOTS = 8;
 /** A press on a clip becomes a drag once the pointer moved this many pixels. */
 const DRAG_THRESHOLD_PX = 3;
 /** Step of the arrow keys on a clip and of the "±10 ms" buttons; Shift multiplies by ten. */
@@ -61,7 +78,7 @@ const LANE_PAD_PX = 12;
 /** Between two polls the playhead is moved on by the clock, but never further than this. */
 const MAX_EXTRAPOLATION_S = 0.5;
 
-function $<T extends HTMLElement>(selector: string, root: ParentNode = document): T {
+function $<T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T {
   const el = root.querySelector<T>(selector);
   if (!el) throw new Error(`missing element: ${selector}`);
   return el;
@@ -75,13 +92,18 @@ let stateAt = 0;
 let devices: OutputDevice[] = [];
 let remote: RemoteInfo | null = null;
 
+/** Which of the two views fills the main area. */
+let shownView: 'playback' | 'settings' = 'playback';
+
 let connectionLost = false;
 /** Error of the last user action; stays until the next action succeeds. */
 let actionError: string | null = null;
-/** A file dialog is open. */
+/** Note about the sources opened last (some were left out); stays until the next opening. */
+let sourceNotice: string | null = null;
+/** A dialog that asks for files or addresses is open. */
 let picking = false;
-/** Number of files that are being loaded right now. */
-let loading = 0;
+/** What is being loaded right now, as shown to the user; null while nothing is. */
+let progress: string | null = null;
 /** An output is being added or removed right now. */
 let changingSlots = false;
 /** Commands that were sent but not answered yet. */
@@ -92,6 +114,11 @@ let commandEpoch = 0;
 function setState(next: PlayerState): void {
   state = next;
   stateAt = performance.now();
+}
+
+/** Sources cannot be opened, changed or removed while something of the kind is going on. */
+function sourcesBusy(): boolean {
+  return picking || progress !== null || changingSlots;
 }
 
 // ---- Small DOM helpers that only touch the DOM when something changed ----
@@ -200,8 +227,18 @@ function releasePointer(el: HTMLElement, pointerId: number): void {
 // ---- Elements ----
 
 const banner = $('#banner');
-const openButton = $<HTMLButtonElement>('#open-file');
+const settingsToggle = $<HTMLButtonElement>('#settings-toggle');
+const settingsBack = $<HTMLButtonElement>('#settings-back');
+const playbackView = $('#view-playback');
+const settingsView = $('#view-settings');
+const sourcePanel = $('#source-panel');
+const openFilmButton = $<HTMLButtonElement>('#open-film');
+const openFilesButton = $<HTMLButtonElement>('#open-files');
+const openStreamButton = $<HTMLButtonElement>('#open-stream');
+const sourceBusy = $('#source-busy');
 const sourceName = $('#source-name');
+const sourceStreamTag = $('#source-stream');
+const sourceLiveTag = $('#source-live');
 const scroller = $('#tl-scroll');
 const grid = $('#tl-grid');
 const ruler = $('#tl-ruler');
@@ -213,8 +250,11 @@ const zoomFitButton = $<HTMLButtonElement>('#zoom-fit');
 const slotTemplate = $<HTMLTemplateElement>('#slot-template');
 const addSlotButton = $<HTMLButtonElement>('#add-slot');
 const showVideoButton = $<HTMLButtonElement>('#show-video');
+const deviceList = $<HTMLUListElement>('#device-list');
+const deviceListEmpty = $('#device-list-empty');
 const refreshDevicesButton = $<HTMLButtonElement>('#refresh-devices');
 const remotePanel = $('#remote-panel');
+const remoteNote = $('#remote-note');
 const remoteInput = $<HTMLInputElement>('#remote-enabled');
 const remoteDetails = $('#remote-details');
 const remoteUrls = $<HTMLUListElement>('#remote-urls');
@@ -223,6 +263,9 @@ const playButton = $<HTMLButtonElement>('#play');
 const stopButton = $<HTMLButtonElement>('#stop');
 const positionInput = $<HTMLInputElement>('#position');
 const timeText = $('#time');
+const liveTag = $('#live-tag');
+
+const streamDialog = createStreamDialog($<HTMLDialogElement>('#stream-dialog'));
 
 const positionInUse = trackSliderUse(positionInput);
 
@@ -233,12 +276,22 @@ function reportError(error: unknown): void {
   else actionError = errorMessage(error);
 }
 
-/** Sends a command, shows the state it returns. Resolves to false if it failed. */
-async function run(command: () => Promise<PlayerState>): Promise<boolean> {
-  pendingCommands++;
-  commandEpoch++;
+/**
+ * Sends a command, shows the state it returns. Resolves to false if it failed.
+ *
+ * `slow` is for commands that open a source: a stream can take half a minute.
+ * Polling then goes on as usual, so the position keeps moving and the other
+ * controls keep working; only a poll that overlaps with the answer is dropped.
+ */
+async function run(command: () => Promise<PlayerState>, slow = false): Promise<boolean> {
+  if (!slow) {
+    pendingCommands++;
+    commandEpoch++;
+  }
   try {
-    setState(await command());
+    const next = await command();
+    if (slow) commandEpoch++;
+    setState(next);
     actionError = null;
     connectionLost = false;
     return true;
@@ -246,7 +299,7 @@ async function run(command: () => Promise<PlayerState>): Promise<boolean> {
     reportError(error);
     return false;
   } finally {
-    pendingCommands--;
+    if (!slow) pendingCommands--;
     render(true);
   }
 }
@@ -287,13 +340,15 @@ async function poll(): Promise<void> {
   window.setTimeout(() => void poll(), document.hidden ? POLL_HIDDEN_MS : POLL_MS);
 }
 
-// ---- Files ----
+// ---- Opening sources ----
 
-async function choosePath(): Promise<string | null> {
+/** Shows a dialog that asks for files or addresses. Resolves to null if it was cancelled or failed. */
+async function ask<T>(dialog: () => Promise<T | null>): Promise<T | null> {
+  if (sourcesBusy()) return null;
   picking = true;
   render();
   try {
-    return await backend.pickFile();
+    return await dialog();
   } catch (error) {
     reportError(error);
     return null;
@@ -303,26 +358,51 @@ async function choosePath(): Promise<string | null> {
   }
 }
 
-/**
- * Lets the user choose a file and loads it, one output after the other, into
- * the given output or (without one) into all outputs in index order.
- */
-async function chooseAndLoad(only?: SlotIndex): Promise<void> {
-  const path = await choosePath();
-  if (path === null) return;
-  loading++;
+function load(slot: SlotIndex, source: string): Promise<boolean> {
+  return run(() => backend.loadFile(slot, source), true);
+}
+
+/** Loads one source (a file path or a stream address) into one output. */
+async function loadInto(slot: SlotIndex, source: string | null): Promise<void> {
+  if (source === null || sourcesBusy()) return;
+  progress = `Lade Ausgabe ${slot + 1} …`;
   render();
   try {
-    if (only !== undefined) {
-      await run(() => backend.loadFile(only, path));
-      return;
+    await load(slot, source);
+  } finally {
+    progress = null;
+    render();
+  }
+}
+
+/**
+ * Opens the chosen sources. One source goes to all outputs there are. Several
+ * go to one output each: outputs are first added or removed until there is
+ * one per source. Stops at the first failure and keeps what was loaded.
+ */
+async function openSources(chosen: string[] | null): Promise<void> {
+  if (chosen === null || chosen.length === 0 || state === null || sourcesBusy()) return;
+  const { sources, dropped } = limitSources(chosen);
+  sourceNotice = dropped > 0 ? droppedText(dropped) : null;
+  progress = 'Bereite Ausgaben vor …';
+  render();
+  try {
+    const plan = planOutputs(state.slots.length, sources.length);
+    for (const index of plan.remove) {
+      if (!(await run(() => backend.removeSlot(index)))) return;
     }
-    // Read the count anew each round: it is the backend that knows it.
-    for (let slot = 0; slot < (state?.slots.length ?? MIN_SLOTS); slot++) {
-      if (!(await run(() => backend.loadFile(slot, path)))) break;
+    for (let added = 0; added < plan.add; added++) {
+      if (!(await run(() => backend.addSlot(true), true))) return;
+    }
+    // The backend knows how many outputs there are now.
+    const steps = planLoads(state?.slots.length ?? MIN_OUTPUTS, sources);
+    for (const [index, step] of steps.entries()) {
+      progress = progressText(index, steps.length);
+      render();
+      if (!(await load(step.slot, step.source))) return;
     }
   } finally {
-    loading--;
+    progress = null;
     render();
   }
 }
@@ -494,7 +574,7 @@ function renderTimeline(current: PlayerState): void {
 
 /** Zooms by a factor around a point of the visible lanes (default: playhead or centre). */
 function zoomBy(factor: number, anchorX?: number): void {
-  if (!state || viewWidth <= 0) return;
+  if (!state || viewWidth <= 0 || shownView !== 'playback') return;
   const fit = fitScale(range, viewWidth, LANE_PAD_PX);
   let anchor = anchorX;
   if (anchor === undefined) {
@@ -526,6 +606,7 @@ scroller.addEventListener(
 
 let ticksQueued = false;
 scroller.addEventListener('scroll', () => {
+  if (shownView !== 'playback') return;
   if (Math.abs(scroller.scrollLeft - ownScrollLeft) > 1) lastManualScroll = performance.now();
   ownScrollLeft = scroller.scrollLeft;
   if (ticksQueued) return;
@@ -540,7 +621,7 @@ new ResizeObserver(() => render()).observe(scroller);
 
 /** Moves the playhead between polls and keeps it in view while playing zoomed in. */
 function animate(): void {
-  if (state?.playing) {
+  if (state?.playing && shownView === 'playback') {
     placePlayhead(state);
     const idle = !clipDrag && !scrub && performance.now() - lastManualScroll > MANUAL_SCROLL_PAUSE_MS;
     if (zoomScale !== null && idle) {
@@ -560,7 +641,7 @@ function rulerTime(clientX: number, current: PlayerState): number {
 
 function previewScrub(current: PlayerState): void {
   placePlayhead(current);
-  setText(timeText, `${formatTime(shownPosition(current))} / ${formatTime(totalDuration(current))}`);
+  setText(timeText, timeReadout(shownPosition(current), totalDuration(current), current.live));
 }
 
 ruler.addEventListener('pointerdown', (event) => {
@@ -620,7 +701,9 @@ interface SlotView {
   testButton: HTMLButtonElement;
   testStatus: HTMLElement;
   fileName: HTMLElement;
-  ownFileButton: HTMLButtonElement;
+  streamTag: HTMLElement;
+  chooseFileButton: HTMLButtonElement;
+  chooseStreamButton: HTMLButtonElement;
   /** Not on the first output: it carries the playback and cannot be emptied. */
   clearFileButton: HTMLButtonElement | null;
   /** Not on the first output. */
@@ -638,6 +721,7 @@ interface SlotView {
   clip: HTMLElement;
   clipName: HTMLElement;
   clipMeta: HTMLElement;
+  clipStream: SVGElement;
   laneEmpty: HTMLElement;
   /** Start position that was sent and not confirmed yet; shown instead of the reported one. */
   pendingStartMs: number | null;
@@ -658,7 +742,7 @@ async function playTestTone(view: SlotView): Promise<void> {
   clearTestStatus(view);
   render();
   try {
-    await backend.testDevice(device);
+    await backend.testDevice(device, view.index);
     view.testStatus.classList.add('ok');
     view.testStatus.textContent = 'Gerät funktioniert';
   } catch (error) {
@@ -670,11 +754,12 @@ async function playTestTone(view: SlotView): Promise<void> {
   }
 }
 
-async function changeSlots(command: () => Promise<PlayerState>): Promise<boolean> {
+async function changeSlots(command: () => Promise<PlayerState>, slow = false): Promise<boolean> {
+  if (sourcesBusy()) return false;
   changingSlots = true;
   render();
   try {
-    return await run(command);
+    return await run(command, slow);
   } finally {
     changingSlots = false;
     render();
@@ -798,7 +883,8 @@ function buildSlot(index: SlotIndex): SlotView {
   const deviceSelect = $<HTMLSelectElement>('.device-select', header);
   const volume = $<HTMLInputElement>('.volume', header);
   const testButton = $<HTMLButtonElement>('.test', header);
-  const ownFileButton = $<HTMLButtonElement>('.own-file', header);
+  const chooseFileButton = $<HTMLButtonElement>('.choose-file', header);
+  const chooseStreamButton = $<HTMLButtonElement>('.choose-stream', header);
   const muteButton = $<HTMLButtonElement>('.mute', header);
   const clip = $('.clip', lane);
   trackSelect.id = id('track');
@@ -844,7 +930,9 @@ function buildSlot(index: SlotIndex): SlotView {
     testButton,
     testStatus: $('.test-status', header),
     fileName: $('.slot-file', header),
-    ownFileButton,
+    streamTag: $('.slot-stream', header),
+    chooseFileButton,
+    chooseStreamButton,
     clearFileButton,
     removeSlotButton,
     volume,
@@ -858,6 +946,7 @@ function buildSlot(index: SlotIndex): SlotView {
     clip,
     clipName: $('.clip-name', clip),
     clipMeta: $('.clip-meta', clip),
+    clipStream: $<SVGElement>('.clip-stream', clip),
     laneEmpty: $('.lane-empty', lane),
     pendingStartMs: null,
     startsInFlight: 0,
@@ -877,7 +966,14 @@ function buildSlot(index: SlotIndex): SlotView {
   });
 
   testButton.addEventListener('click', () => void playTestTone(view));
-  ownFileButton.addEventListener('click', () => void chooseAndLoad(index));
+  chooseFileButton.addEventListener('click', () => {
+    void ask(backend.pickFile).then((path) => loadInto(index, path));
+  });
+  chooseStreamButton.addEventListener('click', () => {
+    const slot = state?.slots[index];
+    const current = slot?.isStream ? (slot.path ?? '') : '';
+    void ask(() => streamDialog.askOne(`Stream-Adresse für Ausgabe ${number}`, current)).then((address) => loadInto(index, address));
+  });
   clearFileButton?.addEventListener('click', () => void run(() => backend.clearSlot(index)));
 
   removeSlotButton?.addEventListener('click', () => {
@@ -936,7 +1032,12 @@ function syncSlotViews(count: number): void {
 let bannerSignature = '';
 
 function renderBanner(): void {
-  const candidates = [connectionLost ? new backend.ConnectionError().message : null, actionError, state?.notice ?? null];
+  const candidates = [
+    connectionLost ? new backend.ConnectionError().message : null,
+    actionError,
+    sourceNotice,
+    state?.notice ?? null,
+  ];
   const messages = [...new Set(candidates.filter((message): message is string => !!message))];
   const signature = messages.join('\n');
   // Rewriting an unchanged alert would make screen readers announce it again.
@@ -952,9 +1053,15 @@ function renderBanner(): void {
   banner.hidden = messages.length === 0;
 }
 
+/** Name of what an output plays. The backend names files and streams alike. */
+function sourceLabel(slot: SlotState | undefined): string {
+  if (!slot || slot.path === null) return NO_SOURCE;
+  return slot.fileName ?? 'Quelle ohne Namen';
+}
+
 function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force: boolean): void {
   if (slot.tracks.length === 0) {
-    const label = slot.path === null ? 'Keine Datei geladen' : 'Keine Tonspur gefunden';
+    const label = slot.path === null ? NO_SOURCE : 'Keine Tonspur gefunden';
     syncSelect(view.trackSelect, [{ value: '', label }], '', true);
     view.trackSelect.disabled = true;
   } else {
@@ -968,15 +1075,17 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
   view.deviceSelect.disabled = false;
   view.testButton.disabled = view.testing;
 
-  const fileBusy = picking || loading > 0 || changingSlots;
-  setText(view.fileName, slot.fileName ?? slot.path ?? 'Keine Datei geladen');
+  const busy = sourcesBusy();
+  setText(view.fileName, sourceLabel(slot));
   view.fileName.title = slot.path ?? '';
-  view.ownFileButton.disabled = fileBusy;
-  if (view.clearFileButton) view.clearFileButton.disabled = slot.path === null || fileBusy;
+  view.streamTag.hidden = !(slot.path !== null && slot.isStream);
+  view.chooseFileButton.disabled = busy;
+  view.chooseStreamButton.disabled = busy;
+  if (view.clearFileButton) view.clearFileButton.disabled = slot.path === null || busy;
   if (view.removeSlotButton) {
     // The backend keeps at least two outputs.
-    view.removeSlotButton.hidden = current.slots.length <= MIN_SLOTS;
-    view.removeSlotButton.disabled = fileBusy;
+    view.removeSlotButton.hidden = current.slots.length <= MIN_OUTPUTS;
+    view.removeSlotButton.disabled = busy;
   }
 
   const volume = Math.round(slot.volume);
@@ -1009,7 +1118,8 @@ function renderClip(view: SlotView, slot: SlotState, current: PlayerState, limit
   // Never thinner than a handle one can still grab.
   setStyle(view.clip, 'width', `${Math.max(box.width, 6).toFixed(2)}px`);
 
-  setText(view.clipName, slot.fileName ?? slot.path ?? '');
+  setText(view.clipName, sourceLabel(slot));
+  view.clipStream.toggleAttribute('hidden', !slot.isStream);
   const trackIndex = slot.tracks.findIndex((track) => track.id === slot.track);
   const parts = [trackIndex >= 0 ? trackLabel(slot.tracks[trackIndex], trackIndex) : null];
   if (view.index > 0 && startMs !== 0) parts.push(`Start ${formatStart(startMs)}`);
@@ -1049,8 +1159,11 @@ function renderTransport(current: PlayerState): void {
   const held = positionInUse();
   if (!held) positionInput.value = String(scrub ? scrub.seconds : position);
   const shown = scrub ? scrub.seconds : held ? positionInput.valueAsNumber : position;
-  setText(timeText, `${formatTime(shown)} / ${formatTime(duration)}`);
-  setAttr(positionInput, 'aria-valuetext', `${formatTime(shown)} von ${formatTime(duration)}`);
+  // A live stream has no end; its length is only what has been played so far.
+  liveTag.hidden = !current.live;
+  setText(timeText, timeReadout(shown, duration, current.live));
+  const spoken = current.live ? `${formatTime(shown)}, live` : `${formatTime(shown)} von ${formatTime(duration)}`;
+  setAttr(positionInput, 'aria-valuetext', spoken);
 }
 
 let remoteUrlSignature = '';
@@ -1077,6 +1190,40 @@ function renderRemote(): void {
   setText(remoteError, remote?.error ?? '');
 }
 
+let deviceListSignature: string | null = null;
+
+/** The list of known devices in the settings. */
+function renderDeviceList(): void {
+  const names = knownDeviceNames(devices);
+  const signature = names.join('\n');
+  if (signature === deviceListSignature) return;
+  deviceListSignature = signature;
+  deviceList.replaceChildren(
+    ...names.map((name) => {
+      const item = document.createElement('li');
+      item.textContent = name;
+      return item;
+    }),
+  );
+  deviceList.hidden = names.length === 0;
+  deviceListEmpty.hidden = names.length > 0;
+}
+
+/** The three ways to open something, and what is loaded. */
+function renderSource(current: PlayerState | null): void {
+  const busy = sourcesBusy();
+  for (const button of [openFilmButton, openFilesButton, openStreamButton]) button.disabled = current === null || busy;
+  sourceBusy.hidden = progress === null;
+  setAttr(sourcePanel, 'aria-busy', String(progress !== null));
+  if (current === null) return;
+
+  const first = current.slots[0];
+  setText(sourceName, progress ?? sourceLabel(first));
+  sourceName.title = progress === null ? (first?.path ?? '') : '';
+  sourceStreamTag.hidden = progress !== null || !(first?.path != null && first.isStream);
+  sourceLiveTag.hidden = progress !== null || !current.live;
+}
+
 /**
  * Shows the current state. Safe to call at any time and as often as needed.
  * `force` also updates controls that have the focus; it is used after a
@@ -1084,30 +1231,41 @@ function renderRemote(): void {
  */
 function render(force = false): void {
   renderBanner();
+  renderDeviceList();
   const current = state;
-  const fileBusy = picking || loading > 0 || changingSlots;
-  openButton.disabled = current === null || fileBusy;
+  renderSource(current);
   if (current === null) return;
-
-  const first = current.slots[0];
-  setText(sourceName, loading > 0 ? 'Lade …' : (first?.fileName ?? first?.path ?? 'Keine Datei geladen'));
-  sourceName.title = first?.path ?? '';
 
   syncSlotViews(current.slots.length);
   current.slots.forEach((slot, index) => renderSlot(slotViews[index], slot, current, force));
 
-  addSlotButton.hidden = current.slots.length >= MAX_SLOTS;
-  addSlotButton.disabled = fileBusy;
+  addSlotButton.hidden = current.slots.length >= MAX_OUTPUTS;
+  addSlotButton.disabled = sourcesBusy();
 
-  renderTimeline(current);
+  // Hidden lanes have no width to measure; they are laid out when they show again.
+  if (shownView === 'playback') renderTimeline(current);
   renderTransport(current);
 }
 
 // ---- Source, outputs, picture, devices ----
 
-openButton.addEventListener('click', () => void chooseAndLoad());
+// Way 1: one film, every output plays one of its audio tracks.
+openFilmButton.addEventListener('click', () => {
+  void ask(backend.pickFile).then((path) => openSources(path === null ? null : [path]));
+});
 
-addSlotButton.addEventListener('click', () => void changeSlots(backend.addSlot));
+// Way 2: several audio files, one per output, in the order of their names.
+openFilesButton.addEventListener('click', () => {
+  void ask(backend.pickFiles).then((paths) => openSources(paths === null ? null : sortByFileName(paths)));
+});
+
+// Way 3: stream addresses, one for all outputs or one per output, in the order entered.
+openStreamButton.addEventListener('click', () => {
+  void ask(streamDialog.askMany).then(openSources);
+});
+
+// The new output starts with the source of output 1, which may be a slow stream.
+addSlotButton.addEventListener('click', () => void changeSlots(() => backend.addSlot(), true));
 
 showVideoButton.addEventListener('click', () => {
   if (!state) return;
@@ -1137,9 +1295,47 @@ if (backend.isDesktop) {
   renderRemote();
   void updateRemote(() => backend.getRemote());
 } else {
-  remotePanel.remove();
+  // The remote control cannot switch itself on or off.
+  remoteNote.hidden = false;
   backend.setBrowserFilePicker(createFileBrowser($<HTMLDialogElement>('#file-browser')));
 }
+
+// ---- Views: playback and settings ----
+
+/** Scroll position of the timeline while it is hidden behind the settings. */
+let hiddenScrollLeft = 0;
+
+/**
+ * Switches between playback and settings. The timeline is only hidden, never
+ * rebuilt, and polling goes on, so playback is exactly where it was on return.
+ */
+function showView(next: typeof shownView): void {
+  if (next === shownView) return;
+  const focused = document.activeElement;
+  if (next === 'settings') {
+    endClipDrag(false);
+    endScrub(false);
+    hiddenScrollLeft = scroller.scrollLeft;
+  }
+  shownView = next;
+  playbackView.hidden = next !== 'playback';
+  settingsView.hidden = next !== 'settings';
+  settingsBack.hidden = next !== 'settings';
+  setAttr(settingsToggle, 'aria-pressed', String(next === 'settings'));
+  if (next === 'playback') {
+    render();
+    // A hidden element may lose its scroll position.
+    scrollTimelineTo(hiddenScrollLeft);
+    renderTicks();
+    // What had the focus is hidden now; keep it on the control that brings the settings back.
+    if (focused === settingsBack || settingsView.contains(focused)) settingsToggle.focus();
+  } else {
+    window.scrollTo(0, 0);
+  }
+}
+
+settingsToggle.addEventListener('click', () => showView(shownView === 'settings' ? 'playback' : 'settings'));
+settingsBack.addEventListener('click', () => showView('playback'));
 
 // ---- Transport ----
 
@@ -1154,7 +1350,7 @@ stopButton.addEventListener('click', () => void run(backend.stop));
 positionInput.addEventListener('input', () => {
   // Preview the target time while dragging; the seek itself waits for `change`.
   if (!state) return;
-  setText(timeText, `${formatTime(positionInput.valueAsNumber)} / ${formatTime(state.duration)}`);
+  setText(timeText, timeReadout(positionInput.valueAsNumber, totalDuration(state), state.live));
   placePlayhead(state);
 });
 positionInput.addEventListener('change', () => {
@@ -1175,6 +1371,13 @@ document.addEventListener(
   { capture: true },
 );
 
+// Escape leaves the settings. An open dialog takes the key for itself.
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || shownView !== 'settings' || document.querySelector('dialog[open]')) return;
+  event.preventDefault();
+  showView('playback');
+});
+
 document.addEventListener('keydown', (event) => {
   if (event.code !== 'Space' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
   const target = event.target;
@@ -1186,7 +1389,7 @@ document.addEventListener('keydown', (event) => {
 // ---- Start ----
 
 // Two rows from the start, so the page does not jump when the first state arrives.
-syncSlotViews(MIN_SLOTS);
+syncSlotViews(MIN_OUTPUTS);
 requestAnimationFrame(animate);
 void refreshDevices();
 void poll();

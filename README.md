@@ -8,11 +8,18 @@ gleichzeitig auf Englisch über Kopfhörer.
 
 Für Linux und Windows.
 
+![AudioRoute mit einem Film und drei Ausgaben auf Deutsch, Englisch und Französisch](docs/screenshot.png)
+
 ## So geht's
 
-1. Film oder Audiodatei öffnen.
+1. Eine Quelle öffnen, auf einem von drei Wegen:
+   - **Film öffnen:** eine Datei mit mehreren Tonspuren. Jede Ausgabe bekommt eine
+     andere Sprache.
+   - **Einzelne Dateien:** mehrere Audiodateien, eine je Ausgabe.
+   - **Stream öffnen:** eine Adresse aus dem Netzwerk oder Internet, auch live.
 2. Für jede Ausgabe die Tonspur (Sprache) und das Gerät wählen.
-3. Mit „Testton“ prüfen, ob auf dem Gerät etwas ankommt.
+3. Mit dem Testton (Notensymbol) prüfen, ob auf dem Gerät etwas ankommt. Jede Ausgabe
+   hat ihre eigene kurze Melodie, damit man sie auseinanderhalten kann.
 4. Wiedergabe starten. Alle Ausgaben laufen gemeinsam, das Filmbild erscheint in
    einem eigenen Fenster.
 
@@ -21,10 +28,21 @@ Für Linux und Windows.
 - Bis zu acht Ausgaben gleichzeitig.
 - Versatz je Ausgabe, falls ein Gerät etwas früher oder später klingt, etwa bei
   Bluetooth-Kopfhörern.
+- Startposition je Ausgabe auf einer Zeitleiste wie im Schnittprogramm.
 - Lautstärke und Stumm je Ausgabe.
 - Eine eigene Datei je Ausgabe, wenn die Sprachen in getrennten Dateien liegen.
 - Fernbedienung: Auf Wunsch lässt sich die App vom Handy oder einem anderen Rechner im
   selben Netzwerk im Browser bedienen.
+
+## Streams
+
+Geöffnet werden Adressen mit `http`, `https`, `rtsp`, `rtmp`, `srt`, `udp`, `rtp` und
+`mms`, zum Beispiel eine HLS-Adresse, die auf `.m3u8` endet. Bietet der Stream mehrere
+Sprachen an, erscheinen sie wie bei einem Film als Tonspuren. Ist `yt-dlp` installiert,
+gehen auch Seiten vieler Videoportale und Mediatheken.
+
+Kopiergeschützte Streams (DRM), wie sie die großen Bezahldienste verwenden, lassen sich
+nicht abspielen.
 
 ## Installieren
 

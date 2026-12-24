@@ -15,6 +15,14 @@ export function formatTime(seconds: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
 }
 
+/**
+ * Time shown beside the position slider: "12:34 / 1:54:03". A live stream has
+ * no end to name, so there it is the position alone: "12:34".
+ */
+export function timeReadout(position: number, duration: number, live: boolean): string {
+  return live ? formatTime(position) : `${formatTime(position)} / ${formatTime(duration)}`;
+}
+
 // Film files carry ISO 639-2 codes. Intl resolves the "T" variants (deu, fra)
 // everywhere, but not every runtime knows the bibliographic "B" variants.
 const BIBLIOGRAPHIC_CODES: Record<string, string> = {
@@ -133,6 +141,11 @@ export function deviceLabel(device: OutputDevice): string {
  */
 export function visibleDevices(devices: OutputDevice[], selected: string[]): OutputDevice[] {
   return devices.filter((device) => device.preferred || selected.includes(device.name));
+}
+
+/** Names to list in the settings: the preferred devices, without the system default. */
+export function knownDeviceNames(devices: OutputDevice[]): string[] {
+  return devices.filter((device) => device.preferred && device.name !== AUTO_DEVICE).map(deviceLabel);
 }
 
 export interface DeviceOption {

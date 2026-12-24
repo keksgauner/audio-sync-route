@@ -69,12 +69,16 @@ body {
 }
 
 header {
-  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 20px;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
 }
 
-h1 { margin: 0; font-size: 1.15rem; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+/* Pushes the settings button to the right edge. */
+h1 { margin: 0 auto 0 0; font-size: 1.15rem; font-weight: 600; display: flex; align-items: center; gap: 10px; }
 .logo { display: block; }
 h2 { margin: 0; font-size: 1rem; font-weight: 600; }
 h3 { margin: 0 0 8px; font-size: 0.95rem; font-weight: 600; }
@@ -87,6 +91,10 @@ main {
   display: grid;
   gap: 12px;
 }
+
+/* The two views that share the main area: playback and settings. */
+.view { display: grid; gap: 12px; min-width: 0; }
+.view-title { font-size: 1.1rem; }
 
 .panel {
   background: var(--panel);
@@ -109,11 +117,67 @@ main {
   overflow-wrap: anywhere;
 }
 
-.source, .transport, .file-row, .volume-row, .dialog-actions {
+.transport, .file-row, .volume-row, .dialog-actions {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+/* ---- The three ways to open something, and what is loaded ---- */
+
+.ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.way { display: grid; gap: 6px; align-content: start; }
+.way .hint { margin: 0; }
+.way-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 12px;
+  font-weight: 600;
+}
+.way-button .icon { color: var(--accent); }
+.way-button:disabled .icon { color: inherit; }
+
+.loaded {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+/* Small label behind a name: "Stream", "Live". */
+.tag {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.tag.live { border-color: var(--alert); background: var(--alert); color: var(--panel); }
+
+/* Turns while a source is being opened; a stream can take a while. */
+.spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
 }
 
 .file-name { font-weight: 500; overflow-wrap: anywhere; min-width: 0; }
@@ -357,13 +421,21 @@ main {
   overflow: hidden;
   pointer-events: none;
 }
-.clip-lock { margin-top: 2px; opacity: 0.75; }
+.clip-lock, .clip-stream { margin-top: 2px; opacity: 0.75; }
 .clip-lines { display: grid; gap: 2px; min-width: 0; }
 .clip-name, .clip-meta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .clip-name { font-weight: 600; font-size: 0.9rem; }
 .clip-meta { font-size: 0.8rem; font-variant-numeric: tabular-nums; opacity: 0.85; }
 
-.timeline-foot { display: flex; padding: 10px; border-top: 1px solid var(--border); }
+.timeline-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  padding: 10px;
+  border-top: 1px solid var(--border);
+}
+.timeline-foot .hint { margin: 0; flex: 1 1 260px; }
 
 /* ---- Folding sections: "Mehr" in a header, "Einstellungen" ---- */
 
@@ -401,28 +473,32 @@ summary:hover::before { border-color: var(--accent); }
 .more-note { color: var(--muted); font-weight: 400; font-size: 0.8rem; }
 .more-body { display: grid; gap: 8px; padding: 8px 0 4px; justify-items: start; }
 .more-body > .volume-row { justify-self: stretch; flex-wrap: nowrap; }
+.slot-source { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .more-body .file-name { font-size: 0.87rem; }
 .file-row { gap: 6px; }
 .volume-row .volume { flex: 1 1 0; min-width: 0; }
 .volume-out { width: 6ch; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
 
-.settings > summary { font-weight: 600; }
-.settings-body { display: grid; gap: 14px; padding-top: 12px; justify-items: start; }
-.settings-body .hint { margin: 0; }
-.remote { justify-self: stretch; padding-top: 12px; border-top: 1px solid var(--border); }
-.remote .hint { margin-top: 6px; }
-.urls { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
+/* ---- Settings view ---- */
+
+.setting { display: grid; gap: 10px; justify-items: start; }
+.setting h3 { margin: 0; }
+.setting .hint { margin: 0; }
+.device-list { margin: 0; padding-left: 1.2em; display: grid; gap: 3px; }
+#remote-panel { display: grid; gap: 10px; justify-items: start; }
+.urls { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; }
 .urls code {
   font-size: 1rem;
   user-select: all;
   -webkit-user-select: all;
   overflow-wrap: anywhere;
 }
-.remote .error-text { margin-top: 8px; }
+.about { display: flex; align-items: center; gap: 12px; }
+.about-name { font-weight: 600; font-size: 1.05rem; }
 
 /* ---- Controls ---- */
 
-button, select, input[type="number"] {
+button, select, textarea, input[type="number"], input[type="text"] {
   font: inherit;
   color: inherit;
   background: var(--panel);
@@ -434,7 +510,9 @@ select { max-width: 100%; text-overflow: ellipsis; }
 button { cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled, select:disabled, input:disabled { opacity: 0.5; cursor: default; }
-button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+textarea, input[type="text"] { width: 100%; padding: 8px 10px; }
+textarea { resize: vertical; min-height: 5.5em; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -491,9 +569,12 @@ input[type="checkbox"] { accent-color: var(--accent); width: 1.1em; height: 1.1e
 #show-video[aria-pressed="false"] .icon-slash { display: inline; }
 
 #position { flex: 1 1 200px; min-width: 0; }
+.time-box { display: inline-flex; align-items: center; gap: 8px; }
 #time { font-variant-numeric: tabular-nums; min-width: 13ch; text-align: right; }
+/* A live stream shows the position alone. */
+.tag.live:not([hidden]) + #time { min-width: 0; }
 
-/* ---- File browser (browser remote only) ---- */
+/* ---- Dialogs: stream addresses, file browser (browser remote only) ---- */
 
 dialog {
   width: min(640px, calc(100vw - 24px));
@@ -506,6 +587,11 @@ dialog {
 }
 dialog[open] { display: flex; flex-direction: column; gap: 10px; }
 dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+
+.dialog-form { display: flex; flex-direction: column; gap: 10px; }
+.dialog-form .hint { margin: 0; }
+.field-label { font-weight: 500; margin-bottom: -4px; }
+.dialog-text { font-size: 0.9rem; }
 
 .browser-path { color: var(--muted); font-size: 0.87rem; overflow-wrap: anywhere; }
 
@@ -527,9 +613,14 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   gap: 10px;
   width: 100%;
   padding: 8px;
-  border-color: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
   text-align: left;
+  cursor: pointer;
 }
+/* A file to tick, when several can be chosen. */
+.entry.pick:hover { border-color: var(--accent); }
+.entry.pick::before { content: none; }
 .entry:focus-visible { outline-offset: -2px; }
 .entry-name { overflow-wrap: anywhere; min-width: 0; }
 .entry.dir .entry-name, .entry.up .entry-name { font-weight: 600; }
@@ -549,16 +640,18 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
 }
 
 .dialog-actions { justify-content: flex-end; }
+.browser-count { margin-right: auto; color: var(--muted); font-size: 0.9rem; }
 
 /* ---- Narrow window (the phone as remote control) ---- */
 
 /* Each output becomes: header on top, its lane right below. The headers keep
    the width of the window while the lanes scroll sideways underneath. */
 @media (max-width: 760px) {
-  header { padding: 10px 12px; }
+  header { padding: 6px 12px; }
   main { padding: 12px 12px 24px; }
 
-  .source { flex-direction: column; align-items: stretch; }
+  /* One way per line: the button, its explanation below. */
+  .ways { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   button { padding: 9px 12px; }
   .icon-button { padding: 0; }
   summary { min-height: 36px; }
@@ -584,5 +677,6 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   /* Buttons and time in the first line, the position slider below. */
   .transport { bottom: 6px; }
   .transport #position { order: 3; flex-basis: 100%; }
-  .transport #time { margin-left: auto; min-width: 0; }
+  .transport .time-box { margin-left: auto; }
+  .transport #time { min-width: 0; }
 }
