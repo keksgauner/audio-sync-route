@@ -44,6 +44,23 @@ impl Rect {
     }
 }
 
+/// How far one notch of the mouse wheel scrolls the page, in its pixels.
+/// About what the web view itself scrolls per notch.
+const WHEEL_STEP: f64 = 100.0;
+
+/// Script that scrolls the web UI by a wheel movement over the picture.
+/// `None` if there is nothing to scroll.
+fn scroll_script(dx: f64, dy: f64) -> Option<String> {
+    if !dx.is_finite() || !dy.is_finite() || (dx == 0.0 && dy == 0.0) {
+        return None;
+    }
+    Some(format!(
+        "window.scrollBy({}, {})",
+        (dx * WHEEL_STEP).round(),
+        (dy * WHEEL_STEP).round()
+    ))
+}
+
 pub fn embedded() -> bool {
     EMBEDDED.load(Ordering::Relaxed)
 }
@@ -101,6 +118,7 @@ mod linux {
         }
         // On Wayland there is no window id mpv could use.
         let id = picture.clone().downcast::<gdkx11::X11Window>().ok()?.xid();
+        forward_wheel(window, &content, &picture);
         AREA.with(|area| {
             *area.borrow_mut() = Some(Area {
                 picture,
@@ -111,6 +129,32 @@ mod linux {
         // The id is 32 bits wide on 32-bit systems, hence the conversion.
         #[allow(clippy::useless_conversion)]
         Some(u64::from(id))
+    }
+
+    /// The picture lies over the web UI and would swallow the mouse wheel.
+    /// Its wheel events go to the app instead, which scrolls the page by them.
+    fn forward_wheel(window: &tauri::WebviewWindow, content: &gtk::Box, picture: &gdk::Window) {
+        picture.set_events(gdk::EventMask::SCROLL_MASK | gdk::EventMask::SMOOTH_SCROLL_MASK);
+        // Events of a window reach the widget it is registered with.
+        content.register_window(picture);
+        let window = window.clone();
+        let picture = picture.clone();
+        content.connect_scroll_event(move |_, event| {
+            if event.window().as_ref() != Some(&picture) {
+                return gtk::glib::Propagation::Proceed;
+            }
+            let (dx, dy) = match event.direction() {
+                gdk::ScrollDirection::Up => (0.0, -1.0),
+                gdk::ScrollDirection::Down => (0.0, 1.0),
+                gdk::ScrollDirection::Left => (-1.0, 0.0),
+                gdk::ScrollDirection::Right => (1.0, 0.0),
+                _ => event.delta(),
+            };
+            if let Some(script) = super::scroll_script(dx, dy) {
+                let _ = window.eval(&script);
+            }
+            gtk::glib::Propagation::Stop
+        });
     }
 
     /// Moves the picture over `rect`, or hides it. Main thread only.
@@ -191,6 +235,26 @@ mod tests {
         assert!(rect(640, 0, 0, 0).is_empty());
         assert!(rect(-5, 360, 0, 0).is_empty());
         assert!(!rect(640, 360, 0, 0).is_empty());
+    }
+
+    #[test]
+    fn the_wheel_over_the_picture_scrolls_the_page() {
+        assert_eq!(
+            scroll_script(0.0, 1.0).as_deref(),
+            Some("window.scrollBy(0, 100)")
+        );
+        assert_eq!(
+            scroll_script(0.0, -1.0).as_deref(),
+            Some("window.scrollBy(0, -100)")
+        );
+        // A touchpad sends fractions of a notch.
+        assert_eq!(
+            scroll_script(0.25, 0.4).as_deref(),
+            Some("window.scrollBy(25, 40)")
+        );
+        assert_eq!(scroll_script(0.0, 0.0), None);
+        assert_eq!(scroll_script(f64::NAN, 1.0), None);
+        assert_eq!(scroll_script(0.0, f64::INFINITY), None);
     }
 
     #[test]

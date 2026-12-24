@@ -405,6 +405,8 @@ impl Inner {
                     "--osc=no",
                     "--input-default-bindings=no",
                     "--input-vo-keyboard=no",
+                    // mpv must not take the mouse: the wheel over the picture scrolls the app.
+                    "--input-cursor=no",
                     "--cursor-autohide=no",
                 ]
                 .map(String::from),

@@ -49,9 +49,8 @@ Copy-protected streams (DRM), as the large paid services use them, cannot be pla
 
 ## Install
 
-There is no release yet. Once the first one is out, the installers will be under
-[Releases](../../releases): `.deb`, `.rpm` and `.AppImage` for Linux, `.msi` and a setup
-`.exe` for Windows.
+The installers are under [Releases](../../releases): `.deb`, `.rpm` and `.AppImage` for
+Linux, `.msi` and a setup `.exe` for Windows.
 
 AudioRoute needs the player [mpv](https://mpv.io):
 

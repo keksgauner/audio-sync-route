@@ -67,6 +67,9 @@ ist damit kein Teil der Webseite, sondern liegt über ihr:
 - Das Bildfenster verdeckt alles darunter. Solange das Öffnen-Menü oder ein Dialog
   offen ist und in den Einstellungen meldet die Oberfläche deshalb „kein Platz“, und
   das Bild verschwindet so lange.
+- Das Mausrad über dem Bild käme sonst nicht bei der Seite an. Das Bildfenster nimmt
+  es deshalb selbst entgegen und lässt die Seite um denselben Weg scrollen; mpv
+  bekommt keine Mauseingaben (`--input-cursor=no`).
 - In der Fernbedienung im Browser gibt es kein Bild.
 - In den Einstellungen lässt sich das Bild abschalten (`show_video` in `settings.json`).
   mpv spielt dann ohne Bildspur, das Feld verschwindet.
