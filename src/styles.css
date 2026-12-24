@@ -7,11 +7,19 @@
   --muted: #5d6675;
   --accent: #2563eb;
   --accent-text: #ffffff;
+  /* One colour per output, 1 to 8. All carry dark text. */
   --a: #0e9f8e;
   --b: #d97706;
+  --out-3: #5b9cf5;
+  --out-4: #e06fd6;
+  --out-5: #7cb518;
+  --out-6: #ef6b6b;
+  --out-7: #9d85f2;
+  --out-8: #8a97a8;
   --ok: #0f7a4f;
   --alert: #b42318;
   --alert-bg: #fdecea;
+  --shadow: 0 2px 14px rgb(20 30 50 / 0.16);
   font-family: system-ui, "Segoe UI", sans-serif;
   font-size: 15px;
 }
@@ -27,9 +35,16 @@
     --accent-text: #0b1020;
     --a: #2dd4bf;
     --b: #fbbf24;
+    --out-3: #7db4ff;
+    --out-4: #f08ae6;
+    --out-5: #a3d94a;
+    --out-6: #ff8f8f;
+    --out-7: #b7a4ff;
+    --out-8: #b4bfcc;
     --ok: #4ade80;
     --alert: #ff9b8f;
     --alert-bg: #3a1d1b;
+    --shadow: 0 2px 14px rgb(0 0 0 / 0.5);
   }
 }
 
@@ -43,21 +58,15 @@ body {
   color: var(--text);
 }
 
-[data-mode="simple"] .expert-only { display: none !important; }
-
 header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
   padding: 12px 20px;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
 }
 
 h1 { margin: 0; font-size: 1.15rem; font-weight: 600; }
-h2 { margin: 0 0 10px; font-size: 1rem; font-weight: 600; }
+h2 { margin: 0; font-size: 1rem; font-weight: 600; }
+h3 { margin: 0 0 8px; font-size: 0.95rem; font-weight: 600; }
 p { margin: 0; }
 
 main {
@@ -105,12 +114,12 @@ main {
 
 .slots {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
-.slot { display: grid; gap: 12px; align-content: start; }
-.slot-head { display: flex; align-items: center; gap: 10px; margin: 0; }
+.slot { display: flex; flex-direction: column; gap: 12px; }
+.slot-head { display: flex; align-items: center; gap: 10px; }
 
 .badge {
   width: 26px;
@@ -122,13 +131,20 @@ main {
   font-weight: 700;
   color: #0b1020;
 }
-.badge.a { background: var(--a); }
-.badge.b { background: var(--b); }
+.badge.n1 { background: var(--a); }
+.badge.n2 { background: var(--b); }
+.badge.n3 { background: var(--out-3); }
+.badge.n4 { background: var(--out-4); }
+.badge.n5 { background: var(--out-5); }
+.badge.n6 { background: var(--out-6); }
+.badge.n7 { background: var(--out-7); }
+.badge.n8 { background: var(--out-8); }
 
 .field { min-width: 0; }
-.field > label, .offset > label { display: block; margin-bottom: 4px; font-size: 0.87rem; color: var(--muted); }
+.field > label, .field-label { display: block; margin-bottom: 4px; font-size: 0.87rem; color: var(--muted); }
 .field select { width: 100%; }
 .device-row select { flex: 1 1 200px; width: auto; min-width: 0; }
+.test { display: inline-flex; align-items: center; gap: 6px; }
 
 /* Stays in the layout while empty (a live region must exist before its text
    arrives) but takes no room then. */
@@ -137,15 +153,78 @@ main {
 .test-status.ok { color: var(--ok); }
 .test-status.failed { color: var(--alert); }
 
-.slot-expert {
-  display: grid;
-  gap: 10px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
+/* ---- Offset of one output ---- */
+
+.offset-row { gap: 6px; }
+/* Compact, so the row fits a card that is half the window wide. */
+.offset-row button { padding: 6px 8px; }
+/* The value takes whatever room the buttons leave. */
+.offset-value { display: flex; flex: 1 1 5rem; min-width: 0; align-items: center; gap: 5px; }
+.offset-ms { flex: 1 1 0; width: 0; min-width: 5ch; padding: 6px 8px; text-align: right; font-variant-numeric: tabular-nums; }
+.drift { margin-top: 6px; font-size: 0.87rem; line-height: 1.3; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Output 1 has a note in place of the controls. It is made as tall as the
+   offset row plus the line below it, so "Mehr" lines up across a row. */
+.clock-note { display: flex; align-items: center; min-height: 34px; color: var(--muted); }
+.slot-clock::after { content: ""; display: block; height: calc(0.87rem * 1.3 + 6px); }
+
+/* ---- Folding sections: "Mehr" in a card, "Einstellungen" ---- */
+
+summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  border-radius: 7px;
+  list-style: none;
+  font-weight: 500;
 }
-.file-row .file-name { flex: 1 1 140px; }
+summary::-webkit-details-marker { display: none; }
+/* Drawn arrow that turns when the section opens. */
+summary::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 4px 0 3px;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: rotate(-45deg);
+  transition: transform 0.12s;
+}
+details[open] > summary::before { transform: rotate(45deg); }
+summary:hover { color: var(--accent); }
+summary:hover::before { border-color: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  summary::before { transition: none; }
+}
+
+.more { padding-top: 10px; border-top: 1px solid var(--border); }
+.more > summary { padding: 4px 2px; }
+.more-note { color: var(--muted); font-weight: 400; font-size: 0.87rem; }
+.more-body { display: grid; gap: 12px; padding-top: 10px; justify-items: start; }
+.more-body > .file-row, .more-body > .volume-row { justify-self: stretch; }
+
+/* Name on its own line, the buttons below it. */
+.file-row .file-name { flex: 1 1 100%; }
 .volume-row .volume { flex: 1 1 120px; min-width: 0; }
 .volume-out { width: 6ch; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
+
+#add-slot { justify-self: start; }
+
+.settings > summary { font-weight: 600; }
+.settings-body { display: grid; gap: 14px; padding-top: 12px; justify-items: start; }
+.settings-body .hint { margin: 0; }
+.remote { justify-self: stretch; padding-top: 12px; border-top: 1px solid var(--border); }
+.remote .hint { margin-top: 6px; }
+.urls { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
+.urls code {
+  font-size: 1rem;
+  user-select: all;
+  -webkit-user-select: all;
+  overflow-wrap: anywhere;
+}
+.remote .error-text { margin-top: 8px; }
 
 /* ---- Controls ---- */
 
@@ -161,7 +240,7 @@ select { max-width: 100%; text-overflow: ellipsis; }
 button { cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled, select:disabled, input:disabled { opacity: 0.5; cursor: default; }
-button:focus-visible, input:focus-visible, select:focus-visible {
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -173,43 +252,50 @@ button.primary {
   font-weight: 600;
 }
 
-.toggle[aria-pressed="true"], .segmented button[aria-pressed="true"] {
+.toggle[aria-pressed="true"] {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-text);
 }
 
-.segmented { display: flex; }
-.segmented button { border-radius: 0; }
-.segmented button:first-child { border-radius: 7px 0 0 7px; }
-.segmented button:last-child { border-radius: 0 7px 7px 0; border-left: 0; }
-
 input[type="range"] { accent-color: var(--accent); }
 input[type="checkbox"] { accent-color: var(--accent); width: 1.1em; height: 1.1em; margin: 0; }
 .check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 
-/* ---- Offset ---- */
+/* ---- Icons (drawn inline in index.html, coloured by the text colour) ---- */
 
-.offset-row { margin-top: 6px; }
-.offset-value { display: inline-flex; align-items: center; gap: 6px; }
-#offset-ms { width: 11ch; text-align: right; font-variant-numeric: tabular-nums; }
-.drift { margin-top: 8px; font-variant-numeric: tabular-nums; }
-.option { margin: 14px 0; padding-top: 12px; border-top: 1px solid var(--border); }
+.icon { display: block; width: 24px; height: 24px; flex: none; fill: currentColor; }
+.icon-small { width: 16px; height: 16px; }
+.icon-line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-/* ---- Remote control ---- */
-
-.urls { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
-.urls code {
-  font-size: 1rem;
-  user-select: all;
-  -webkit-user-select: all;
-  overflow-wrap: anywhere;
+.icon-button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
 }
-.remote .error-text { margin-top: 8px; }
 
 /* ---- Transport ---- */
 
-#play { min-width: 12ch; }
+/* Stays at the lower edge of the window, however many outputs there are. */
+.transport {
+  position: sticky;
+  bottom: 10px;
+  z-index: 1;
+  box-shadow: var(--shadow);
+}
+
+#play { width: 52px; }
+#play .icon-pause, #play.playing .icon-play { display: none; }
+#play.playing .icon-pause { display: block; }
+
+/* Picture switched off: dimmed and struck through. */
+#show-video .icon-slash { display: none; }
+#show-video[aria-pressed="false"] { color: var(--muted); }
+#show-video[aria-pressed="false"] .icon-slash { display: inline; }
+
 #position { flex: 1 1 200px; min-width: 0; }
 #time { font-variant-numeric: tabular-nums; min-width: 13ch; text-align: right; }
 
@@ -226,7 +312,6 @@ dialog {
 }
 dialog[open] { display: flex; flex-direction: column; gap: 10px; }
 dialog::backdrop { background: rgb(0 0 0 / 0.45); }
-dialog h2 { margin: 0; }
 
 .browser-path { color: var(--muted); font-size: 0.87rem; overflow-wrap: anywhere; }
 
@@ -271,6 +356,12 @@ dialog h2 { margin: 0; }
 
 .dialog-actions { justify-content: flex-end; }
 
+/* ---- One output per row on narrow windows ---- */
+
+@media (max-width: 700px) {
+  .slots { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* ---- Phone width (remote control) ---- */
 
 @media (max-width: 560px) {
@@ -280,18 +371,23 @@ dialog h2 { margin: 0; }
   .source { flex-direction: column; align-items: stretch; }
   select, .device-row select { width: 100%; flex: 1 1 100%; }
   button { padding: 9px 12px; }
+  .icon-button { padding: 0; }
+  summary { min-height: 36px; }
 
-  /* Name on its own line, the buttons below it. */
-  .file-row .file-name { flex-basis: 100%; }
   /* Label above, so slider, readout and mute button share one line. */
   .volume-row .volume-label { flex-basis: 100%; margin-bottom: -4px; }
 
   /* Value on top, the four step buttons in one row, reset below. */
   .offset-row { display: grid; grid-template-columns: repeat(4, 1fr); }
+  .offset-row button { padding: 9px 4px; }
   .offset-value { grid-column: 1 / -1; order: -1; }
-  .offset-value input { flex: 1 1 auto; width: auto; min-width: 0; }
-  #offset-reset { grid-column: 1 / -1; }
+  .offset-reset { grid-column: 1 / -1; }
+  /* One card per row here, so output 1 needs no spacer to line up. */
+  .clock-note { min-height: 0; }
+  .slot-clock::after { content: none; }
 
+  /* Buttons and time in the first line, the position slider below. */
+  .transport { bottom: 6px; }
   .transport #position { order: 3; flex-basis: 100%; }
-  .transport #time { margin-left: auto; }
+  .transport #time { margin-left: auto; min-width: 0; }
 }

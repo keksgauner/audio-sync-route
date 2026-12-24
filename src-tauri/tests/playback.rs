@@ -7,8 +7,8 @@ use std::process::Command;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use audio_syncer_lib::error::AppError;
-use audio_syncer_lib::player::{FOLLOWER, MASTER, MpvOptions, Player, PlayerState};
+use audioroute_lib::error::AppError;
+use audioroute_lib::player::{FOLLOWER, MASTER, MpvOptions, Player, PlayerState};
 
 /// Sync quality we expect once playback has settled, in ms.
 const TOLERANCE_MS: f64 = 30.0;
@@ -22,7 +22,7 @@ fn options() -> MpvOptions {
 
 /// A 30 s film with a picture, a German AAC track and an English AC3 track.
 fn film(name: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!("audio-syncer-{}-{name}.mkv", std::process::id()));
+    let path = std::env::temp_dir().join(format!("audioroute-{}-{name}.mkv", std::process::id()));
     let status = Command::new("ffmpeg")
         .args(["-loglevel", "error", "-y"])
         .args([
@@ -66,9 +66,15 @@ fn wait_for(
 }
 
 fn in_sync(state: &PlayerState) -> bool {
-    state
-        .drift_ms
-        .is_some_and(|drift| drift.abs() < TOLERANCE_MS)
+    // Every output after the first must be playing and close to its target.
+    state.slots[FOLLOWER..].iter().all(|slot| {
+        slot.drift_ms
+            .is_some_and(|drift| drift.abs() < TOLERANCE_MS)
+    })
+}
+
+fn drifts(state: &PlayerState) -> Vec<Option<f64>> {
+    state.slots.iter().map(|slot| slot.drift_ms).collect()
 }
 
 #[test]
@@ -115,7 +121,7 @@ fn both_outputs_stay_together_through_play_seek_and_pause() {
     assert!(
         in_sync(&state),
         "not in sync after start: {:?}",
-        state.drift_ms
+        drifts(&state)
     );
 
     player.seek(15.0).unwrap();
@@ -130,7 +136,7 @@ fn both_outputs_stay_together_through_play_seek_and_pause() {
     assert!(
         in_sync(&state),
         "not in sync after seek: {:?}",
-        state.drift_ms
+        drifts(&state)
     );
 
     let state = player.pause().unwrap();
@@ -151,7 +157,7 @@ fn offset_delays_output_b_and_can_change_while_playing() {
     let player = Player::new(options()).unwrap();
     player.load(MASTER, &film).unwrap();
     player.load(FOLLOWER, &film).unwrap();
-    player.set_offset(1500.0).unwrap();
+    player.set_offset(FOLLOWER, 1500.0).unwrap();
 
     player.play().unwrap();
     // B has nothing to play until A has passed the offset.
@@ -161,33 +167,86 @@ fn offset_delays_output_b_and_can_change_while_playing() {
         "test too slow to observe the waiting phase"
     );
     assert_eq!(
-        early.drift_ms, None,
+        early.slots[FOLLOWER].drift_ms, None,
         "B must wait while A is inside the offset"
     );
 
     let state = wait_for(&player, Duration::from_secs(6), |s| {
         s.position > 2.5 && in_sync(s)
     });
-    assert!(in_sync(&state), "B did not join in: {:?}", state.drift_ms);
+    assert!(in_sync(&state), "B did not join in: {:?}", drifts(&state));
 
     // A small correction is taken up by speed, a large one by seeking.
-    player.set_offset(1420.0).unwrap();
+    player.set_offset(FOLLOWER, 1420.0).unwrap();
     sleep(Duration::from_millis(300));
     let state = wait_for(&player, Duration::from_secs(5), in_sync);
     assert!(
         in_sync(&state),
         "small offset change not followed: {:?}",
-        state.drift_ms
+        drifts(&state)
     );
-    player.set_offset(-2000.0).unwrap();
+    player.set_offset(FOLLOWER, -2000.0).unwrap();
     sleep(Duration::from_millis(300));
     let state = wait_for(&player, Duration::from_secs(5), in_sync);
     assert!(
         in_sync(&state),
         "large offset change not followed: {:?}",
-        state.drift_ms
+        drifts(&state)
     );
-    assert_eq!(state.offset_ms, -2000.0);
+    assert_eq!(state.slots[FOLLOWER].offset_ms, -2000.0);
+    let _ = std::fs::remove_file(film);
+}
+
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
+fn further_outputs_join_in_with_their_own_offset() {
+    let film = film("more");
+    let player = Player::new(options()).unwrap();
+    player.load(MASTER, &film).unwrap();
+    player.load(FOLLOWER, &film).unwrap();
+    player.play().unwrap();
+    wait_for(&player, Duration::from_secs(4), |s| {
+        s.position > 1.0 && in_sync(s)
+    });
+
+    // Added while playing: gets the film, and with both tracks taken the first one.
+    let state = player.add_slot().unwrap();
+    assert_eq!(state.slots.len(), 3);
+    assert_eq!(state.slots[2].file_name, state.slots[MASTER].file_name);
+    assert_eq!(state.slots[2].track, Some(1));
+    assert!(state.playing, "adding an output must not stop playback");
+    player.set_offset(2, 300.0).unwrap();
+    player.add_slot().unwrap();
+    player.set_offset(3, -300.0).unwrap();
+
+    let state = wait_for(&player, Duration::from_secs(8), |s| {
+        s.slots.len() == 4 && in_sync(s)
+    });
+    assert!(in_sync(&state), "outputs not in sync: {:?}", drifts(&state));
+    assert_eq!(state.slots[2].offset_ms, 300.0);
+    assert_eq!(state.slots[3].offset_ms, -300.0);
+
+    // Removing one in the middle leaves the rest playing in sync.
+    let state = player.remove_slot(FOLLOWER).unwrap();
+    assert_eq!(state.slots.len(), 3);
+    assert_eq!(state.slots[1].offset_ms, 300.0);
+    sleep(Duration::from_millis(300));
+    let state = wait_for(&player, Duration::from_secs(5), in_sync);
+    assert!(state.playing);
+    assert!(
+        in_sync(&state),
+        "not in sync after removal: {:?}",
+        drifts(&state)
+    );
+
+    assert!(matches!(
+        player.set_offset(MASTER, 10.0),
+        Err(AppError::MasterOffset)
+    ));
+    assert!(matches!(
+        player.remove_slot(MASTER),
+        Err(AppError::SlotRequired)
+    ));
     let _ = std::fs::remove_file(film);
 }
 
@@ -227,15 +286,14 @@ fn settings_survive_and_bad_input_is_rejected() {
 #[ignore = "needs mpv and ffmpeg"]
 fn unreadable_and_silent_files_are_reported() {
     let player = Player::new(options()).unwrap();
-    let missing = std::env::temp_dir().join("audio-syncer-gibt-es-nicht.mkv");
+    let missing = std::env::temp_dir().join("audioroute-gibt-es-nicht.mkv");
     assert!(matches!(
         player.load(MASTER, &missing),
         Err(AppError::Unreadable(_))
     ));
     assert!(matches!(player.play(), Err(AppError::NothingLoaded)));
 
-    let silent =
-        std::env::temp_dir().join(format!("audio-syncer-{}-silent.mkv", std::process::id()));
+    let silent = std::env::temp_dir().join(format!("audioroute-{}-silent.mkv", std::process::id()));
     let status = Command::new("ffmpeg")
         .args([
             "-loglevel",

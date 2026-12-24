@@ -6,8 +6,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import type { DirListing, OutputDevice, PlayerState, RemoteInfo } from './types.ts';
 
-/** 0 is output A, 1 is output B. */
-export type SlotIndex = 0 | 1;
+/** Position of an output in `PlayerState.slots`. Output 0 sets the clock. */
+export type SlotIndex = number;
 
 export const isDesktop: boolean = '__TAURI_INTERNALS__' in window;
 
@@ -108,9 +108,19 @@ export function setMuted(slot: SlotIndex, muted: boolean): Promise<PlayerState> 
   return call('set_muted', { slot, muted }, { method: 'PATCH', path: `/api/slots/${slot}`, body: { muted } });
 }
 
-/** Positive: output B starts later. Negative: output A starts later. */
-export function setOffset(offsetMs: number): Promise<PlayerState> {
-  return call('set_offset', { offsetMs }, { method: 'PUT', path: '/api/offset', body: { offsetMs } });
+/** Positive: this output plays later than output 0. Negative: earlier. */
+export function setOffset(slot: SlotIndex, offsetMs: number): Promise<PlayerState> {
+  return call('set_offset', { slot, offsetMs }, { method: 'PATCH', path: `/api/slots/${slot}`, body: { offsetMs } });
+}
+
+/** Appends an output. The backend fills it from output 0 and picks a free track. */
+export function addSlot(): Promise<PlayerState> {
+  return call('add_slot', undefined, { method: 'POST', path: '/api/slots' });
+}
+
+/** Removes an output (index 1 or higher, while more than two exist). Later outputs move up. */
+export function removeSlot(slot: SlotIndex): Promise<PlayerState> {
+  return call('remove_slot', { slot }, { method: 'DELETE', path: `/api/slots/${slot}` });
 }
 
 export function setShowVideo(show: boolean): Promise<PlayerState> {

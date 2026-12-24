@@ -49,14 +49,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
-          releaseName: ${{ startsWith(github.ref, 'refs/tags/') && format('Audio Syncer {0}', github.ref_name) || '' }}
+          releaseName: ${{ startsWith(github.ref, 'refs/tags/') && format('AudioRoute {0}', github.ref_name) || '' }}
           releaseDraft: true
           prerelease: false
 
       - name: Installer als Artefakt hochladen
         uses: actions/upload-artifact@v7
         with:
-          name: audio-syncer-${{ matrix.name }}
+          name: audioroute-${{ matrix.name }}
           if-no-files-found: error
           path: |
             src-tauri/target/release/bundle/deb/*.deb

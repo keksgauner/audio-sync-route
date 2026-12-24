@@ -4,10 +4,9 @@
 import * as backend from './backend.ts';
 import type { SlotIndex } from './backend.ts';
 import { createFileBrowser } from './file-browser.ts';
-import { deviceOptions, formatMs, formatTime, trackLabel, type DeviceOption } from './format.ts';
+import { deviceOptions, foldedSummary, formatMs, formatTime, trackLabel, type DeviceOption } from './format.ts';
 import type { OutputDevice, PlayerState, RemoteInfo, SlotState } from './types.ts';
 
-const MODE_KEY = 'audio-syncer.mode';
 const POLL_MS = 250;
 /** Polling interval while the page is not visible. */
 const POLL_HIDDEN_MS = 1000;
@@ -15,8 +14,11 @@ const POLL_HIDDEN_MS = 1000;
 const VOLUME_SEND_MS = 100;
 /** A slider counts as "in use" for this long after its last input event. */
 const SLIDER_SETTLE_MS = 600;
-
-type Mode = 'simple' | 'expert';
+const VIDEO_HINT = 'Das Bild erscheint in einem eigenen Fenster auf dem Rechner.';
+/** The backend never has fewer outputs than this. */
+const MIN_SLOTS = 2;
+/** The backend refuses to add more outputs than this. */
+const MAX_SLOTS = 8;
 
 function $<T extends HTMLElement>(selector: string, root: ParentNode = document): T {
   const el = root.querySelector<T>(selector);
@@ -30,7 +32,6 @@ let state: PlayerState | null = null;
 let devices: OutputDevice[] = [];
 let remote: RemoteInfo | null = null;
 
-let mode: Mode = 'simple';
 let connectionLost = false;
 /** Error of the last user action; stays until the next action succeeds. */
 let actionError: string | null = null;
@@ -38,6 +39,8 @@ let actionError: string | null = null;
 let picking = false;
 /** Number of files that are being loaded right now. */
 let loading = 0;
+/** An output is being added or removed right now. */
+let changingSlots = false;
 /** Commands that were sent but not answered yet. */
 let pendingCommands = 0;
 /** Counts commands, so a poll that overlapped with one can be recognised. */
@@ -71,37 +74,38 @@ function syncSelect(select: HTMLSelectElement, options: DeviceOption[], value: s
   if ((rebuilt || force || document.activeElement !== select) && select.value !== value) select.value = value;
 }
 
+/** Slider the pointer is holding down right now, if any. */
+let heldSlider: HTMLInputElement | null = null;
+
+function releaseSlider(): void {
+  heldSlider = null;
+}
+
+// On window, because the pointer may be released outside the slider.
+for (const type of ['pointerup', 'mouseup', 'touchend', 'touchcancel']) window.addEventListener(type, releaseSlider);
+window.addEventListener('pointercancel', (event) => {
+  // A touch drag on a slider can cancel the pointer while the touch goes on.
+  if (event.pointerType !== 'touch') releaseSlider();
+});
+
 /**
  * Tells whether the user is moving a slider right now. Focus is not a good
  * signal here: a slider keeps the focus after the mouse button is released.
  */
 function trackSliderUse(input: HTMLInputElement): () => boolean {
-  let held = false;
   let lastInput = Number.NEGATIVE_INFINITY;
-  const release = (): void => {
-    held = false;
+  const hold = (): void => {
+    heldSlider = input;
   };
-  input.addEventListener('pointerdown', () => {
-    held = true;
-  });
-  input.addEventListener(
-    'touchstart',
-    () => {
-      held = true;
-    },
-    { passive: true },
-  );
+  input.addEventListener('pointerdown', hold);
+  input.addEventListener('touchstart', hold, { passive: true });
   input.addEventListener('input', () => {
     lastInput = performance.now();
   });
-  input.addEventListener('blur', release);
-  // On window, because the pointer may be released outside the slider.
-  for (const type of ['pointerup', 'mouseup', 'touchend', 'touchcancel']) window.addEventListener(type, release);
-  window.addEventListener('pointercancel', (event) => {
-    // A touch drag on a slider can cancel the pointer while the touch goes on.
-    if (event.pointerType !== 'touch') release();
+  input.addEventListener('blur', () => {
+    if (heldSlider === input) releaseSlider();
   });
-  return () => held || performance.now() - lastInput < SLIDER_SETTLE_MS;
+  return () => heldSlider === input || performance.now() - lastInput < SLIDER_SETTLE_MS;
 }
 
 function throttle<T>(fn: (value: T) => void, ms: number): (value: T) => void {
@@ -133,11 +137,10 @@ function errorMessage(error: unknown): string {
 const banner = $('#banner');
 const openButton = $<HTMLButtonElement>('#open-file');
 const sourceName = $('#source-name');
-const offsetInput = $<HTMLInputElement>('#offset-ms');
-const nudgeButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-nudge]')];
-const offsetResetButton = $<HTMLButtonElement>('#offset-reset');
-const driftText = $('#drift');
-const showVideoInput = $<HTMLInputElement>('#show-video');
+const slotsContainer = $('#slots');
+const slotTemplate = $<HTMLTemplateElement>('#slot-template');
+const addSlotButton = $<HTMLButtonElement>('#add-slot');
+const showVideoButton = $<HTMLButtonElement>('#show-video');
 const refreshDevicesButton = $<HTMLButtonElement>('#refresh-devices');
 const remotePanel = $('#remote-panel');
 const remoteInput = $<HTMLInputElement>('#remote-enabled');
@@ -149,198 +152,7 @@ const stopButton = $<HTMLButtonElement>('#stop');
 const positionInput = $<HTMLInputElement>('#position');
 const timeText = $('#time');
 
-interface SlotView {
-  index: SlotIndex;
-  trackSelect: HTMLSelectElement;
-  deviceSelect: HTMLSelectElement;
-  testButton: HTMLButtonElement;
-  testStatus: HTMLElement;
-  fileName: HTMLElement;
-  ownFileButton: HTMLButtonElement;
-  /** Only output B can be emptied; output A carries the playback. */
-  removeButton: HTMLButtonElement | null;
-  volume: HTMLInputElement;
-  volumeOut: HTMLOutputElement;
-  muteButton: HTMLButtonElement;
-  volumeInUse: () => boolean;
-  testing: boolean;
-}
-
-function buildSlot(index: SlotIndex): SlotView {
-  const template = $<HTMLTemplateElement>('#slot-template');
-  const fragment = template.content.cloneNode(true) as DocumentFragment;
-  const section = $('.slot', fragment);
-  const letter = index === 0 ? 'A' : 'B';
-  const id = (part: string): string => `slot${index}-${part}`;
-
-  const badge = $('.badge', section);
-  badge.classList.add(letter.toLowerCase());
-  badge.textContent = letter;
-  const title = $('.slot-title', section);
-  title.textContent = `Ausgabe ${letter}`;
-  title.id = id('title');
-  section.setAttribute('aria-labelledby', title.id);
-
-  const bind = (labelSelector: string, control: HTMLElement, part: string): void => {
-    control.id = id(part);
-    $<HTMLLabelElement>(labelSelector, section).htmlFor = control.id;
-  };
-  const trackSelect = $<HTMLSelectElement>('.track-select', section);
-  const deviceSelect = $<HTMLSelectElement>('.device-select', section);
-  const volume = $<HTMLInputElement>('.volume', section);
-  bind('.track-label', trackSelect, 'track');
-  bind('.device-label', deviceSelect, 'device');
-  bind('.volume-label', volume, 'volume');
-  const volumeOut = $<HTMLOutputElement>('.volume-out', section);
-  volumeOut.htmlFor.add(volume.id);
-
-  let removeButton: HTMLButtonElement | null = $<HTMLButtonElement>('.remove-file', section);
-  if (index === 0) {
-    removeButton.remove();
-    removeButton = null;
-  }
-
-  const view: SlotView = {
-    index,
-    trackSelect,
-    deviceSelect,
-    testButton: $<HTMLButtonElement>('.test', section),
-    testStatus: $('.test-status', section),
-    fileName: $('.slot-file', section),
-    ownFileButton: $<HTMLButtonElement>('.own-file', section),
-    removeButton,
-    volume,
-    volumeOut,
-    muteButton: $<HTMLButtonElement>('.mute', section),
-    volumeInUse: trackSliderUse(volume),
-    testing: false,
-  };
-  $('#slots').append(fragment);
-  return view;
-}
-
-const slotViews: [SlotView, SlotView] = [buildSlot(0), buildSlot(1)];
 const positionInUse = trackSliderUse(positionInput);
-
-// ---- Rendering ----
-
-let bannerSignature = '';
-
-function renderBanner(): void {
-  const candidates = [connectionLost ? new backend.ConnectionError().message : null, actionError, state?.notice ?? null];
-  const messages = [...new Set(candidates.filter((message): message is string => !!message))];
-  const signature = messages.join('\n');
-  // Rewriting an unchanged alert would make screen readers announce it again.
-  if (signature === bannerSignature) return;
-  bannerSignature = signature;
-  banner.replaceChildren(
-    ...messages.map((message) => {
-      const line = document.createElement('p');
-      line.textContent = message;
-      return line;
-    }),
-  );
-  banner.hidden = messages.length === 0;
-}
-
-function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force: boolean): void {
-  if (slot.tracks.length === 0) {
-    const label = slot.path === null ? 'Keine Datei geladen' : 'Keine Tonspur gefunden';
-    syncSelect(view.trackSelect, [{ value: '', label }], '', true);
-    view.trackSelect.disabled = true;
-  } else {
-    const options = slot.tracks.map((track, index) => ({ value: String(track.id), label: trackLabel(track, index) }));
-    syncSelect(view.trackSelect, options, slot.track === null ? '' : String(slot.track), force);
-    view.trackSelect.disabled = false;
-  }
-
-  const inUse = [current.slots[0].device, current.slots[1].device];
-  syncSelect(view.deviceSelect, deviceOptions(devices, mode === 'expert', inUse, slot.device), slot.device, force);
-  view.deviceSelect.disabled = false;
-  view.testButton.disabled = view.testing;
-
-  setText(view.fileName, slot.fileName ?? slot.path ?? 'Keine Datei geladen');
-  view.fileName.title = slot.path ?? '';
-  view.ownFileButton.disabled = picking || loading > 0;
-  if (view.removeButton) view.removeButton.disabled = slot.path === null || loading > 0;
-
-  const volume = Math.round(slot.volume);
-  if (!view.volumeInUse() && view.volume.valueAsNumber !== volume) view.volume.value = String(volume);
-  setText(view.volumeOut, `${view.volumeInUse() ? view.volume.valueAsNumber : volume} %`);
-  view.volume.disabled = false;
-  setAttr(view.muteButton, 'aria-pressed', String(slot.muted));
-  view.muteButton.disabled = false;
-}
-
-function renderTransport(current: PlayerState): void {
-  const hasFile = current.slots[0].path !== null;
-  playButton.disabled = !hasFile;
-  stopButton.disabled = !hasFile;
-  positionInput.disabled = !hasFile;
-  setText(playButton, current.playing ? 'Pause' : 'Wiedergabe');
-
-  const duration = Number.isFinite(current.duration) && current.duration > 0 ? current.duration : 0;
-  const position = Math.min(Math.max(Number.isFinite(current.position) ? current.position : 0, 0), duration);
-  setAttr(positionInput, 'max', String(duration));
-  // Whole seconds are fine for a film; a short clip needs finer steps.
-  setAttr(positionInput, 'step', duration > 120 ? '1' : '0.1');
-  const scrubbing = positionInUse();
-  if (!scrubbing) positionInput.value = String(position);
-  const shown = scrubbing ? positionInput.valueAsNumber : position;
-  setText(timeText, `${formatTime(shown)} / ${formatTime(duration)}`);
-  setAttr(positionInput, 'aria-valuetext', `${formatTime(shown)} von ${formatTime(duration)}`);
-}
-
-let remoteUrlSignature = '';
-
-function renderRemote(): void {
-  remoteInput.disabled = remote === null;
-  remoteInput.checked = remote?.enabled ?? false;
-  const urls = remote?.enabled ? remote.urls : [];
-  remoteDetails.hidden = urls.length === 0;
-  const signature = urls.join('\n');
-  // Rebuilding the list would drop a text selection the user just made.
-  if (signature !== remoteUrlSignature) {
-    remoteUrlSignature = signature;
-    remoteUrls.replaceChildren(
-      ...urls.map((url) => {
-        const item = document.createElement('li');
-        const address = document.createElement('code');
-        address.textContent = url;
-        item.append(address);
-        return item;
-      }),
-    );
-  }
-  setText(remoteError, remote?.error ?? '');
-}
-
-/**
- * Shows the current state. Safe to call at any time and as often as needed.
- * `force` also updates controls that have the focus; it is used after a
- * command, when the backend's answer must win over what the control shows.
- */
-function render(force = false): void {
-  renderBanner();
-  const current = state;
-  const fileBusy = picking || loading > 0;
-  openButton.disabled = current === null || fileBusy;
-  if (current === null) return;
-
-  setText(sourceName, loading > 0 ? 'Lade …' : (current.slots[0].fileName ?? current.slots[0].path ?? 'Keine Datei geladen'));
-  sourceName.title = current.slots[0].path ?? '';
-  renderSlot(slotViews[0], current.slots[0], current, force);
-  renderSlot(slotViews[1], current.slots[1], current, force);
-
-  if (force || document.activeElement !== offsetInput) {
-    const offset = String(current.offsetMs);
-    if (offsetInput.value !== offset) offsetInput.value = offset;
-  }
-  setText(driftText, `Aktuelle Abweichung: ${current.driftMs === null ? '–' : formatMs(current.driftMs)}`);
-  showVideoInput.checked = current.showVideo;
-
-  renderTransport(current);
-}
 
 // ---- Talking to the backend ----
 
@@ -403,20 +215,6 @@ async function poll(): Promise<void> {
   window.setTimeout(() => void poll(), document.hidden ? POLL_HIDDEN_MS : POLL_MS);
 }
 
-// ---- Mode ----
-
-function setMode(next: Mode): void {
-  mode = next;
-  document.body.dataset.mode = next;
-  $('#mode-simple').setAttribute('aria-pressed', String(next === 'simple'));
-  $('#mode-expert').setAttribute('aria-pressed', String(next === 'expert'));
-  localStorage.setItem(MODE_KEY, next);
-  render();
-}
-
-$('#mode-simple').addEventListener('click', () => setMode('simple'));
-$('#mode-expert').addEventListener('click', () => setMode('expert'));
-
 // ---- Files ----
 
 async function choosePath(): Promise<string | null> {
@@ -433,14 +231,22 @@ async function choosePath(): Promise<string | null> {
   }
 }
 
-/** Loads one file into the given outputs, one after the other. */
-async function chooseAndLoad(slots: SlotIndex[]): Promise<void> {
+/**
+ * Lets the user choose a file and loads it, one output after the other, into
+ * the given output or (without one) into all outputs in index order.
+ */
+async function chooseAndLoad(only?: SlotIndex): Promise<void> {
   const path = await choosePath();
   if (path === null) return;
   loading++;
   render();
   try {
-    for (const slot of slots) {
+    if (only !== undefined) {
+      await run(() => backend.loadFile(only, path));
+      return;
+    }
+    // Read the count anew each round: it is the backend that knows it.
+    for (let slot = 0; slot < (state?.slots.length ?? MIN_SLOTS); slot++) {
       if (!(await run(() => backend.loadFile(slot, path)))) break;
     }
   } finally {
@@ -449,15 +255,48 @@ async function chooseAndLoad(slots: SlotIndex[]): Promise<void> {
   }
 }
 
-openButton.addEventListener('click', () => void chooseAndLoad([0, 1]));
-
 // ---- Outputs ----
+
+/**
+ * One card. A view belongs to a position, not to a particular output: when an
+ * output is removed the later ones move up and the last card disappears.
+ */
+interface SlotView {
+  index: SlotIndex;
+  root: HTMLElement;
+  trackSelect: HTMLSelectElement;
+  deviceSelect: HTMLSelectElement;
+  testButton: HTMLButtonElement;
+  testStatus: HTMLElement;
+  fileName: HTMLElement;
+  ownFileButton: HTMLButtonElement;
+  /** Not on the first output: it carries the playback and cannot be emptied. */
+  clearFileButton: HTMLButtonElement | null;
+  /** Not on the first output. */
+  removeSlotButton: HTMLButtonElement | null;
+  volume: HTMLInputElement;
+  volumeOut: HTMLOutputElement;
+  muteButton: HTMLButtonElement;
+  volumeInUse: () => boolean;
+  /** Reminder, next to "Mehr", of folded-away settings that are not at their default. */
+  moreNote: HTMLElement;
+  /** Not on the first output: it sets the clock, the others are shifted against it. */
+  offsetInput: HTMLInputElement | null;
+  driftText: HTMLElement | null;
+  testing: boolean;
+}
+
+const slotViews: SlotView[] = [];
+
+function clearTestStatus(view: SlotView): void {
+  view.testStatus.classList.remove('ok', 'failed');
+  view.testStatus.textContent = '';
+}
 
 async function playTestTone(view: SlotView): Promise<void> {
   const device = view.deviceSelect.value;
   view.testing = true;
-  view.testStatus.classList.remove('ok', 'failed');
-  view.testStatus.textContent = '';
+  clearTestStatus(view);
   render();
   try {
     await backend.testDevice(device);
@@ -472,54 +311,298 @@ async function playTestTone(view: SlotView): Promise<void> {
   }
 }
 
-for (const view of slotViews) {
-  const slot = view.index;
+async function changeSlots(command: () => Promise<PlayerState>): Promise<boolean> {
+  changingSlots = true;
+  render();
+  try {
+    return await run(command);
+  } finally {
+    changingSlots = false;
+    render();
+  }
+}
 
-  view.trackSelect.addEventListener('change', () => {
-    const track = Number(view.trackSelect.value);
-    if (view.trackSelect.value !== '' && Number.isFinite(track)) void run(() => backend.setTrack(slot, track));
+function buildSlot(index: SlotIndex): SlotView {
+  const fragment = slotTemplate.content.cloneNode(true) as DocumentFragment;
+  const root = $('.slot', fragment);
+  const number = index + 1;
+  const first = index === 0;
+  const id = (part: string): string => `slot${index}-${part}`;
+
+  const badge = $('.badge', root);
+  badge.classList.add(`n${number}`);
+  badge.textContent = String(number);
+  const title = $('.slot-title', root);
+  title.textContent = `Ausgabe ${number}`;
+  title.id = id('title');
+  root.setAttribute('aria-labelledby', title.id);
+
+  const bind = (labelSelector: string, control: HTMLElement, part: string): void => {
+    control.id = id(part);
+    $<HTMLLabelElement>(labelSelector, root).htmlFor = control.id;
+  };
+  const trackSelect = $<HTMLSelectElement>('.track-select', root);
+  const deviceSelect = $<HTMLSelectElement>('.device-select', root);
+  const volume = $<HTMLInputElement>('.volume', root);
+  const testButton = $<HTMLButtonElement>('.test', root);
+  const ownFileButton = $<HTMLButtonElement>('.own-file', root);
+  const muteButton = $<HTMLButtonElement>('.mute', root);
+  bind('.track-label', trackSelect, 'track');
+  bind('.device-label', deviceSelect, 'device');
+  bind('.volume-label', volume, 'volume');
+  const volumeOut = $<HTMLOutputElement>('.volume-out', root);
+  volumeOut.htmlFor.add(volume.id);
+
+  let clearFileButton: HTMLButtonElement | null = $<HTMLButtonElement>('.clear-file', root);
+  let removeSlotButton: HTMLButtonElement | null = $<HTMLButtonElement>('.remove-slot', root);
+  let offsetInput: HTMLInputElement | null = $<HTMLInputElement>('.offset-ms', root);
+  let driftText: HTMLElement | null = $('.drift', root);
+  if (first) {
+    clearFileButton.remove();
+    removeSlotButton.remove();
+    $('.slot-offset', root).remove();
+    clearFileButton = removeSlotButton = offsetInput = driftText = null;
+  } else {
+    $('.slot-clock', root).remove();
+    bind('.offset-label', offsetInput, 'offset');
+  }
+
+  const view: SlotView = {
+    index,
+    root,
+    trackSelect,
+    deviceSelect,
+    testButton,
+    testStatus: $('.test-status', root),
+    fileName: $('.slot-file', root),
+    ownFileButton,
+    clearFileButton,
+    removeSlotButton,
+    volume,
+    volumeOut,
+    muteButton,
+    volumeInUse: trackSliderUse(volume),
+    moreNote: $('.more-note', root),
+    offsetInput,
+    driftText,
+    testing: false,
+  };
+
+  trackSelect.addEventListener('change', () => {
+    const track = Number(trackSelect.value);
+    if (trackSelect.value !== '' && Number.isFinite(track)) void run(() => backend.setTrack(index, track));
   });
 
-  view.deviceSelect.addEventListener('change', () => {
+  deviceSelect.addEventListener('change', () => {
     // The old test result belongs to the device that was selected before.
-    view.testStatus.classList.remove('ok', 'failed');
-    view.testStatus.textContent = '';
-    const device = view.deviceSelect.value;
-    void run(() => backend.setDevice(slot, device));
+    clearTestStatus(view);
+    const device = deviceSelect.value;
+    void run(() => backend.setDevice(index, device));
   });
 
-  view.testButton.addEventListener('click', () => void playTestTone(view));
-  view.ownFileButton.addEventListener('click', () => void chooseAndLoad([slot]));
-  view.removeButton?.addEventListener('click', () => void run(() => backend.clearSlot(slot)));
+  testButton.addEventListener('click', () => void playTestTone(view));
+  ownFileButton.addEventListener('click', () => void chooseAndLoad(index));
+  clearFileButton?.addEventListener('click', () => void run(() => backend.clearSlot(index)));
 
-  const sendVolume = throttle((volume: number) => void run(() => backend.setVolume(slot, volume)), VOLUME_SEND_MS);
-  view.volume.addEventListener('input', () => {
-    view.volumeOut.textContent = `${view.volume.valueAsNumber} %`;
-    sendVolume(view.volume.valueAsNumber);
+  removeSlotButton?.addEventListener('click', () => {
+    void changeSlots(() => backend.removeSlot(index)).then((removed) => {
+      // The outputs behind the removed one moved up into these cards, so the
+      // test results shown there belong to other outputs now.
+      if (removed) for (const later of slotViews.slice(index)) clearTestStatus(later);
+    });
   });
 
-  view.muteButton.addEventListener('click', () => {
-    const muted = view.muteButton.getAttribute('aria-pressed') !== 'true';
-    void run(() => backend.setMuted(slot, muted));
+  const sendVolume = throttle((value: number) => void run(() => backend.setVolume(index, value)), VOLUME_SEND_MS);
+  volume.addEventListener('input', () => {
+    volumeOut.textContent = `${volume.valueAsNumber} %`;
+    sendVolume(volume.valueAsNumber);
   });
+
+  muteButton.addEventListener('click', () => {
+    const muted = muteButton.getAttribute('aria-pressed') !== 'true';
+    void run(() => backend.setMuted(index, muted));
+  });
+
+  if (offsetInput) {
+    const input = offsetInput;
+    const applyOffset = (offsetMs: number): void => {
+      if (Number.isFinite(offsetMs)) void run(() => backend.setOffset(index, offsetMs));
+    };
+    input.addEventListener('change', () => applyOffset(input.valueAsNumber));
+    for (const button of root.querySelectorAll<HTMLButtonElement>('[data-nudge]')) {
+      button.addEventListener('click', () => {
+        const slot = state?.slots[index];
+        if (slot) applyOffset(slot.offsetMs + Number(button.dataset.nudge));
+      });
+    }
+    $('.offset-reset', root).addEventListener('click', () => applyOffset(0));
+  }
+
+  slotsContainer.append(fragment);
+  return view;
 }
 
-// ---- Offset, picture, devices ----
-
-function applyOffset(offsetMs: number): void {
-  if (Number.isFinite(offsetMs)) void run(() => backend.setOffset(offsetMs));
+/**
+ * Creates or drops cards at the end until there is one per output. Existing
+ * cards are never rebuilt, so an opened "Mehr" stays open.
+ */
+function syncSlotViews(count: number): void {
+  while (slotViews.length < count) slotViews.push(buildSlot(slotViews.length));
+  while (slotViews.length > count) slotViews.pop()?.root.remove();
 }
 
-offsetInput.addEventListener('change', () => applyOffset(offsetInput.valueAsNumber));
-for (const button of nudgeButtons) {
-  button.addEventListener('click', () => {
-    if (state) applyOffset(state.offsetMs + Number(button.dataset.nudge));
-  });
-}
-offsetResetButton.addEventListener('click', () => applyOffset(0));
+// ---- Rendering ----
 
-showVideoInput.addEventListener('change', () => {
-  const show = showVideoInput.checked;
+let bannerSignature = '';
+
+function renderBanner(): void {
+  const candidates = [connectionLost ? new backend.ConnectionError().message : null, actionError, state?.notice ?? null];
+  const messages = [...new Set(candidates.filter((message): message is string => !!message))];
+  const signature = messages.join('\n');
+  // Rewriting an unchanged alert would make screen readers announce it again.
+  if (signature === bannerSignature) return;
+  bannerSignature = signature;
+  banner.replaceChildren(
+    ...messages.map((message) => {
+      const line = document.createElement('p');
+      line.textContent = message;
+      return line;
+    }),
+  );
+  banner.hidden = messages.length === 0;
+}
+
+function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force: boolean): void {
+  if (slot.tracks.length === 0) {
+    const label = slot.path === null ? 'Keine Datei geladen' : 'Keine Tonspur gefunden';
+    syncSelect(view.trackSelect, [{ value: '', label }], '', true);
+    view.trackSelect.disabled = true;
+  } else {
+    const options = slot.tracks.map((track, index) => ({ value: String(track.id), label: trackLabel(track, index) }));
+    syncSelect(view.trackSelect, options, slot.track === null ? '' : String(slot.track), force);
+    view.trackSelect.disabled = false;
+  }
+
+  const inUse = current.slots.map((other) => other.device);
+  syncSelect(view.deviceSelect, deviceOptions(devices, inUse, slot.device), slot.device, force);
+  view.deviceSelect.disabled = false;
+  view.testButton.disabled = view.testing;
+
+  const fileBusy = picking || loading > 0 || changingSlots;
+  setText(view.fileName, slot.fileName ?? slot.path ?? 'Keine Datei geladen');
+  view.fileName.title = slot.path ?? '';
+  view.ownFileButton.disabled = fileBusy;
+  if (view.clearFileButton) view.clearFileButton.disabled = slot.path === null || fileBusy;
+  if (view.removeSlotButton) {
+    // The backend keeps at least two outputs.
+    view.removeSlotButton.hidden = current.slots.length <= MIN_SLOTS;
+    view.removeSlotButton.disabled = fileBusy;
+  }
+
+  const volume = Math.round(slot.volume);
+  if (!view.volumeInUse() && view.volume.valueAsNumber !== volume) view.volume.value = String(volume);
+  setText(view.volumeOut, `${view.volumeInUse() ? view.volume.valueAsNumber : volume} %`);
+  view.volume.disabled = false;
+  setAttr(view.muteButton, 'aria-pressed', String(slot.muted));
+  view.muteButton.disabled = false;
+  setText(view.moreNote, foldedSummary(slot.muted, slot.volume));
+
+  if (view.offsetInput && (force || document.activeElement !== view.offsetInput)) {
+    const offset = String(slot.offsetMs);
+    if (view.offsetInput.value !== offset) view.offsetInput.value = offset;
+  }
+  if (view.driftText) {
+    setText(view.driftText, `Aktuelle Abweichung: ${slot.driftMs === null ? '–' : formatMs(slot.driftMs)}`);
+  }
+}
+
+function renderTransport(current: PlayerState): void {
+  const hasFile = current.slots[0]?.path != null;
+  playButton.disabled = !hasFile;
+  stopButton.disabled = !hasFile;
+  positionInput.disabled = !hasFile;
+  // One button for both; the style sheet shows the icon that fits the class.
+  const playLabel = current.playing ? 'Pause' : 'Wiedergabe';
+  playButton.classList.toggle('playing', current.playing);
+  setAttr(playButton, 'aria-label', playLabel);
+  setAttr(playButton, 'title', playLabel);
+
+  const videoLabel = current.showVideo ? 'Bild ausblenden' : 'Bild anzeigen';
+  showVideoButton.disabled = false;
+  setAttr(showVideoButton, 'aria-pressed', String(current.showVideo));
+  setAttr(showVideoButton, 'aria-label', videoLabel);
+  setAttr(showVideoButton, 'title', `${videoLabel}. ${VIDEO_HINT}`);
+
+  const duration = Number.isFinite(current.duration) && current.duration > 0 ? current.duration : 0;
+  const position = Math.min(Math.max(Number.isFinite(current.position) ? current.position : 0, 0), duration);
+  setAttr(positionInput, 'max', String(duration));
+  // Whole seconds are fine for a film; a short clip needs finer steps.
+  setAttr(positionInput, 'step', duration > 120 ? '1' : '0.1');
+  const scrubbing = positionInUse();
+  if (!scrubbing) positionInput.value = String(position);
+  const shown = scrubbing ? positionInput.valueAsNumber : position;
+  setText(timeText, `${formatTime(shown)} / ${formatTime(duration)}`);
+  setAttr(positionInput, 'aria-valuetext', `${formatTime(shown)} von ${formatTime(duration)}`);
+}
+
+let remoteUrlSignature = '';
+
+function renderRemote(): void {
+  remoteInput.disabled = remote === null;
+  remoteInput.checked = remote?.enabled ?? false;
+  const urls = remote?.enabled ? remote.urls : [];
+  remoteDetails.hidden = urls.length === 0;
+  const signature = urls.join('\n');
+  // Rebuilding the list would drop a text selection the user just made.
+  if (signature !== remoteUrlSignature) {
+    remoteUrlSignature = signature;
+    remoteUrls.replaceChildren(
+      ...urls.map((url) => {
+        const item = document.createElement('li');
+        const address = document.createElement('code');
+        address.textContent = url;
+        item.append(address);
+        return item;
+      }),
+    );
+  }
+  setText(remoteError, remote?.error ?? '');
+}
+
+/**
+ * Shows the current state. Safe to call at any time and as often as needed.
+ * `force` also updates controls that have the focus; it is used after a
+ * command, when the backend's answer must win over what the control shows.
+ */
+function render(force = false): void {
+  renderBanner();
+  const current = state;
+  const fileBusy = picking || loading > 0 || changingSlots;
+  openButton.disabled = current === null || fileBusy;
+  if (current === null) return;
+
+  const first = current.slots[0];
+  setText(sourceName, loading > 0 ? 'Lade …' : (first?.fileName ?? first?.path ?? 'Keine Datei geladen'));
+  sourceName.title = first?.path ?? '';
+
+  syncSlotViews(current.slots.length);
+  current.slots.forEach((slot, index) => renderSlot(slotViews[index], slot, current, force));
+
+  addSlotButton.hidden = current.slots.length >= MAX_SLOTS;
+  addSlotButton.disabled = fileBusy;
+
+  renderTransport(current);
+}
+
+// ---- Source, outputs, picture, devices ----
+
+openButton.addEventListener('click', () => void chooseAndLoad());
+
+addSlotButton.addEventListener('click', () => void changeSlots(backend.addSlot));
+
+showVideoButton.addEventListener('click', () => {
+  if (!state) return;
+  const show = !state.showVideo;
   void run(() => backend.setShowVideo(show));
 });
 
@@ -571,13 +654,14 @@ positionInput.addEventListener('change', () => {
 document.addEventListener('keydown', (event) => {
   if (event.code !== 'Space' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
   const target = event.target;
-  if (target instanceof Element && target.closest('input, select, button, textarea, dialog')) return;
+  if (target instanceof Element && target.closest('input, select, button, textarea, summary, dialog')) return;
   event.preventDefault();
   togglePlay();
 });
 
 // ---- Start ----
 
-setMode(localStorage.getItem(MODE_KEY) === 'expert' ? 'expert' : 'simple');
+// Two cards from the start, so the page does not jump when the first state arrives.
+syncSlotViews(MIN_SLOTS);
 void refreshDevices();
 void poll();

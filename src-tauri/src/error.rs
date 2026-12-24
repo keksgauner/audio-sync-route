@@ -20,12 +20,20 @@ pub enum AppError {
     Unreadable(String),
     #[error("Die Datei enthält keine Tonspur: {0}")]
     NoAudio(String),
-    #[error("Es ist noch keine Datei für Ausgabe A geladen.")]
+    #[error("Es ist noch keine Datei für Ausgabe 1 geladen.")]
     NothingLoaded,
     #[error("Unbekannte Ausgabe: {0}")]
     BadSlot(usize),
     #[error("Das Ausgabegerät lässt sich nicht öffnen: {0}")]
     DeviceUnavailable(String),
+    #[error("Die erste Ausgabe gibt den Takt vor und hat keinen Versatz.")]
+    MasterOffset,
+    #[error("Mehr als {0} Ausgaben sind nicht möglich.")]
+    TooManySlots(usize),
+    #[error(
+        "Diese Ausgabe kann nicht entfernt werden: Die erste und mindestens zwei Ausgaben bleiben bestehen."
+    )]
+    SlotRequired,
     #[error("Der Ordner lässt sich nicht lesen: {0}")]
     Folder(String),
     #[error("Interner Fehler: {0}")]

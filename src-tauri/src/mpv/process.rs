@@ -70,7 +70,7 @@ fn connect(path: &Path) -> io::Result<Connection> {
 
 fn ipc_path() -> PathBuf {
     let unique = format!(
-        "audio-syncer-{}-{}",
+        "audioroute-{}-{}",
         std::process::id(),
         INSTANCE_COUNTER.fetch_add(1, Ordering::Relaxed)
     );

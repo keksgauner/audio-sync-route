@@ -4,6 +4,7 @@ import {
   channelLabel,
   deviceLabel,
   deviceOptions,
+  foldedSummary,
   formatMs,
   formatTime,
   languageName,
@@ -133,22 +134,18 @@ test('deviceLabel', () => {
   assert.equal(deviceLabel(UNNAMED), 'alsa/null');
 });
 
-test('visibleDevices: expert mode shows everything', () => {
-  assert.deepEqual(visibleDevices(DEVICES, true, []), DEVICES);
+test('visibleDevices: preferred devices only', () => {
+  assert.deepEqual(visibleDevices(DEVICES, []), [AUTO, SPEAKERS, HEADSET]);
+  assert.deepEqual(visibleDevices([], ['auto']), []);
 });
 
-test('visibleDevices: simple mode shows preferred devices only', () => {
-  assert.deepEqual(visibleDevices(DEVICES, false, []), [AUTO, SPEAKERS, HEADSET]);
+test('visibleDevices: a selected device stays visible, for any number of outputs', () => {
+  assert.deepEqual(visibleDevices(DEVICES, ['auto', RAW.name]), [AUTO, SPEAKERS, HEADSET, RAW]);
+  assert.deepEqual(visibleDevices(DEVICES, ['auto', SPEAKERS.name, RAW.name, UNNAMED.name, 'auto']), DEVICES);
 });
 
-test('visibleDevices: a selected device stays visible in simple mode', () => {
-  assert.deepEqual(visibleDevices(DEVICES, false, ['auto', RAW.name]), [AUTO, SPEAKERS, HEADSET, RAW]);
-  assert.deepEqual(visibleDevices(DEVICES, false, [UNNAMED.name, RAW.name]), DEVICES);
-  assert.deepEqual(visibleDevices([], false, ['auto']), []);
-});
-
-test('deviceOptions: system default first, plain labels in simple mode', () => {
-  assert.deepEqual(deviceOptions(DEVICES, false, ['auto', 'auto'], 'auto'), [
+test('deviceOptions: system default first, labels without technical names', () => {
+  assert.deepEqual(deviceOptions(DEVICES, ['auto', 'auto'], 'auto'), [
     { value: 'auto', label: 'Systemstandard' },
     { value: SPEAKERS.name, label: 'Lautsprecher' },
     { value: HEADSET.name, label: 'Kopfhörer' },
@@ -156,23 +153,22 @@ test('deviceOptions: system default first, plain labels in simple mode', () => {
 });
 
 test('deviceOptions: system default is offered even if the backend does not list it', () => {
-  assert.deepEqual(deviceOptions([SPEAKERS], false, [SPEAKERS.name, SPEAKERS.name], SPEAKERS.name), [
+  assert.deepEqual(deviceOptions([SPEAKERS], [SPEAKERS.name, SPEAKERS.name], SPEAKERS.name), [
     { value: 'auto', label: 'Systemstandard' },
     { value: SPEAKERS.name, label: 'Lautsprecher' },
   ]);
-  assert.deepEqual(deviceOptions([], false, ['auto', 'auto'], 'auto'), [{ value: 'auto', label: 'Systemstandard' }]);
+  assert.deepEqual(deviceOptions([], ['auto', 'auto'], 'auto'), [{ value: 'auto', label: 'Systemstandard' }]);
 });
 
-test('deviceOptions: expert mode adds the technical name when it differs', () => {
-  assert.deepEqual(deviceOptions([AUTO, SPEAKERS, UNNAMED], true, ['auto', 'auto'], 'auto'), [
-    { value: 'auto', label: 'Systemstandard' },
-    { value: SPEAKERS.name, label: `Lautsprecher (${SPEAKERS.name})` },
-    { value: UNNAMED.name, label: 'alsa/null' },
-  ]);
+test('deviceOptions: a device selected on another output is offered too', () => {
+  assert.deepEqual(
+    deviceOptions(DEVICES, ['auto', SPEAKERS.name, RAW.name, UNNAMED.name], 'auto').map((option) => option.label),
+    ['Systemstandard', 'Lautsprecher', 'Kopfhörer', 'HDMI 0', 'alsa/null'],
+  );
 });
 
 test('deviceOptions: a device that vanished keeps an option while it is selected', () => {
-  const options = deviceOptions([AUTO, SPEAKERS], false, ['usb/gone', 'auto'], 'usb/gone');
+  const options = deviceOptions([AUTO, SPEAKERS], ['usb/gone', 'auto'], 'usb/gone');
   assert.deepEqual(options.at(-1), { value: 'usb/gone', label: 'usb/gone (nicht verfügbar)' });
   assert.equal(options.length, 3);
 });
@@ -190,4 +186,17 @@ test('formatMs: German decimal comma, at most one decimal', () => {
 test('formatMs: values that round to zero have no sign', () => {
   assert.equal(formatMs(-0.01), '0 ms');
   assert.equal(formatMs(-0), '0 ms');
+});
+
+test('foldedSummary: nothing to say while everything is at its default', () => {
+  assert.equal(foldedSummary(false, 100), '');
+  assert.equal(foldedSummary(false, 99.6), '');
+});
+
+test('foldedSummary: names what differs from the default', () => {
+  assert.equal(foldedSummary(true, 100), 'stumm');
+  assert.equal(foldedSummary(false, 60), '60 %');
+  assert.equal(foldedSummary(true, 60), 'stumm · 60 %');
+  assert.equal(foldedSummary(false, 0), '0 %');
+  assert.equal(foldedSummary(false, 59.5), '60 %');
 });

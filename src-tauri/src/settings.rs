@@ -38,10 +38,8 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "audio-syncer-settings-{}-{name}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("audioroute-settings-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         dir
     }

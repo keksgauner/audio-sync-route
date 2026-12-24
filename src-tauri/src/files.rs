@@ -82,7 +82,7 @@ mod tests {
 
     fn scratch(name: &str) -> PathBuf {
         let dir =
-            std::env::temp_dir().join(format!("audio-syncer-test-{}-{name}", std::process::id()));
+            std::env::temp_dir().join(format!("audioroute-test-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir

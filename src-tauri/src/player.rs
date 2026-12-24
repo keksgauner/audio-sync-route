@@ -1,8 +1,8 @@
 //! The two outputs and what keeps them together.
 //!
 //! Each output is its own mpv instance, because one mpv plays to one device.
-//! Output A is the master: it shows the picture and sets the clock. Output B
-//! follows A's audio clock (see `sync`).
+//! The first output is the master: it shows the picture and sets the clock.
+//! Every other output follows the master's audio clock (see `sync`).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,8 +20,13 @@ use crate::mpv::protocol::{
 };
 use crate::sync::{Correction, SEEK_LEAD, correction, follower_active, follower_target};
 
+/// Index of the output that sets the clock.
 pub const MASTER: usize = 0;
+/// Index of the first following output.
 pub const FOLLOWER: usize = 1;
+/// The app always has at least this many outputs.
+pub const MIN_SLOTS: usize = 2;
+pub const MAX_SLOTS: usize = 8;
 
 /// How often the follower is checked against the master.
 const TICK: Duration = Duration::from_millis(100);
@@ -31,7 +36,37 @@ const LOAD_TIMEOUT: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(30);
 /// Largest offset in either direction, in ms.
 const MAX_OFFSET_MS: f64 = 600_000.0;
-const TEST_TONE: &str = "av://lavfi:sine=frequency=660:duration=0.8";
+/// The test melody: a rising C major chord, as (frequency in Hz, start in seconds).
+const TEST_NOTES: [(f64, f64); 4] = [
+    (523.25, 0.0),
+    (659.25, 0.16),
+    (783.99, 0.32),
+    (1046.5, 0.48),
+];
+/// How long each note rings, in seconds.
+const TEST_NOTE_LENGTH: f64 = 0.7;
+
+/// An mpv source that synthesises the test melody. Each note fades in quickly
+/// and dies away like a chime, so there are no clicks between notes.
+fn test_melody() -> String {
+    let notes: Vec<String> = TEST_NOTES
+        .iter()
+        .map(|(frequency, start)| {
+            format!(
+                "between(t,{start},{end})*min(1,(t-{start})*80)*exp(-5*(t-{start}))*sin(2*PI*{frequency}*(t-{start}))",
+                end = start + TEST_NOTE_LENGTH
+            )
+        })
+        .collect();
+    let length = TEST_NOTES
+        .iter()
+        .map(|(_, start)| start + TEST_NOTE_LENGTH)
+        .fold(0.0, f64::max);
+    format!(
+        "av://lavfi:aevalsrc='0.3*({})':d={length}:s=48000",
+        notes.join("+")
+    )
+}
 
 #[derive(Debug, Clone)]
 pub struct MpvOptions {
@@ -63,6 +98,12 @@ struct Slot {
     duration: Option<f64>,
     /// The playback speed last sent to mpv.
     speed: f64,
+    /// Delay relative to the master in ms; negative plays earlier. Unused for the master.
+    offset_ms: f64,
+    /// How far this output currently is from where it should be, in ms.
+    drift_ms: Option<f64>,
+    /// After a seek this output's clock is unreliable until then.
+    settle_until: Instant,
 }
 
 impl Slot {
@@ -78,6 +119,9 @@ impl Slot {
             has_video: false,
             duration: None,
             speed: 1.0,
+            offset_ms: 0.0,
+            drift_ms: None,
+            settle_until: Instant::now(),
         }
     }
 
@@ -87,6 +131,7 @@ impl Slot {
         self.has_video = false;
         self.duration = None;
         self.speed = 1.0;
+        self.drift_ms = None;
     }
 
     fn state(&self) -> SlotState {
@@ -104,6 +149,8 @@ impl Slot {
             muted: self.muted,
             has_video: self.has_video,
             duration: self.duration,
+            offset_ms: self.offset_ms,
+            drift_ms: self.drift_ms,
         }
     }
 }
@@ -120,20 +167,20 @@ pub struct SlotState {
     pub muted: bool,
     pub has_video: bool,
     pub duration: Option<f64>,
+    /// Delay relative to the first output in ms; negative plays earlier.
+    pub offset_ms: f64,
+    /// How far this output currently is from where it should be, in ms.
+    pub drift_ms: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerState {
-    pub slots: [SlotState; 2],
+    pub slots: Vec<SlotState>,
     pub playing: bool,
-    /// Seconds on output A's timeline.
+    /// Seconds on the first output's timeline.
     pub position: f64,
     pub duration: f64,
-    /// Delay of output B relative to A in ms; negative delays A.
-    pub offset_ms: f64,
-    /// How far B currently is from where it should be, in ms.
-    pub drift_ms: Option<f64>,
     pub show_video: bool,
     /// Something the user should know, e.g. that the player window was closed.
     pub notice: Option<String>,
@@ -141,13 +188,10 @@ pub struct PlayerState {
 
 struct Inner {
     options: MpvOptions,
-    slots: [Slot; 2],
-    offset_ms: f64,
+    slots: Vec<Slot>,
     show_video: bool,
     playing: bool,
     position: f64,
-    drift_ms: Option<f64>,
-    settle_until: Instant,
     notice: Option<String>,
 }
 
@@ -272,7 +316,7 @@ impl Inner {
             format!("--vid={}", if video { "auto" } else { "no" }),
             // Cover art must not open a window.
             "--audio-display=no".to_string(),
-            "--title=Audio Syncer – Bild".to_string(),
+            "--title=AudioRoute – Bild".to_string(),
         ];
         args.extend(self.options.extra_args.iter().cloned());
         args
@@ -283,26 +327,33 @@ impl Inner {
             if let Some(mpv) = slot.mpv.as_mut() {
                 let _ = mpv.set("pause", true);
             }
+            slot.drift_ms = None;
         }
         self.playing = false;
-        self.drift_ms = None;
     }
 
-    /// Track to start with: output B takes a different one than A if it plays the same file.
+    /// Track to start with: one that no other output playing the same file uses
+    /// yet, so a film's languages spread across the outputs by themselves.
     fn default_track(&self, index: usize, path: &Path, tracks: &[AudioTrack]) -> Option<i64> {
-        let master = &self.slots[MASTER];
-        if index == FOLLOWER
-            && master.path.as_deref() == Some(path)
-            && let Some(other) = tracks.iter().find(|t| Some(t.id) != master.track)
-        {
-            return Some(other.id);
-        }
-        tracks.first().map(|t| t.id)
+        let taken: Vec<i64> = self
+            .slots
+            .iter()
+            .enumerate()
+            .filter(|(other, slot)| *other != index && slot.path.as_deref() == Some(path))
+            .filter_map(|(_, slot)| slot.track)
+            .collect();
+        tracks
+            .iter()
+            .find(|t| !taken.contains(&t.id))
+            .or_else(|| tracks.first())
+            .map(|t| t.id)
     }
 
     fn load(&mut self, index: usize, path: &Path, wanted_track: Option<i64>) -> Result<()> {
         self.check_slot(index)?;
         self.pause_all();
+        // The old choice must not count as taken when the same output reloads.
+        self.slots[index].track = None;
         let shown = path.display().to_string();
         let mut mpv = Mpv::spawn(&self.options.binary, &self.spawn_args(index))?;
         let Some(duration) = load_file(&mut mpv, &shown)? else {
@@ -326,6 +377,7 @@ impl Inner {
         slot.tracks = tracks;
         slot.duration = Some(duration);
         slot.speed = 1.0;
+        slot.drift_ms = None;
         slot.mpv = Some(mpv);
         if index == MASTER {
             self.position = 0.0;
@@ -337,7 +389,7 @@ impl Inner {
     /// Restarts instances that are gone (their window was closed) at the old position.
     fn ensure_loaded(&mut self) -> Result<()> {
         let resume_at = self.position;
-        for index in [MASTER, FOLLOWER] {
+        for index in 0..self.slots.len() {
             if self.slots[index].mpv.is_some() {
                 continue;
             }
@@ -359,56 +411,69 @@ impl Inner {
 
     fn play(&mut self) -> Result<()> {
         self.ensure_loaded()?;
-        let offset_ms = self.offset_ms;
-        let [master_slot, follower_slot] = &mut self.slots;
-        let master = master_slot.mpv.as_mut().ok_or(AppError::NothingLoaded)?;
+        let (master_slot, followers) = self.slots.split_at_mut(FOLLOWER);
+        let master = master_slot[MASTER]
+            .mpv
+            .as_mut()
+            .ok_or(AppError::NothingLoaded)?;
         if master.get_bool("eof-reached")?.unwrap_or(false) {
             master.seek(0.0)?;
             wait_seek(master)?;
         }
         let position = master.get_f64("time-pos")?.unwrap_or(0.0);
 
-        // Line the follower up first so both start from rest together. Trouble
-        // with the follower must not keep the master from playing.
-        let mut start_follower = false;
-        if let Some(follower) = follower_slot.mpv.as_mut() {
-            let target = follower_target(position, offset_ms);
-            let prepared = set_speed(follower, &mut follower_slot.speed, 1.0)
+        // Line the followers up first so all start from rest together. Trouble
+        // with a follower must not keep the others from playing.
+        let mut ready = Vec::new();
+        for (index, slot) in followers.iter_mut().enumerate() {
+            let Some(follower) = slot.mpv.as_mut() else {
+                continue;
+            };
+            let target = follower_target(position, slot.offset_ms);
+            let prepared = set_speed(follower, &mut slot.speed, 1.0)
                 .and_then(|()| follower.seek(target))
                 .and_then(|()| wait_seek(follower));
-            start_follower =
-                prepared.is_ok() && follower_active(target, follower_slot.duration.unwrap_or(0.0));
+            if prepared.is_ok() && follower_active(target, slot.duration.unwrap_or(0.0)) {
+                ready.push(index);
+            }
         }
         master.set("pause", false)?;
-        if start_follower && let Some(follower) = follower_slot.mpv.as_mut() {
-            let _ = follower.set("pause", false);
+        let settle_until = Instant::now() + SETTLE;
+        for (index, slot) in followers.iter_mut().enumerate() {
+            slot.settle_until = settle_until;
+            if ready.contains(&index)
+                && let Some(follower) = slot.mpv.as_mut()
+            {
+                let _ = follower.set("pause", false);
+            }
         }
         self.playing = true;
         self.position = position;
-        self.settle_until = Instant::now() + SETTLE;
         self.notice = None;
         Ok(())
     }
 
     fn seek(&mut self, seconds: f64) -> Result<()> {
-        let offset_ms = self.offset_ms;
-        let [master_slot, follower_slot] = &mut self.slots;
+        let (master_slot, followers) = self.slots.split_at_mut(FOLLOWER);
+        let master_slot = &mut master_slot[MASTER];
         let master = master_slot.mpv.as_mut().ok_or(AppError::NothingLoaded)?;
         let seconds = seconds.clamp(0.0, master_slot.duration.unwrap_or(0.0));
         master.seek(seconds)?;
-        if let Some(follower) = follower_slot.mpv.as_mut() {
-            let _ = follower.seek(follower_target(seconds, offset_ms));
+        let settle_until = Instant::now() + SETTLE;
+        for slot in followers {
+            if let Some(follower) = slot.mpv.as_mut() {
+                let _ = follower.seek(follower_target(seconds, slot.offset_ms));
+            }
+            slot.settle_until = settle_until;
         }
         self.position = seconds;
-        self.settle_until = Instant::now() + SETTLE;
         Ok(())
     }
 
     fn sync_step(&mut self) -> Result<()> {
-        let offset_ms = self.offset_ms;
-        let settling = Instant::now() < self.settle_until;
-        let [master_slot, follower_slot] = &mut self.slots;
-        let Some(master) = master_slot.mpv.as_mut() else {
+        let now = Instant::now();
+        let (master_slot, followers) = self.slots.split_at_mut(FOLLOWER);
+        let Some(master) = master_slot[MASTER].mpv.as_mut() else {
             return Ok(());
         };
         let paused = master.get_bool("pause")?.unwrap_or(true);
@@ -421,31 +486,35 @@ impl Inner {
         let playing = !paused && !ended;
         self.position = position;
         self.playing = playing;
-        self.drift_ms = None;
 
-        let Some(follower) = follower_slot.mpv.as_mut() else {
-            return Ok(());
-        };
-        let outcome = follow(
-            follower,
-            &mut follower_slot.speed,
-            follower_slot.duration.unwrap_or(0.0),
-            playing,
-            position,
-            offset_ms,
-            settling,
-        );
-        match outcome {
-            Ok(outcome) => {
-                self.drift_ms = outcome.drift.map(|seconds| seconds * 1000.0);
-                if outcome.sought {
-                    self.settle_until = Instant::now() + SETTLE;
+        for (index, slot) in followers.iter_mut().enumerate() {
+            slot.drift_ms = None;
+            let Some(follower) = slot.mpv.as_mut() else {
+                continue;
+            };
+            let outcome = follow(
+                follower,
+                &mut slot.speed,
+                slot.duration.unwrap_or(0.0),
+                playing,
+                position,
+                slot.offset_ms,
+                now < slot.settle_until,
+            );
+            match outcome {
+                Ok(outcome) => {
+                    slot.drift_ms = outcome.drift.map(|seconds| seconds * 1000.0);
+                    if outcome.sought {
+                        slot.settle_until = Instant::now() + SETTLE;
+                    }
                 }
-            }
-            Err(_) => {
-                follower_slot.unload();
-                self.notice =
-                    Some("Ausgabe B wurde beendet. „Wiedergabe“ startet sie neu.".to_string());
+                Err(_) => {
+                    slot.unload();
+                    self.notice = Some(format!(
+                        "Ausgabe {} wurde beendet. „Wiedergabe“ startet sie neu.",
+                        index + FOLLOWER + 1
+                    ));
+                }
             }
         }
         Ok(())
@@ -461,7 +530,6 @@ impl Inner {
                 slot.unload();
             }
             self.playing = false;
-            self.drift_ms = None;
             self.notice = Some(
                 "Das Wiedergabefenster wurde geschlossen. „Wiedergabe“ öffnet es wieder."
                     .to_string(),
@@ -471,12 +539,10 @@ impl Inner {
 
     fn state(&self) -> PlayerState {
         PlayerState {
-            slots: [self.slots[MASTER].state(), self.slots[FOLLOWER].state()],
+            slots: self.slots.iter().map(Slot::state).collect(),
             playing: self.playing,
             position: self.position,
             duration: self.slots[MASTER].duration.unwrap_or(0.0),
-            offset_ms: self.offset_ms,
-            drift_ms: self.drift_ms,
             show_video: self.show_video,
             notice: self.notice.clone(),
         }
@@ -497,13 +563,10 @@ impl Player {
     pub fn new(options: MpvOptions) -> Result<Self> {
         let inner = Arc::new(Mutex::new(Inner {
             options,
-            slots: [Slot::new(), Slot::new()],
-            offset_ms: 0.0,
+            slots: (0..MIN_SLOTS).map(|_| Slot::new()).collect(),
             show_video: true,
             playing: false,
             position: 0.0,
-            drift_ms: None,
-            settle_until: Instant::now(),
             notice: None,
         }));
         let stop = Arc::new(AtomicBool::new(false));
@@ -610,13 +673,54 @@ impl Player {
         })
     }
 
-    /// Delay of output B relative to A in ms; negative delays A. Takes effect
-    /// on the next sync step.
-    pub fn set_offset(&self, offset_ms: f64) -> Result<PlayerState> {
+    /// Delay of an output relative to the first one in ms; negative plays
+    /// earlier. Takes effect on the next sync step. The first output sets the
+    /// clock and has no offset.
+    pub fn set_offset(&self, slot: usize, offset_ms: f64) -> Result<PlayerState> {
         self.with(|inner| {
-            if offset_ms.is_finite() {
-                inner.offset_ms = offset_ms.clamp(-MAX_OFFSET_MS, MAX_OFFSET_MS);
+            inner.check_slot(slot)?;
+            if slot == MASTER {
+                return Err(AppError::MasterOffset);
             }
+            if offset_ms.is_finite() {
+                inner.slots[slot].offset_ms = offset_ms.clamp(-MAX_OFFSET_MS, MAX_OFFSET_MS);
+            }
+            Ok(())
+        })
+    }
+
+    /// Adds an output. If the first output has a file, the new one plays the
+    /// same file on a track no other output uses yet.
+    pub fn add_slot(&self) -> Result<PlayerState> {
+        self.with(|inner| {
+            if inner.slots.len() >= MAX_SLOTS {
+                return Err(AppError::TooManySlots(MAX_SLOTS));
+            }
+            let was_playing = inner.playing;
+            inner.slots.push(Slot::new());
+            if let Some(path) = inner.slots[MASTER].path.clone() {
+                let index = inner.slots.len() - 1;
+                // The output exists even if its file fails to load.
+                if let Err(error) = inner.load(index, &path, None) {
+                    inner.notice = Some(error.to_string());
+                }
+                if was_playing {
+                    inner.play()?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Removes an output; later outputs move up. The first output and the last
+    /// two cannot be removed.
+    pub fn remove_slot(&self, slot: usize) -> Result<PlayerState> {
+        self.with(|inner| {
+            inner.check_slot(slot)?;
+            if slot == MASTER || inner.slots.len() <= MIN_SLOTS {
+                return Err(AppError::SlotRequired);
+            }
+            inner.slots.remove(slot);
             Ok(())
         })
     }
@@ -665,7 +769,7 @@ impl Player {
         Ok(parse_devices(&list))
     }
 
-    /// Plays a short tone on `device`. Fails if the device cannot be opened.
+    /// Plays a short melody on `device`. Fails if the device cannot be opened.
     pub fn test_device(&self, device: &str) -> Result<()> {
         let options = self.options();
         let mut args = vec![
@@ -677,7 +781,7 @@ impl Player {
         ];
         args.extend(options.extra_args);
         let mut mpv = Mpv::spawn(&options.binary, &args)?;
-        if load_file(&mut mpv, TEST_TONE)?.is_none() {
+        if load_file(&mut mpv, &test_melody())?.is_none() {
             return Err(AppError::DeviceUnavailable(device.to_string()));
         }
         // The device is opened when playback starts, right after loading. With
@@ -712,5 +816,23 @@ impl Player {
 impl Drop for Player {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_melody_has_every_note_and_a_length() {
+        let melody = test_melody();
+        assert!(melody.starts_with("av://lavfi:aevalsrc='"));
+        for (frequency, _) in TEST_NOTES {
+            assert!(
+                melody.contains(&format!("sin(2*PI*{frequency}*")),
+                "{frequency} missing"
+            );
+        }
+        assert!(melody.ends_with(":d=1.18:s=48000"), "{melody}");
     }
 }

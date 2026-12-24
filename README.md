@@ -1,58 +1,49 @@
-# Audio Syncer
+# AudioRoute
 
-Desktop-Anwendung (Tauri + Rust) für Linux und Windows, die zwei Tonspuren gleichzeitig
-auf zwei verschiedenen Ausgabegeräten wiedergibt. Gedacht für Filme mit mehreren
-Sprachen: zum Beispiel Deutsch über die Lautsprecher und Englisch über Kopfhörer.
+Spielt mehrere Tonspuren gleichzeitig ab, jede auf einem anderen Lautsprecher oder
+Kopfhörer. So läuft zum Beispiel ein Film auf Deutsch über die Lautsprecher und
+gleichzeitig auf Englisch über Kopfhörer.
 
-## Was sie kann
+Für Linux und Windows.
 
-- Film- oder Audiodatei öffnen; die Tonspuren der Datei stehen zur Auswahl.
-- Für Ausgabe A und Ausgabe B je eine Tonspur und ein Ausgabegerät des Systems wählen.
-- Testton je Gerät, um zu prüfen, ob dort etwas ankommt.
-- Beide Ausgaben starten gemeinsam und werden laufend beieinander gehalten.
-- Das Bild eines Films erscheint in einem eigenen Fenster.
-- **Expertenmodus:** Versatz zwischen den Ausgaben in Millisekunden, eigene Datei je
-  Ausgabe, Lautstärke und Stumm je Ausgabe, Anzeige der gemessenen Abweichung.
-- **Fernbedienung:** Auf Wunsch ist die App im lokalen Netzwerk im Browser bedienbar und
-  per REST-Schnittstelle steuerbar, siehe [docs/rest-api.md](docs/rest-api.md).
+## So geht's
 
-## Voraussetzung
+1. Film oder Audiodatei öffnen.
+2. Für jede Ausgabe die Tonspur (Sprache) und das Gerät wählen.
+3. Mit „Testton“ prüfen, ob auf dem Gerät etwas ankommt.
+4. Wiedergabe starten. Alle Ausgaben laufen gemeinsam, das Filmbild erscheint in
+   einem eigenen Fenster.
 
-Die Wiedergabe übernimmt der Player [mpv](https://mpv.io), er muss installiert sein.
+## Was noch geht
 
-- Linux: Paket `mpv`. Die `.deb`- und `.rpm`-Pakete der App verlangen es automatisch.
-- Windows: `mpv.exe` neben die Anwendung legen oder in den PATH aufnehmen.
+- Bis zu acht Ausgaben gleichzeitig.
+- Versatz je Ausgabe, falls ein Gerät etwas früher oder später klingt, etwa bei
+  Bluetooth-Kopfhörern.
+- Lautstärke und Stumm je Ausgabe.
+- Eine eigene Datei je Ausgabe, wenn die Sprachen in getrennten Dateien liegen.
+- Fernbedienung: Auf Wunsch lässt sich die App vom Handy oder einem anderen Rechner im
+  selben Netzwerk im Browser bedienen.
 
-## Entwickeln
+## Installieren
 
-Voraussetzungen: Node.js, pnpm, Rust, mpv, ffmpeg (nur für Tests) und die
-[Tauri-Systempakete](https://tauri.app/start/prerequisites/).
+Es gibt noch kein Release. Sobald das erste erscheint, liegen die Installer unter
+[Releases](../../releases): `.deb`, `.rpm` und `.AppImage` für Linux, `.msi` und
+Setup-`.exe` für Windows.
+
+AudioRoute braucht den Player [mpv](https://mpv.io):
+
+- Linux: Paket `mpv`. Die `.deb`- und `.rpm`-Pakete bringen es als Abhängigkeit mit.
+- Windows: `mpv.exe` in den Ordner der Anwendung legen.
+
+## Für Entwickler
 
 ```sh
 pnpm install
 pnpm tauri dev
-
-pnpm test                                        # Hilfsfunktionen der Oberfläche
-cd src-tauri && cargo test                       # Unit-Tests
-cd src-tauri && cargo test -- --include-ignored  # zusätzlich Tests mit echtem mpv
 ```
 
-Aufbau und Grenzen beschreibt [docs/architektur.md](docs/architektur.md).
-
-## Fertige Installer
-
-Die Installer baut GitHub Actions (`.github/workflows/build.yml`):
-
-- **Release:** Version in `package.json`, `src-tauri/Cargo.toml` und
-  `src-tauri/tauri.conf.json` anheben, dann `git tag v0.1.0 && git push --tags`.
-  Die Installer hängen danach an einem Release-Entwurf.
-- **Testbuild:** Workflow „Build“ manuell starten; die Installer liegen als
-  Artefakte am Workflow-Lauf.
-
-Linux: `.deb`, `.rpm`, `.AppImage`. Windows: `.msi` und Setup-`.exe`.
-
-## Richtlinien
-
-- [Code](docs/richtlinien/code.md)
-- [Dokumentation](docs/richtlinien/dokumentation.md)
-- [Ablage](docs/richtlinien/ablage.md)
+- [Aufbau und Tests](docs/architektur.md)
+- [REST-Schnittstelle](docs/rest-api.md)
+- Richtlinien: [Code](docs/richtlinien/code.md),
+  [Dokumentation](docs/richtlinien/dokumentation.md),
+  [Ablage](docs/richtlinien/ablage.md)

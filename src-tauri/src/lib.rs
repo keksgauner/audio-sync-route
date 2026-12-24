@@ -38,6 +38,8 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::set_volume,
             commands::set_muted,
             commands::set_offset,
+            commands::add_slot,
+            commands::remove_slot,
             commands::set_show_video,
             commands::play,
             commands::pause,
@@ -79,7 +81,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if let Err(error) = start() {
-        eprintln!("Audio Syncer konnte nicht gestartet werden: {error}");
+        eprintln!("AudioRoute konnte nicht gestartet werden: {error}");
         std::process::exit(1);
     }
 }

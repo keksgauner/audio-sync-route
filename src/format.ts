@@ -128,11 +128,10 @@ export function deviceLabel(device: OutputDevice): string {
 }
 
 /**
- * Devices to offer in a select. Simple mode hides the ones the backend does
- * not mark as preferred, but never a device that is currently in use.
+ * Devices to offer in a select: the ones the backend marks as preferred, and
+ * always a device that is currently in use (`selected`, of all outputs).
  */
-export function visibleDevices(devices: OutputDevice[], expert: boolean, selected: string[]): OutputDevice[] {
-  if (expert) return devices;
+export function visibleDevices(devices: OutputDevice[], selected: string[]): OutputDevice[] {
   return devices.filter((device) => device.preferred || selected.includes(device.name));
 }
 
@@ -145,16 +144,12 @@ export interface DeviceOption {
  * Options of the device select of one output: the system default first, then
  * the visible devices. `current` is the device of this output; if it is no
  * longer in the list (unplugged) it still gets an option, so the select can
- * show what the backend reports. `selected` are the devices of both outputs.
+ * show what the backend reports. `selected` are the devices of all outputs.
  */
-export function deviceOptions(devices: OutputDevice[], expert: boolean, selected: string[], current: string): DeviceOption[] {
+export function deviceOptions(devices: OutputDevice[], selected: string[], current: string): DeviceOption[] {
   const auto = devices.find((device) => device.name === AUTO_DEVICE) ?? { name: AUTO_DEVICE, description: '', preferred: true };
-  const others = visibleDevices(devices, expert, selected).filter((device) => device.name !== AUTO_DEVICE);
-  const options = [auto, ...others].map((device) => {
-    const label = deviceLabel(device);
-    const technical = expert && device.name !== AUTO_DEVICE && device.name !== label;
-    return { value: device.name, label: technical ? `${label} (${device.name})` : label };
-  });
+  const others = visibleDevices(devices, selected).filter((device) => device.name !== AUTO_DEVICE);
+  const options = [auto, ...others].map((device) => ({ value: device.name, label: deviceLabel(device) }));
   if (!options.some((option) => option.value === current)) {
     options.push({ value: current, label: `${current} (nicht verfügbar)` });
   }
@@ -166,4 +161,17 @@ export function formatMs(ms: number): string {
   // Adding 0 turns -0 into 0, so tiny negative values do not print as "-0".
   const rounded = Math.round(ms * 10) / 10 + 0;
   return `${rounded.toLocaleString('de-DE', { maximumFractionDigits: 1 })} ms`;
+}
+
+/**
+ * Short reminder of the settings folded away under "Mehr" that differ from
+ * the default, e.g. "stumm · 60 %". Empty if both are at their default.
+ * `volume` is 0..100.
+ */
+export function foldedSummary(muted: boolean, volume: number): string {
+  const parts: string[] = [];
+  if (muted) parts.push('stumm');
+  const percent = Math.round(volume);
+  if (percent !== 100) parts.push(`${percent} %`);
+  return parts.join(' · ');
 }

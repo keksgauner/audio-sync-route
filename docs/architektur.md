@@ -2,8 +2,9 @@
 
 ## Aufgabe
 
-Zwei Tonspuren laufen gleichzeitig, jede auf einem eigenen Ausgabegerät des Rechners.
+Mehrere Tonspuren laufen gleichzeitig, jede auf einem eigenen Ausgabegerät des Rechners.
 Typisch: ein Film mit zwei Sprachen, eine über die Lautsprecher, eine über Kopfhörer.
+Zwei Ausgaben sind immer da, bis zu acht sind möglich.
 
 ## Bausteine
 
@@ -12,22 +13,22 @@ Oberfläche (src/, TypeScript)          gleiche Oberfläche im Browser
         │ Tauri-Commands                        │ REST (http.rs)
         └───────────────┬───────────────────────┘
                      player.rs
-              ┌──────────┴──────────┐
-        mpv (Ausgabe A)        mpv (Ausgabe B)
-        Bild + Tonspur         nur Tonspur
-        → Gerät 1              → Gerät 2
+        ┌───────────────┼────────────────┐
+  mpv (Ausgabe 1)   mpv (Ausgabe 2)   mpv (Ausgabe 3 …)
+  Bild + Tonspur    nur Tonspur       nur Tonspur
+  → Gerät 1         → Gerät 2         → Gerät 3
 ```
 
 - **mpv spielt ab.** Ein mpv kann nur ein Ausgabegerät bedienen, deshalb läuft je
   Ausgabe ein eigener mpv-Prozess. Die App steuert beide über mpvs JSON-Schnittstelle
   (Unix-Socket unter Linux, Named Pipe unter Windows). mpv bringt ffmpeg mit und liest
   damit alle gängigen Film- und Tonformate samt AC3 und DTS.
-- **Ausgabe A gibt den Takt vor.** Sie zeigt das Bild in einem eigenen Fenster. Wer dort
-  pausiert oder springt, wird von Ausgabe B mitgenommen.
-- **Ausgabe B folgt.** Alle 100 ms vergleicht `player.rs` die Tonuhren (`audio-pts`)
-  beider Prozesse. `sync.rs` entscheidet: kleine Abweichungen gleicht eine minimal
+- **Ausgabe 1 gibt den Takt vor.** Sie zeigt das Bild in einem eigenen Fenster. Wer dort
+  pausiert oder springt, nimmt alle anderen Ausgaben mit.
+- **Alle weiteren Ausgaben folgen.** Alle 100 ms vergleicht `player.rs` die Tonuhr
+  (`audio-pts`) jeder Ausgabe mit der von Ausgabe 1. `sync.rs` entscheidet: kleine Abweichungen gleicht eine minimal
   geänderte Abspielgeschwindigkeit aus (höchstens 5 %, mit Tonhöhenkorrektur), große
-  ein Sprung. Der Versatz verschiebt nur das Soll von Ausgabe B.
+  ein Sprung. Der Versatz einer Ausgabe verschiebt nur ihr Soll.
 - **Die Oberfläche hält keinen Zustand.** Sie fragt ihn viermal pro Sekunde ab und
   schickt Befehle. Im App-Fenster geht das über Tauri-Commands (`commands.rs`), im
   Browser über die REST-Schnittstelle (`http.rs`, siehe `rest-api.md`). Beide Wege
@@ -40,7 +41,7 @@ Oberfläche (src/, TypeScript)          gleiche Oberfläche im Browser
 | `mpv/protocol.rs` | Nachrichtenformat von mpv, Tonspuren und Geräte auslesen. Reine Funktionen. |
 | `mpv/process.rs` | Einen mpv-Prozess starten, verbinden, Befehle schicken. |
 | `sync.rs` | Regelung: wann Geschwindigkeit, wann Sprung. Reine Funktionen. |
-| `player.rs` | Die zwei Ausgaben, Laden, Wiedergabe, Versatz, Gerätetest. |
+| `player.rs` | Die Ausgaben, Laden, Wiedergabe, Versatz, Gerätetest. |
 | `commands.rs` | Tauri-Commands, dünne Schicht. |
 | `http.rs` | REST-Schnittstelle und Auslieferung der Oberfläche ins Netzwerk. |
 | `files.rs` | Ordnerlisten für die Fernbedienung. |
@@ -56,6 +57,19 @@ Oberfläche (src/, TypeScript)          gleiche Oberfläche im Browser
   `cargo test -- --include-ignored`. Die CI führt sie aus.
 - `tests/*.test.mjs` prüft die Hilfsfunktionen der Oberfläche: `pnpm test`.
 
+## Bauen und veröffentlichen
+
+Voraussetzungen zum Entwickeln: Node.js, pnpm, Rust, mpv, ffmpeg (nur für Tests) und
+die [Tauri-Systempakete](https://tauri.app/start/prerequisites/).
+
+Die Installer baut GitHub Actions (`.github/workflows/build.yml`):
+
+- **Release:** Version in `package.json`, `src-tauri/Cargo.toml` und
+  `src-tauri/tauri.conf.json` anheben, dann `git tag v0.1.0 && git push --tags`.
+  Die Installer hängen danach an einem Release-Entwurf.
+- **Testbuild:** Workflow „Build“ manuell starten; die Installer liegen als Artefakte
+  am Workflow-Lauf.
+
 ## Bekannte Grenzen
 
 - Das Bild erscheint in einem eigenen mpv-Fenster, nicht eingebettet im App-Fenster.
@@ -64,4 +78,4 @@ Oberfläche (src/, TypeScript)          gleiche Oberfläche im Browser
   (Windows: `mpv.exe` neben die Anwendung legen oder in den PATH aufnehmen).
 - Unter Windows ist die Steuerung von mpv bisher nur kompiliert, nicht ausprobiert.
 - Zwei Geräte haben eigene Taktgeber und melden ihre Verzögerung unterschiedlich genau
-  (Bluetooth besonders ungenau). Der Versatz im Expertenmodus gleicht das aus.
+  (Bluetooth besonders ungenau). Der Versatz je Ausgabe gleicht das aus.

@@ -154,6 +154,8 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
             to_json(player.load(slot_index(slot)?, Path::new(text(&body, "path")?))?)
         }
         ("DELETE", ["slots", slot, "file"]) => to_json(player.clear(slot_index(slot)?)?),
+        ("POST", ["slots"]) => to_json(player.add_slot()?),
+        ("DELETE", ["slots", slot]) => to_json(player.remove_slot(slot_index(slot)?)?),
         ("PATCH", ["slots", slot]) => {
             let slot = slot_index(slot)?;
             if slot >= player.state().slots.len() {
@@ -173,13 +175,13 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
             if body.get("volume").is_some() {
                 player.set_volume(slot, number(&body, "volume")?)?;
             }
+            if body.get("offsetMs").is_some() {
+                player.set_offset(slot, number(&body, "offsetMs")?)?;
+            }
             if body.get("muted").is_some() {
                 player.set_muted(slot, flag(&body, "muted")?)?;
             }
             to_json(player.state())
-        }
-        ("PUT", ["offset"]) => {
-            to_json(player.set_offset(number(&parse_body(request.body)?, "offsetMs")?)?)
         }
         ("PUT", ["video"]) => {
             to_json(player.set_show_video(flag(&parse_body(request.body)?, "show")?)?)
@@ -493,7 +495,9 @@ mod tests {
         let (status, state) = call(&player(), "GET", "/api/state", "");
         assert_eq!(status, 200);
         assert_eq!(state["playing"], false);
-        assert_eq!(state["offsetMs"], 0.0);
+        assert_eq!(state["slots"].as_array().map(Vec::len), Some(2));
+        assert_eq!(state["slots"][1]["offsetMs"], 0.0);
+        assert!(state["slots"][1]["driftMs"].is_null());
         assert_eq!(state["slots"][1]["device"], "auto");
         assert!(state["slots"][0]["fileName"].is_null());
     }
@@ -501,8 +505,16 @@ mod tests {
     #[test]
     fn offset_and_slot_settings_are_changed() {
         let player = player();
-        let (status, state) = call(&player, "PUT", "/api/offset", r#"{"offsetMs":-120.5}"#);
-        assert_eq!((status, &state["offsetMs"]), (200, &json!(-120.5)));
+        let (status, state) = call(&player, "PATCH", "/api/slots/1", r#"{"offsetMs":-120.5}"#);
+        assert_eq!(
+            (status, &state["slots"][1]["offsetMs"]),
+            (200, &json!(-120.5))
+        );
+        // The first output sets the clock.
+        assert_eq!(
+            call(&player, "PATCH", "/api/slots/0", r#"{"offsetMs":5}"#).0,
+            422
+        );
         let (status, state) = call(
             &player,
             "PATCH",
@@ -517,13 +529,49 @@ mod tests {
     }
 
     #[test]
+    fn outputs_are_added_and_removed() {
+        let player = player();
+        // With two outputs none can go.
+        assert_eq!(call(&player, "DELETE", "/api/slots/1", "").0, 422);
+        let (status, state) = call(&player, "POST", "/api/slots", "");
+        assert_eq!(
+            (status, state["slots"].as_array().map(Vec::len)),
+            (200, Some(3))
+        );
+        call(
+            &player,
+            "PATCH",
+            "/api/slots/2",
+            r#"{"offsetMs":40,"volume":10}"#,
+        );
+        // Removing the second output moves the third one up, settings included.
+        let (status, state) = call(&player, "DELETE", "/api/slots/1", "");
+        assert_eq!(
+            (status, state["slots"].as_array().map(Vec::len)),
+            (200, Some(2))
+        );
+        assert_eq!(state["slots"][1]["offsetMs"], 40.0);
+        assert_eq!(state["slots"][1]["volume"], 10.0);
+        // The first output stays, and there is an upper limit.
+        call(&player, "POST", "/api/slots", "");
+        assert_eq!(call(&player, "DELETE", "/api/slots/0", "").0, 422);
+        assert_eq!(call(&player, "DELETE", "/api/slots/9", "").0, 404);
+        for _ in 0..5 {
+            assert_eq!(call(&player, "POST", "/api/slots", "").0, 200);
+        }
+        let (status, body) = call(&player, "POST", "/api/slots", "");
+        assert_eq!(status, 422);
+        assert_eq!(body["error"], AppError::TooManySlots(8).to_string());
+    }
+
+    #[test]
     fn bad_input_gets_a_clear_error() {
         let player = player();
-        let (status, body) = call(&player, "PUT", "/api/offset", "kein json");
+        let (status, body) = call(&player, "PATCH", "/api/slots/1", "kein json");
         assert_eq!(status, 400);
         assert!(body["error"].is_string());
         assert_eq!(
-            call(&player, "PUT", "/api/offset", r#"{"offsetMs":"viel"}"#).0,
+            call(&player, "PATCH", "/api/slots/1", r#"{"offsetMs":"viel"}"#).0,
             400
         );
         assert_eq!(
@@ -548,7 +596,7 @@ mod tests {
 
     #[test]
     fn folders_are_listed_with_decoded_paths() {
-        let dir = std::env::temp_dir().join(format!("audio-syncer-http {}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("audioroute-http {}", std::process::id()));
         std::fs::create_dir_all(dir.join("Filme")).unwrap();
         let encoded = dir
             .display()
@@ -567,8 +615,8 @@ mod tests {
     fn foreign_sites_cannot_change_anything() {
         let player = player();
         let request = |origin: Option<&'static str>| ApiRequest {
-            method: "PUT",
-            url: "/api/offset",
+            method: "PATCH",
+            url: "/api/slots/1",
             body: r#"{"offsetMs":5}"#,
             origin,
             host: Some("192.168.1.5:7420"),

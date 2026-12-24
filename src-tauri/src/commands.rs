@@ -71,8 +71,18 @@ pub async fn set_muted(player: Shared<'_>, slot: usize, muted: bool) -> Result<P
 }
 
 #[tauri::command]
-pub async fn set_offset(player: Shared<'_>, offset_ms: f64) -> Result<PlayerState> {
-    blocking(&player, move |p| p.set_offset(offset_ms)).await
+pub async fn set_offset(player: Shared<'_>, slot: usize, offset_ms: f64) -> Result<PlayerState> {
+    blocking(&player, move |p| p.set_offset(slot, offset_ms)).await
+}
+
+#[tauri::command]
+pub async fn add_slot(player: Shared<'_>) -> Result<PlayerState> {
+    blocking(&player, Player::add_slot).await
+}
+
+#[tauri::command]
+pub async fn remove_slot(player: Shared<'_>, slot: usize) -> Result<PlayerState> {
+    blocking(&player, move |p| p.remove_slot(slot)).await
 }
 
 #[tauri::command]
