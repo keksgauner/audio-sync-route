@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="AudioRoute">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#232a3a"/>
+      <stop offset="1" stop-color="#12161f"/>
+    </linearGradient>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#bg)"/>
+  <!-- one source, two routes -->
+  <g fill="none" stroke-linecap="round" stroke-width="72">
+    <path d="M300 512 C 470 512, 470 316, 640 316" stroke="#2dd4bf"/>
+    <path d="M300 512 C 470 512, 470 708, 640 708" stroke="#fbbf24"/>
+  </g>
+  <circle cx="300" cy="512" r="74" fill="#f4f6fa"/>
+  <circle cx="640" cy="316" r="58" fill="#2dd4bf"/>
+  <circle cx="640" cy="708" r="58" fill="#fbbf24"/>
+  <!-- sound leaving each output -->
+  <g fill="none" stroke-linecap="round" stroke-width="36">
+    <path d="M742 250 A 94 94 0 0 1 742 382" stroke="#2dd4bf"/>
+    <path d="M806 198 A 168 168 0 0 1 806 434" stroke="#2dd4bf" opacity="0.55"/>
+    <path d="M742 642 A 94 94 0 0 1 742 774" stroke="#fbbf24"/>
+    <path d="M806 590 A 168 168 0 0 1 806 826" stroke="#fbbf24" opacity="0.55"/>
+  </g>
+</svg>

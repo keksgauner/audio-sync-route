@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" alt="" width="96" align="right">
+
 # AudioRoute
 
 Spielt mehrere Tonspuren gleichzeitig ab, jede auf einem anderen Lautsprecher oder
