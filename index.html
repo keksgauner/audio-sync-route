@@ -14,6 +14,44 @@
         <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5l-7 7 7 7M4.5 12H20" /></svg>
       </button>
       <h1><img class="logo" src="/logo.svg" alt="" width="28" height="28" />AudioRoute</h1>
+      <div id="source-panel" class="source" role="group" aria-label="Quelle">
+        <p class="loaded">
+          <span id="source-busy" class="spinner" aria-hidden="true" hidden></span>
+          <span id="source-name" class="file-name" role="status">Keine Quelle geladen</span>
+          <span id="source-stream" class="tag" hidden>Stream</span>
+          <span id="source-live" class="tag live" hidden>Live</span>
+        </p>
+        <details id="open-menu" class="open-menu">
+          <summary id="open-summary" class="open-button" aria-disabled="true">
+            <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4.2l2 2.2H19A1.5 1.5 0 0 1 20.5 9.2V17a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 17z" /></svg>
+            Öffnen
+            <svg class="icon icon-small icon-line caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+          </summary>
+          <div class="ways">
+          <div class="way">
+            <button id="open-film" class="way-button" type="button" aria-describedby="open-film-hint" disabled>
+              <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7.5 5v14M16.5 5v14M3 9.7h4.5M3 14.3h4.5M16.5 9.7H21M16.5 14.3H21" /></svg>
+              Film öffnen
+            </button>
+            <p id="open-film-hint" class="hint">Eine Datei mit mehreren Tonspuren. Jede Ausgabe bekommt eine andere Sprache.</p>
+          </div>
+          <div class="way">
+            <button id="open-files" class="way-button" type="button" aria-describedby="open-files-hint" disabled>
+              <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h7l4 4v9.5a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM16 3v4h4M4.5 7.5V20a1 1 0 0 0 1 1H15" /></svg>
+              Einzelne Dateien
+            </button>
+            <p id="open-files-hint" class="hint">Mehrere Audiodateien, eine je Ausgabe.</p>
+          </div>
+          <div class="way">
+            <button id="open-stream" class="way-button" type="button" aria-describedby="open-stream-hint" disabled>
+              <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none" /><path d="M8.6 8.6a4.8 4.8 0 0 0 0 6.8M15.4 8.6a4.8 4.8 0 0 1 0 6.8M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8" /></svg>
+              Stream öffnen
+            </button>
+            <p id="open-stream-hint" class="hint">Eine Adresse aus dem Netzwerk oder Internet.</p>
+          </div>
+          </div>
+        </details>
+      </div>
       <button id="settings-toggle" class="icon-button toggle" type="button" aria-pressed="false" aria-controls="view-settings" aria-label="Einstellungen" title="Einstellungen">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M10.1 5.16l.38-2.74h3.04l.38 2.74 1.6.66 2.2-1.67 2.15 2.15-1.67 2.2.66 1.6 2.74.38v3.04l-2.74.38-.66 1.6 1.67 2.2-2.15 2.15-2.2-1.67-1.6.66-.38 2.74h-3.04l-.38-2.74-1.6-.66-2.2 1.67-2.15-2.15 1.67-2.2-.66-1.6-2.74-.38v-3.04l2.74-.38.66-1.6-1.67-2.2L6.3 4.15l2.2 1.67zM12 8.7a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z" /></svg>
       </button>
@@ -23,47 +61,6 @@
       <div id="banner" class="banner" role="alert" hidden></div>
 
       <div id="view-playback" class="view">
-        <section id="source-panel" class="panel" aria-label="Quelle öffnen">
-          <div class="open-row">
-            <details id="open-menu" class="open-menu">
-              <summary id="open-summary" class="open-button" aria-disabled="true">
-                <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4.2l2 2.2H19A1.5 1.5 0 0 1 20.5 9.2V17a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 17z" /></svg>
-                Öffnen
-                <svg class="icon icon-small icon-line caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-              </summary>
-              <div class="ways">
-              <div class="way">
-                <button id="open-film" class="way-button" type="button" aria-describedby="open-film-hint" disabled>
-                  <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7.5 5v14M16.5 5v14M3 9.7h4.5M3 14.3h4.5M16.5 9.7H21M16.5 14.3H21" /></svg>
-                  Film öffnen
-                </button>
-                <p id="open-film-hint" class="hint">Eine Datei mit mehreren Tonspuren. Jede Ausgabe bekommt eine andere Sprache.</p>
-              </div>
-              <div class="way">
-                <button id="open-files" class="way-button" type="button" aria-describedby="open-files-hint" disabled>
-                  <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h7l4 4v9.5a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM16 3v4h4M4.5 7.5V20a1 1 0 0 0 1 1H15" /></svg>
-                  Einzelne Dateien
-                </button>
-                <p id="open-files-hint" class="hint">Mehrere Audiodateien, eine je Ausgabe.</p>
-              </div>
-              <div class="way">
-                <button id="open-stream" class="way-button" type="button" aria-describedby="open-stream-hint" disabled>
-                  <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none" /><path d="M8.6 8.6a4.8 4.8 0 0 0 0 6.8M15.4 8.6a4.8 4.8 0 0 1 0 6.8M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8" /></svg>
-                  Stream öffnen
-                </button>
-                <p id="open-stream-hint" class="hint">Eine Adresse aus dem Netzwerk oder Internet.</p>
-              </div>
-              </div>
-            </details>
-            <p class="loaded">
-              <span id="source-busy" class="spinner" aria-hidden="true" hidden></span>
-              <span id="source-name" class="file-name" role="status">Keine Quelle geladen</span>
-              <span id="source-stream" class="tag" hidden>Stream</span>
-              <span id="source-live" class="tag live" hidden>Live</span>
-            </p>
-          </div>
-        </section>
-
         <div id="picture" class="picture" aria-label="Bild" hidden></div>
 
         <section class="panel timeline" aria-label="Zeitleiste">

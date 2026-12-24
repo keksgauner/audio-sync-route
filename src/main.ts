@@ -1395,6 +1395,9 @@ function showView(next: typeof shownView): void {
   playbackView.hidden = next !== 'playback';
   settingsView.hidden = next !== 'settings';
   settingsBack.hidden = next !== 'settings';
+  // Nothing is opened from the settings.
+  openMenu.open = false;
+  sourcePanel.hidden = next !== 'playback';
   setAttr(settingsToggle, 'aria-pressed', String(next === 'settings'));
   if (next === 'playback') {
     render();

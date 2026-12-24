@@ -12,7 +12,7 @@ For Linux and Windows. The app's interface is in German.
 
 ## How it works
 
-1. Press **Open** ("Öffnen") and choose one of three ways:
+1. Press **Open** ("Öffnen") at the top right and choose one of three ways:
    - **Film** ("Film öffnen"): one file with several audio tracks. Each output gets a
      different language.
    - **Separate files** ("Einzelne Dateien"): several audio files, one per output.

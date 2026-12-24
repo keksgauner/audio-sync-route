@@ -77,8 +77,7 @@ header {
   background: var(--panel);
 }
 
-/* Pushes the settings button to the right edge. */
-h1 { margin: 0 auto 0 0; font-size: 1.15rem; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+h1 { flex: none; margin: 0; font-size: 1.15rem; font-weight: 600; display: flex; align-items: center; gap: 10px; }
 .logo { display: block; }
 h2 { margin: 0; font-size: 1rem; font-weight: 600; }
 h3 { margin: 0 0 8px; font-size: 0.95rem; font-weight: 600; }
@@ -126,8 +125,12 @@ main {
 
 /* ---- The three ways to open something, and what is loaded ---- */
 
-.open-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.open-menu { position: relative; }
+/* In the header, at the right beside the settings: what is loaded, then the
+   button that opens something else. Takes the room the title leaves. */
+.source { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.open-menu { flex: none; position: relative; }
+/* Keeps the settings at the right edge when the source is hidden. */
+#settings-toggle { margin-left: auto; }
 .open-button {
   display: inline-flex;
   align-items: center;
@@ -155,8 +158,8 @@ summary.open-button:hover { color: #fff; }
   position: absolute;
   z-index: 30;
   top: calc(100% + 6px);
-  left: 0;
-  width: min(380px, calc(100vw - 48px));
+  right: 0;
+  width: min(380px, calc(100vw - 90px));
   display: grid;
   gap: 2px;
   padding: 6px;
@@ -182,7 +185,9 @@ summary.open-button:hover { color: #fff; }
 .way-button .icon { color: var(--accent); }
 .way-button:disabled .icon { color: inherit; }
 
-.loaded { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; min-width: 0; }
+.loaded { display: flex; align-items: center; gap: 8px; margin: 0; min-width: 0; }
+/* A long name is cut short with an ellipsis; its tooltip has the full path. */
+.loaded .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The film's picture. The app draws it into a window of its own that it lays
    exactly over this box, so the box only keeps the place free. */
@@ -689,7 +694,11 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
 /* Each output becomes: header on top, its lane right below. The headers keep
    the width of the window while the lanes scroll sideways underneath. */
 @media (max-width: 760px) {
-  header { padding: 6px 12px; }
+  /* The name of what is loaded gets a line of its own below the title. */
+  header { padding: 6px 12px; flex-wrap: wrap; }
+  .source { display: contents; }
+  .loaded { order: 5; flex: 1 0 100%; }
+  .open-menu { margin-left: auto; }
   main { padding: 12px 12px 24px; }
 
   button { padding: 9px 12px; }
