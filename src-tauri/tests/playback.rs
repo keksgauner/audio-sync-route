@@ -14,7 +14,7 @@ use audioroute_lib::player::{FOLLOWER, MASTER, MpvOptions, Player, PlayerState};
 const TOLERANCE_MS: f64 = 30.0;
 /// How long an output may take to line up on a stream. Seeks in a stream are
 /// less exact than in a file, with older mpv (0.34) by up to a quarter of a
-/// second, and the rest is evened out gently at 5 % speed difference.
+/// second, and a slow test machine adds its own delays.
 const STREAM_PATIENCE: Duration = Duration::from_secs(15);
 
 fn options() -> MpvOptions {
@@ -259,6 +259,22 @@ fn offset_delays_output_b_and_can_change_while_playing() {
         in_sync(&state),
         "small offset change not followed: {:?}",
         drifts(&state)
+    );
+    // A fifth of a second is still evened out by speed, and without dawdling:
+    // outputs must not be heard apart for long.
+    player.set_offset(FOLLOWER, 1220.0).unwrap();
+    let changed = Instant::now();
+    sleep(Duration::from_millis(300));
+    let state = wait_for(&player, Duration::from_secs(5), in_sync);
+    assert!(
+        in_sync(&state),
+        "medium offset change not followed: {:?}",
+        drifts(&state)
+    );
+    assert!(
+        changed.elapsed() < Duration::from_millis(2500),
+        "200 ms took {:?} to even out",
+        changed.elapsed()
     );
     player.set_offset(FOLLOWER, -2000.0).unwrap();
     sleep(Duration::from_millis(300));

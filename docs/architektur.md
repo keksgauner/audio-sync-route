@@ -26,9 +26,11 @@ Oberfläche (src/, TypeScript)          gleiche Oberfläche im Browser
 - **Ausgabe 1 gibt den Takt vor.** Sie zeigt auch das Bild. Pause und Sprünge an ihr
   nehmen alle anderen Ausgaben mit.
 - **Alle weiteren Ausgaben folgen.** Alle 100 ms vergleicht `player.rs` die Tonuhr
-  (`audio-pts`) jeder Ausgabe mit der von Ausgabe 1. `sync.rs` entscheidet: kleine Abweichungen gleicht eine minimal
-  geänderte Abspielgeschwindigkeit aus (höchstens 5 %, mit Tonhöhenkorrektur), große
-  ein Sprung. Der Versatz einer Ausgabe verschiebt nur ihr Soll.
+  (`audio-pts`) jeder Ausgabe mit der von Ausgabe 1. `sync.rs` entscheidet: Abweichungen bis zu einer
+  Viertelsekunde gleicht eine geänderte Abspielgeschwindigkeit aus, größere ein Sprung.
+  Das Tempo weicht umso stärker ab, je größer der Fehler ist: unter 25 ms weniger als
+  5 % und damit unhörbar, ab einer Zehntelsekunde bis zu 20 %, damit Ausgaben nicht
+  lange auseinander zu hören sind. Die Tonhöhe bleibt dabei gleich. Der Versatz einer Ausgabe verschiebt nur ihr Soll.
 - **Die Oberfläche hält keinen Zustand.** Sie fragt ihn viermal pro Sekunde ab und
   schickt Befehle. Im App-Fenster geht das über Tauri-Commands (`commands.rs`), im
   Browser über die REST-Schnittstelle (`http.rs`, siehe `rest-api.md`). Beide Wege
@@ -109,8 +111,8 @@ Die Installer baut GitHub Actions (`.github/workflows/build.yml`):
   mpv-Fenster statt im App-Fenster.
 - Das Bild im App-Fenster hat keinen Vollbildmodus.
 - Bei Streams trifft ein Sprung die Stelle weniger genau als bei Dateien, mit älterem
-  mpv (0.34) um bis zu eine Viertelsekunde. Die Ausgabe gleicht das mit 5 %
-  Tempounterschied aus; bis sie wieder genau sitzt, vergehen dann einige Sekunden.
+  mpv (0.34) um bis zu eine Viertelsekunde. Die Ausgabe gleicht das über das
+  Tempo aus; das dauert dann ein bis zwei Sekunden.
 - mpv muss vorhanden sein. Die Linux-Pakete (`.deb`, `.rpm`) verlangen es als
   Abhängigkeit; beim AppImage und unter Windows muss es selbst installiert werden
   (Windows: `mpv.exe` neben die Anwendung legen oder in den PATH aufnehmen).

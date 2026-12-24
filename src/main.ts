@@ -899,10 +899,14 @@ function buildSlot(index: SlotIndex): SlotView {
   let startButtons = [...header.querySelectorAll<HTMLButtonElement>('.th-start button')];
   if (first) {
     clearFileButton.remove();
-    removeSlotButton.remove();
+    // Output 1 cannot be removed. Its button stays as an invisible spacer so
+    // that the titles of all rows line up.
+    removeSlotButton.classList.add('spacer');
+    removeSlotButton.setAttribute('aria-hidden', 'true');
+    removeSlotButton.tabIndex = -1;
     $('.th-start', header).remove();
     driftText.remove();
-    clearFileButton = removeSlotButton = startInput = driftText = null;
+    clearFileButton = startInput = driftText = null;
     startButtons = [];
     // Output 1 sets the clock: its clip cannot be moved.
     clip.classList.add('locked');
@@ -975,6 +979,7 @@ function buildSlot(index: SlotIndex): SlotView {
   clearFileButton?.addEventListener('click', () => void run(() => backend.clearSlot(index)));
 
   removeSlotButton?.addEventListener('click', () => {
+    if (first) return;
     void changeSlots(() => backend.removeSlot(index)).then((removed) => {
       // The outputs behind the removed one moved up into these rows, so the
       // test results shown there belong to other outputs now.
@@ -1083,7 +1088,7 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
   if (view.removeSlotButton) {
     // The backend keeps at least two outputs.
     view.removeSlotButton.hidden = current.slots.length <= MIN_OUTPUTS;
-    view.removeSlotButton.disabled = busy;
+    view.removeSlotButton.disabled = busy || view.index === 0;
   }
 
   const volume = Math.round(slot.volume);

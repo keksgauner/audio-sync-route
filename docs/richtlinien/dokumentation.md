@@ -4,7 +4,9 @@
 
 - Dokumentation liegt im Repo neben dem Code und wird im selben Commit geändert
   wie das Verhalten, das sie beschreibt.
-- Sprache: Deutsch. Ganze Sätze, keine Abkürzungen ohne Erklärung.
+- Sprache: Deutsch. Ganze Sätze, keine Abkürzungen ohne Erklärung. Ausnahme: `README.md`
+  und die Beschreibung des Repos auf GitHub sind auf Englisch, weil sie die Seite nach
+  außen sind.
 - Beschrieben wird der aktuelle Stand. Geplantes wird ausdrücklich als geplant markiert.
 - Nichts wiederholen, was der Code oder die Git-Historie schon sagt.
 

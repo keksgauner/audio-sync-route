@@ -435,7 +435,9 @@ main {
   padding: 10px;
   border-top: 1px solid var(--border);
 }
-.timeline-foot .hint { margin: 0; flex: 1 1 260px; }
+.remove-slot.spacer { visibility: hidden; }
+/* Says what the − and + beside it are for; the outputs have their own. */
+.zoom-label { font-size: 0.8rem; color: var(--muted); margin-right: 2px; }
 
 /* ---- Folding sections: "Mehr" in a header, "Einstellungen" ---- */
 

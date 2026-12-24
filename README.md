@@ -2,68 +2,71 @@
 
 # AudioRoute
 
-Spielt mehrere Tonspuren gleichzeitig ab, jede auf einem anderen Lautsprecher oder
-Kopfhörer. So läuft zum Beispiel ein Film auf Deutsch über die Lautsprecher und
-gleichzeitig auf Englisch über Kopfhörer.
+Plays several audio tracks at the same time, each on its own speakers or headphones.
+A film can run in German on the speakers while someone else hears it in English on
+headphones.
 
-Für Linux und Windows.
+For Linux and Windows. The app's interface is in German.
 
-![AudioRoute mit einem Film: oben das Bild, darunter drei Ausgaben auf Deutsch, Englisch und Französisch](docs/screenshot.png)
+![AudioRoute with a film: the picture on top, below it three outputs in German, English and French](docs/screenshot.png)
 
-## So geht's
+## How it works
 
-1. Eine Quelle öffnen, auf einem von drei Wegen:
-   - **Film öffnen:** eine Datei mit mehreren Tonspuren. Jede Ausgabe bekommt eine
-     andere Sprache.
-   - **Einzelne Dateien:** mehrere Audiodateien, eine je Ausgabe.
-   - **Stream öffnen:** eine Adresse aus dem Netzwerk oder Internet, auch live.
-2. Für jede Ausgabe die Tonspur (Sprache) und das Gerät wählen.
-3. Mit dem Testton (Notensymbol) prüfen, ob auf dem Gerät etwas ankommt. Jede Ausgabe
-   hat ihre eigene kurze Melodie, damit man sie auseinanderhalten kann.
-4. Wiedergabe starten. Alle Ausgaben laufen gemeinsam, das Filmbild erscheint oben
-   im Fenster.
+1. Open a source, in one of three ways:
+   - **Film** ("Film öffnen"): one file with several audio tracks. Each output gets a
+     different language.
+   - **Separate files** ("Einzelne Dateien"): several audio files, one per output.
+   - **Stream** ("Stream öffnen"): an address on the network or the internet, live
+     streams included.
+2. Pick the audio track (language) and the device for each output.
+3. Check with the test melody (the note button) that the device plays. Every output has
+   its own short melody, so you can tell them apart.
+4. Press play. All outputs run together, and the picture appears at the top of the
+   window.
 
-## Was noch geht
+## What else it does
 
-- Bis zu acht Ausgaben gleichzeitig.
-- Versatz je Ausgabe, falls ein Gerät etwas früher oder später klingt, etwa bei
-  Bluetooth-Kopfhörern.
-- Startposition je Ausgabe auf einer Zeitleiste wie im Schnittprogramm.
-- Lautstärke und Stumm je Ausgabe.
-- Eine eigene Datei je Ausgabe, wenn die Sprachen in getrennten Dateien liegen.
-- Fernbedienung: Auf Wunsch lässt sich die App vom Handy oder einem anderen Rechner im
-  selben Netzwerk im Browser bedienen.
+- Up to eight outputs at once. Add one with the plus below the outputs, remove one with
+  the minus next to its name.
+- An offset per output, in case a device sounds a little early or late, as Bluetooth
+  headphones do.
+- A start position per output on a timeline, like in a video editor.
+- Volume and mute per output.
+- A separate file per output, for languages that come as separate files.
+- Remote control: if you switch it on, the app can be operated from a phone or another
+  computer on the same network, in the browser.
 
 ## Streams
 
-Geöffnet werden Adressen mit `http`, `https`, `rtsp`, `rtmp`, `srt`, `udp`, `rtp` und
-`mms`, zum Beispiel eine HLS-Adresse, die auf `.m3u8` endet. Bietet der Stream mehrere
-Sprachen an, erscheinen sie wie bei einem Film als Tonspuren. Ist `yt-dlp` installiert,
-gehen auch Seiten vieler Videoportale und Mediatheken.
+Addresses with `http`, `https`, `rtsp`, `rtmp`, `srt`, `udp`, `rtp` and `mms` can be
+opened, for example an HLS address ending in `.m3u8`. If the stream offers several
+languages, they show up as audio tracks, just like in a film. With `yt-dlp` installed,
+pages of many video sites work as well.
 
-Kopiergeschützte Streams (DRM), wie sie die großen Bezahldienste verwenden, lassen sich
-nicht abspielen.
+Copy-protected streams (DRM), as the large paid services use them, cannot be played.
 
-## Installieren
+## Install
 
-Es gibt noch kein Release. Sobald das erste erscheint, liegen die Installer unter
-[Releases](../../releases): `.deb`, `.rpm` und `.AppImage` für Linux, `.msi` und
-Setup-`.exe` für Windows.
+There is no release yet. Once the first one is out, the installers will be under
+[Releases](../../releases): `.deb`, `.rpm` and `.AppImage` for Linux, `.msi` and a setup
+`.exe` for Windows.
 
-AudioRoute braucht den Player [mpv](https://mpv.io):
+AudioRoute needs the player [mpv](https://mpv.io):
 
-- Linux: Paket `mpv`. Die `.deb`- und `.rpm`-Pakete bringen es als Abhängigkeit mit.
-- Windows: `mpv.exe` in den Ordner der Anwendung legen.
+- Linux: the `mpv` package. The `.deb` and `.rpm` packages pull it in as a dependency.
+- Windows: put `mpv.exe` into the application's folder.
 
-## Für Entwickler
+## For developers
 
 ```sh
 pnpm install
 pnpm tauri dev
 ```
 
-- [Aufbau und Tests](docs/architektur.md)
-- [REST-Schnittstelle](docs/rest-api.md)
-- Richtlinien: [Code](docs/richtlinien/code.md),
-  [Dokumentation](docs/richtlinien/dokumentation.md),
-  [Ablage](docs/richtlinien/ablage.md)
+The rest of the documentation is in German:
+
+- [Architecture and tests](docs/architektur.md)
+- [REST interface](docs/rest-api.md)
+- Guidelines: [code](docs/richtlinien/code.md),
+  [documentation](docs/richtlinien/dokumentation.md),
+  [file layout](docs/richtlinien/ablage.md)

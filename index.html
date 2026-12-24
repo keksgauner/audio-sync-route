@@ -61,6 +61,7 @@
               <div class="tl-corner">
                 <span class="tl-corner-title">Ausgaben</span>
                 <div class="zoom" role="group" aria-label="Zoom der Zeitleiste">
+                  <span class="zoom-label" aria-hidden="true">Zoom</span>
                   <button id="zoom-out" type="button" aria-label="Zeitleiste verkleinern" title="Verkleinern" disabled>−</button>
                   <button id="zoom-in" type="button" aria-label="Zeitleiste vergrößern" title="Vergrößern" disabled>+</button>
                   <button id="zoom-fit" class="toggle" type="button" aria-pressed="true" title="Alles zeigen" disabled>Alles</button>
@@ -74,10 +75,9 @@
             </div>
           </div>
           <div class="timeline-foot">
-            <button id="add-slot" type="button" disabled>+ Ausgabe hinzufügen</button>
-            <p class="hint">
-              Start einer Ausgabe: den Balken ziehen oder den Wert eintragen. Positiv: sie spielt später. Negativ: früher.
-            </p>
+            <button id="add-slot" class="mini-button" type="button" aria-label="Ausgabe hinzufügen" title="Ausgabe hinzufügen" disabled>
+              <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            </button>
           </div>
         </section>
       </div>
@@ -173,6 +173,9 @@
     <template id="slot-template">
       <section class="th">
         <div class="th-top">
+          <button class="remove-slot mini-button" type="button" aria-label="Ausgabe entfernen" title="Ausgabe entfernen" hidden>
+            <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
+          </button>
           <h2 class="th-title"><span class="badge" aria-hidden="true"></span><span class="slot-title"></span></h2>
           <button class="test mini-button" type="button" aria-label="Testton" title="Testton" disabled>
             <svg class="icon icon-small" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.3" cy="17" r="3.3" /><path d="M9.6 17V4.2l8.4 2.5v3.6l-6.4-1.9V17z" /></svg>
@@ -226,7 +229,6 @@
                 <input class="volume" type="range" min="0" max="100" step="1" value="100" disabled />
                 <output class="volume-out">100 %</output>
               </div>
-              <button class="remove-slot" type="button" hidden>Ausgabe entfernen</button>
             </div>
           </details>
           <p class="drift">Aktuelle Abweichung: –</p>
