@@ -7,7 +7,9 @@ oder direkt über diese Schnittstelle, etwa aus Skripten.
 
 Unter „Einstellungen“ bei „Fernbedienung im Netzwerk“ den Haken setzen. Die App zeigt dann
 die Adresse an, zum Beispiel `http://192.168.178.35:7420/`. Ein Klick darauf öffnet sie im
-Browser des Rechners. Der Port ist fest 7420.
+Browser des Rechners. Adresse und Port lassen sich dort einstellen: „Alle Netzwerke“,
+eine bestimmte Adresse des Rechners oder „Nur dieser Rechner“; der Port ist 7420, solange
+kein anderer gewählt ist (möglich sind 1024 bis 65535).
 Die Einstellung bleibt über Neustarts erhalten.
 
 **Es gibt keine Anmeldung.** Wer den Port erreicht, kann die Wiedergabe steuern und

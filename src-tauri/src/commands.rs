@@ -7,7 +7,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::error::{AppError, Result};
 use crate::files::{self, DirListing};
-use crate::http::{Remote, RemoteInfo};
+use crate::http::{Endpoint, Remote, RemoteInfo};
 use crate::mpv::protocol::OutputDevice;
 use crate::picture;
 use crate::player::{Player, PlayerState};
@@ -168,5 +168,22 @@ pub async fn set_remote(
 ) -> Result<RemoteInfo> {
     let info = remote.set_enabled(enabled);
     remember(&app, |settings| settings.remote_enabled = info.enabled)?;
+    Ok(info)
+}
+
+/// Sets the address and port the remote control listens on and remembers them.
+#[tauri::command]
+pub async fn set_remote_endpoint(
+    app: AppHandle,
+    remote: State<'_, Arc<Remote>>,
+    address: String,
+    port: u32,
+) -> Result<RemoteInfo> {
+    let info = remote.set_endpoint(Endpoint::parse(&address, port)?);
+    // What is saved is what applies now, which is the old choice if the new one failed.
+    remember(&app, |settings| {
+        settings.remote_address = info.address.clone();
+        settings.remote_port = info.port;
+    })?;
     Ok(info)
 }

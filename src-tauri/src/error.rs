@@ -48,6 +48,10 @@ pub enum AppError {
     Folder(String),
     #[error("Die erste Ausgabe gibt den Takt vor und bleibt an erster Stelle.")]
     MasterStays,
+    #[error("„{0}“ ist keine IP-Adresse.")]
+    BadAddress(String),
+    #[error("Port {0} geht nicht. Möglich sind 1024 bis 65535.")]
+    BadPort(u32),
     #[error("Die Adresse lässt sich nicht im Browser öffnen: {0}")]
     OpenFailed(String),
     #[error("Interner Fehler: {0}")]

@@ -9,4 +9,4 @@ export interface SlotState { path: string | null; fileName: string | null; isStr
 export interface PlayerState { slots: SlotState[]; playing: boolean; position: number; duration: number; live: boolean; showVideo: boolean; notice: string | null }
 export interface DirEntry { name: string; path: string; isDir: boolean }
 export interface DirListing { path: string; parent: string | null; entries: DirEntry[] }
-export interface RemoteInfo { enabled: boolean; port: number; urls: string[]; error: string | null }
+export interface RemoteInfo { enabled: boolean; address: string; port: number; addresses: string[]; urls: string[]; error: string | null }

@@ -1,6 +1,7 @@
 // Control panel. It holds no audio state of its own: it shows what the backend
 // reports and sends every change to the backend.
 
+import { addressChoices, parsePort, reachHint } from './remote.ts';
 import * as backend from './backend.ts';
 import type { SlotIndex } from './backend.ts';
 import { createFileBrowser } from './file-browser.ts';
@@ -268,6 +269,9 @@ const remotePanel = $('#remote-panel');
 const remoteNote = $('#remote-note');
 const remoteInput = $<HTMLInputElement>('#remote-enabled');
 const remoteDetails = $('#remote-details');
+const remoteAddress = $<HTMLSelectElement>('#remote-address');
+const remotePort = $<HTMLInputElement>('#remote-port');
+const remoteReach = $('#remote-reach');
 const remoteUrls = $<HTMLUListElement>('#remote-urls');
 const remoteError = $('#remote-error');
 const playButton = $<HTMLButtonElement>('#play');
@@ -1320,10 +1324,25 @@ function renderTransport(current: PlayerState): void {
 }
 
 let remoteUrlSignature = '';
+let remoteAddressSignature = '';
 
 function renderRemote(): void {
   remoteInput.disabled = remote === null;
   remoteInput.checked = remote?.enabled ?? false;
+  remoteAddress.disabled = remotePort.disabled = remote === null;
+  if (remote !== null) {
+    const choices = addressChoices(remote.addresses, remote.address);
+    const addressSignature = choices.map((choice) => choice.value).join('\n');
+    // An open list must not be rebuilt under the pointer.
+    if (addressSignature !== remoteAddressSignature) {
+      remoteAddressSignature = addressSignature;
+      remoteAddress.replaceChildren(...choices.map((choice) => new Option(choice.label, choice.value)));
+    }
+    remoteAddress.value = remote.address;
+    // What is being typed stays.
+    if (document.activeElement !== remotePort) remotePort.value = String(remote.port);
+    setText(remoteReach, reachHint(remote.address));
+  }
   const urls = remote?.enabled ? remote.urls : [];
   remoteDetails.hidden = urls.length === 0;
   const signature = urls.join('\n');
@@ -1531,7 +1550,9 @@ async function updateRemote(request: () => Promise<RemoteInfo>): Promise<void> {
   try {
     remote = await request();
   } catch (error) {
-    remote = { enabled: remote?.enabled ?? false, port: remote?.port ?? 0, urls: remote?.urls ?? [], error: errorMessage(error) };
+    // What applied before still applies; only the message is new.
+    if (remote !== null) remote = { ...remote, error: errorMessage(error) };
+    else remote = { enabled: false, address: '', port: 0, addresses: [], urls: [], error: errorMessage(error) };
   }
   renderRemote();
 }
@@ -1551,6 +1572,21 @@ if (backend.isDesktop) {
     const enabled = remoteInput.checked;
     void updateRemote(() => backend.setRemote(enabled));
   });
+  const applyEndpoint = (): void => {
+    const port = parsePort(remotePort.value);
+    if (port === null) {
+      if (remote !== null) remote = { ...remote, error: 'Der Port muss eine Zahl von 1024 bis 65535 sein.' };
+      remotePort.value = String(remote?.port ?? '');
+      renderRemote();
+      return;
+    }
+    const address = remoteAddress.value;
+    if (remote !== null && address === remote.address && port === remote.port) return;
+    void updateRemote(() => backend.setRemoteEndpoint(address, port));
+  };
+  remoteAddress.addEventListener('change', applyEndpoint);
+  // Fires on Enter and when the field is left, not on every key.
+  remotePort.addEventListener('change', applyEndpoint);
   renderRemote();
   void updateRemote(() => backend.getRemote());
 } else {

@@ -13,6 +13,9 @@ const FILE_NAME: &str = "settings.json";
 pub struct Settings {
     /// Whether the remote control is reachable from the local network.
     pub remote_enabled: bool,
+    /// The address the remote control listens on; `0.0.0.0` stands for all.
+    pub remote_address: String,
+    pub remote_port: u16,
     /// Whether a film's picture is shown.
     pub show_video: bool,
 }
@@ -22,6 +25,8 @@ impl Default for Settings {
         Self {
             // Without a login the remote control stays off until asked for.
             remote_enabled: false,
+            remote_address: "0.0.0.0".to_string(),
+            remote_port: 7420,
             show_video: true,
         }
     }
@@ -69,6 +74,7 @@ mod tests {
         let settings = Settings {
             remote_enabled: true,
             show_video: false,
+            ..Settings::default()
         };
         settings.save(&dir).unwrap();
         assert_eq!(Settings::load(&dir), settings);
@@ -97,6 +103,10 @@ mod tests {
         fs::write(dir.join("settings.json"), br#"{"remoteEnabled":true}"#).unwrap();
         let loaded = Settings::load(&dir);
         assert!(loaded.remote_enabled && loaded.show_video);
+        assert_eq!(
+            (loaded.remote_address.as_str(), loaded.remote_port),
+            ("0.0.0.0", 7420)
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -110,6 +120,7 @@ mod tests {
             Settings {
                 remote_enabled: true,
                 show_video: false,
+                ..Settings::default()
             }
         );
         fs::remove_dir_all(&dir).unwrap();

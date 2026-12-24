@@ -195,6 +195,11 @@ export function openRemote(url: string): Promise<void> {
   return invokeCommand('open_remote', { url });
 }
 
+/** Desktop only. Sets the address and port the remote control listens on. */
+export function setRemoteEndpoint(address: string, port: number): Promise<RemoteInfo> {
+  return invokeCommand('set_remote_endpoint', { address, port });
+}
+
 /** Desktop only. */
 export function setRemote(enabled: boolean): Promise<RemoteInfo> {
   return invokeCommand('set_remote', { enabled });

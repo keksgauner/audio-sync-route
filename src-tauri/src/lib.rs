@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use tauri::{Manager, RunEvent};
 
-use http::{Assets, DEFAULT_PORT, Remote};
+use http::{Assets, Endpoint, Remote};
 use player::{MpvOptions, Player};
 use settings::Settings;
 
@@ -53,6 +53,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::set_picture_rect,
             commands::get_remote,
             commands::set_remote,
+            commands::set_remote_endpoint,
             commands::open_remote,
         ])
         .setup(move |app| {
@@ -62,12 +63,15 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
                 let asset = handle.asset_resolver().get(path.to_string())?;
                 Some((asset.bytes, asset.mime_type))
             });
-            let remote = Arc::new(Remote::new(Arc::clone(&player), assets, DEFAULT_PORT));
             let settings = app
                 .path()
                 .app_config_dir()
                 .map(|dir| Settings::load(&dir))
                 .unwrap_or_default();
+            // A damaged entry falls back to all addresses and the usual port.
+            let endpoint = Endpoint::parse(&settings.remote_address, settings.remote_port.into())
+                .unwrap_or_default();
+            let remote = Arc::new(Remote::new(Arc::clone(&player), assets, endpoint));
             if settings.remote_enabled {
                 remote.set_enabled(true);
             }

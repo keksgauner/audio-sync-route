@@ -599,6 +599,10 @@ summary:hover::before { border-color: var(--accent); }
 .setting .hint { margin: 0; }
 .device-list { margin: 0; padding-left: 1.2em; display: grid; gap: 3px; }
 #remote-panel { display: grid; gap: 10px; justify-items: start; }
+.endpoint { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.endpoint label { color: var(--muted); }
+.endpoint select { margin-right: 10px; max-width: 100%; }
+#remote-port { width: 10ch; }
 .urls { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; }
 .urls a {
   font-family: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace;

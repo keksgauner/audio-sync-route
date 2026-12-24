@@ -123,11 +123,16 @@
           <h3 id="remote-title">Fernbedienung im Netzwerk</h3>
           <div id="remote-panel" hidden>
             <label class="check"><input id="remote-enabled" type="checkbox" /> Im lokalen Netzwerk erreichbar</label>
+            <div class="endpoint">
+              <label for="remote-address">Adresse</label>
+              <select id="remote-address" disabled></select>
+              <label for="remote-port">Port</label>
+              <input id="remote-port" type="number" min="1024" max="65535" step="1" inputmode="numeric" disabled />
+            </div>
             <div id="remote-details" hidden>
               <ul id="remote-urls" class="urls"></ul>
               <p class="hint">
-                Diese Adresse im Browser eines anderen Geräts im selben Netzwerk öffnen. Ein Klick öffnet sie hier. Es gibt keine Anmeldung: Jeder
-                im Netzwerk kann die Wiedergabe steuern.
+                <span id="remote-reach"></span> Es gibt keine Anmeldung: Wer die Adresse erreicht, kann die Wiedergabe steuern.
               </p>
             </div>
             <p id="remote-error" class="error-text" role="status"></p>

@@ -5,7 +5,7 @@
 //! folders. It is therefore off until the user switches it on.
 
 use std::io::Read;
-use std::net::UdpSocket;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -21,6 +21,59 @@ use crate::files;
 use crate::player::Player;
 
 pub const DEFAULT_PORT: u16 = 7420;
+/// Lower ports need special rights on Linux.
+pub const MIN_PORT: u16 = 1024;
+
+/// Where the remote control listens: on one of this machine's addresses, or
+/// on all of them, and on which port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Endpoint {
+    pub address: IpAddr,
+    pub port: u16,
+}
+
+impl Default for Endpoint {
+    fn default() -> Self {
+        Self {
+            address: Self::EVERY_ADDRESS,
+            port: DEFAULT_PORT,
+        }
+    }
+}
+
+impl Endpoint {
+    /// Stands for all addresses of this machine.
+    pub const EVERY_ADDRESS: IpAddr = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
+
+    /// Checks what the user entered. An empty address means all of them.
+    pub fn parse(address: &str, port: u32) -> Result<Self, AppError> {
+        let address = match address.trim() {
+            "" => Self::EVERY_ADDRESS,
+            text => text
+                .parse()
+                .map_err(|_| AppError::BadAddress(text.to_string()))?,
+        };
+        let port = u16::try_from(port)
+            .ok()
+            .filter(|port| *port >= MIN_PORT)
+            .ok_or(AppError::BadPort(port))?;
+        Ok(Self { address, port })
+    }
+
+    fn socket(self) -> SocketAddr {
+        SocketAddr::new(self.address, self.port)
+    }
+
+    /// The address to type into a browser, if there is one.
+    fn url(self) -> Option<String> {
+        let host = if self.address.is_unspecified() {
+            lan_address()?
+        } else {
+            self.address
+        };
+        Some(format!("http://{}/", SocketAddr::new(host, self.port)))
+    }
+}
 const WORKERS: usize = 4;
 const MAX_BODY_BYTES: u64 = 64 * 1024;
 
@@ -340,7 +393,11 @@ struct Running {
 #[serde(rename_all = "camelCase")]
 pub struct RemoteInfo {
     pub enabled: bool,
+    /// The address the server listens on; `0.0.0.0` stands for all.
+    pub address: String,
     pub port: u16,
+    /// This machine's addresses in its networks, to choose from.
+    pub addresses: Vec<String>,
     /// Addresses under which other devices reach the remote control.
     pub urls: Vec<String>,
     pub error: Option<String>,
@@ -348,19 +405,34 @@ pub struct RemoteInfo {
 
 /// This machine's address in the local network. No packet is sent: connecting a
 /// UDP socket only makes the system pick the outgoing interface.
-fn lan_address() -> Option<String> {
+fn lan_address() -> Option<IpAddr> {
     let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("192.0.2.1:9").ok()?;
     let address = socket.local_addr().ok()?.ip();
-    (!address.is_loopback() && !address.is_unspecified()).then(|| address.to_string())
+    (!address.is_loopback() && !address.is_unspecified()).then_some(address)
+}
+
+/// This machine's IPv4 addresses in its networks, without the loopback one.
+fn local_addresses() -> Vec<String> {
+    let mut addresses: Vec<Ipv4Addr> = if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|interface| match interface.ip() {
+            IpAddr::V4(address) if !address.is_loopback() => Some(address),
+            _ => None,
+        })
+        .collect();
+    addresses.sort();
+    addresses.dedup();
+    addresses.iter().map(Ipv4Addr::to_string).collect()
 }
 
 /// Opens the port. A server that was just switched off releases it a moment
 /// later, hence the retries.
-fn bind(port: u16) -> Result<Server, Box<dyn std::error::Error + Send + Sync>> {
+fn bind(endpoint: Endpoint) -> Result<Server, Box<dyn std::error::Error + Send + Sync>> {
     let mut attempts = 0;
     loop {
-        match Server::http(("0.0.0.0", port)) {
+        match Server::http(endpoint.socket()) {
             Ok(server) => return Ok(server),
             Err(error) if attempts >= 20 => return Err(error),
             Err(_) => {
@@ -375,92 +447,123 @@ fn bind(port: u16) -> Result<Server, Box<dyn std::error::Error + Send + Sync>> {
 pub struct Remote {
     player: Arc<Player>,
     assets: Assets,
-    port: u16,
+    endpoint: Mutex<Endpoint>,
     running: Mutex<Option<Running>>,
     error: Mutex<Option<String>>,
 }
 
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 impl Remote {
-    pub fn new(player: Arc<Player>, assets: Assets, port: u16) -> Self {
+    pub fn new(player: Arc<Player>, assets: Assets, endpoint: Endpoint) -> Self {
         Self {
             player,
             assets,
-            port,
+            endpoint: Mutex::new(endpoint),
             running: Mutex::new(None),
             error: Mutex::new(None),
         }
     }
 
-    pub fn set_enabled(&self, enabled: bool) -> RemoteInfo {
-        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut error = self.error.lock().unwrap_or_else(PoisonError::into_inner);
-        *error = None;
-        if !enabled {
-            if let Some(old) = running.take() {
-                old.stop.store(true, Ordering::Relaxed);
-                old.server.unblock();
-                for worker in old.workers {
-                    let _ = worker.join();
-                }
+    fn start(&self, endpoint: Endpoint) -> Result<Running, String> {
+        let server = bind(endpoint).map_err(|e| {
+            format!(
+                "Die Fernbedienung konnte unter {} nicht gestartet werden: {e}",
+                endpoint.socket()
+            )
+        })?;
+        let server = Arc::new(server);
+        let stop = Arc::new(AtomicBool::new(false));
+        let workers = (0..WORKERS)
+            .filter_map(|i| {
+                let (server, stop) = (Arc::clone(&server), Arc::clone(&stop));
+                let (player, assets) = (Arc::clone(&self.player), Arc::clone(&self.assets));
+                thread::Builder::new()
+                    .name(format!("remote-{i}"))
+                    .spawn(move || serve(&server, &stop, &player, &assets))
+                    .ok()
+            })
+            .collect();
+        Ok(Running {
+            server,
+            stop,
+            workers,
+        })
+    }
+
+    fn stop(running: &mut Option<Running>) {
+        if let Some(old) = running.take() {
+            old.stop.store(true, Ordering::Relaxed);
+            old.server.unblock();
+            for worker in old.workers {
+                let _ = worker.join();
             }
-        } else if running.is_none() {
-            match bind(self.port) {
-                Ok(server) => {
-                    let server = Arc::new(server);
-                    let stop = Arc::new(AtomicBool::new(false));
-                    let workers = (0..WORKERS)
-                        .filter_map(|i| {
-                            let (server, stop) = (Arc::clone(&server), Arc::clone(&stop));
-                            let (player, assets) =
-                                (Arc::clone(&self.player), Arc::clone(&self.assets));
-                            thread::Builder::new()
-                                .name(format!("remote-{i}"))
-                                .spawn(move || serve(&server, &stop, &player, &assets))
-                                .ok()
-                        })
-                        .collect();
-                    *running = Some(Running {
-                        server,
-                        stop,
-                        workers,
-                    });
-                }
-                Err(e) => {
-                    *error = Some(format!(
-                        "Die Fernbedienung konnte nicht gestartet werden (Port {}): {e}",
-                        self.port
-                    ));
+        }
+    }
+
+    pub fn set_enabled(&self, enabled: bool) -> RemoteInfo {
+        {
+            let mut running = lock(&self.running);
+            let mut error = lock(&self.error);
+            *error = None;
+            if !enabled {
+                Self::stop(&mut running);
+            } else if running.is_none() {
+                let endpoint = *lock(&self.endpoint);
+                match self.start(endpoint) {
+                    Ok(started) => *running = Some(started),
+                    Err(message) => *error = Some(message),
                 }
             }
         }
-        drop(error);
-        drop(running);
+        self.info()
+    }
+
+    /// Moves the remote control to another address or port. If it is on and
+    /// cannot listen there, it stays where it was and says why.
+    pub fn set_endpoint(&self, next: Endpoint) -> RemoteInfo {
+        {
+            let mut running = lock(&self.running);
+            let mut error = lock(&self.error);
+            let mut endpoint = lock(&self.endpoint);
+            *error = None;
+            let previous = *endpoint;
+            if next != previous && running.is_some() {
+                Self::stop(&mut running);
+                match self.start(next) {
+                    Ok(started) => {
+                        *running = Some(started);
+                        *endpoint = next;
+                    }
+                    Err(message) => {
+                        *error = Some(format!("{message} Es bleibt bei {}.", previous.socket()));
+                        *running = self.start(previous).ok();
+                    }
+                }
+            } else {
+                // Switched off, the choice is only kept for later.
+                *endpoint = next;
+            }
+        }
         self.info()
     }
 
     pub fn info(&self) -> RemoteInfo {
-        let enabled = self
-            .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_some();
-        let urls = if enabled {
-            lan_address()
-                .map(|ip| format!("http://{ip}:{}/", self.port))
-                .into_iter()
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let enabled = lock(&self.running).is_some();
+        let endpoint = *lock(&self.endpoint);
         RemoteInfo {
             enabled,
-            port: self.port,
-            urls,
-            error: self
-                .error
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone(),
+            address: endpoint.address.to_string(),
+            port: endpoint.port,
+            addresses: local_addresses(),
+            urls: if enabled {
+                endpoint.url().into_iter().collect()
+            } else {
+                Vec::new()
+            },
+            error: lock(&self.error).clone(),
         }
     }
 }
@@ -732,7 +835,11 @@ mod tests {
     fn server_answers_over_the_network_and_frees_the_port() {
         use std::io::Write;
         let port = 47_420;
-        let remote = Remote::new(Arc::new(player()), assets(), port);
+        let endpoint = Endpoint {
+            port,
+            ..Endpoint::default()
+        };
+        let remote = Remote::new(Arc::new(player()), assets(), endpoint);
         assert!(!remote.info().enabled);
         let info = remote.set_enabled(true);
         assert!(info.enabled, "{:?}", info.error);
@@ -757,5 +864,67 @@ mod tests {
         // Switching it back on right away must work despite that delay.
         let again = remote.set_enabled(true);
         assert!(again.enabled, "{:?}", again.error);
+    }
+
+    #[test]
+    fn address_and_port_are_checked() {
+        assert_eq!(Endpoint::parse("", 7420).unwrap(), Endpoint::default());
+        assert_eq!(
+            Endpoint::parse(" 192.168.1.5 ", 8080).unwrap(),
+            Endpoint {
+                address: "192.168.1.5".parse().unwrap(),
+                port: 8080
+            }
+        );
+        assert!(matches!(
+            Endpoint::parse("mein-rechner", 7420),
+            Err(AppError::BadAddress(_))
+        ));
+        for port in [0, 80, 1023, 65_536, 700_000] {
+            assert!(matches!(
+                Endpoint::parse("", port),
+                Err(AppError::BadPort(_))
+            ));
+        }
+        assert!(Endpoint::parse("", 1024).is_ok());
+        assert!(Endpoint::parse("", 65_535).is_ok());
+    }
+
+    #[test]
+    fn the_address_shown_fits_the_one_listened_on() {
+        let local = Endpoint::parse("127.0.0.1", 7431).unwrap();
+        assert_eq!(local.url().as_deref(), Some("http://127.0.0.1:7431/"));
+        let v6 = Endpoint::parse("::1", 7431).unwrap();
+        assert_eq!(v6.url().as_deref(), Some("http://[::1]:7431/"));
+    }
+
+    #[test]
+    fn the_server_moves_to_another_address_and_port() {
+        let can_connect = |port: u16| std::net::TcpStream::connect(("127.0.0.1", port)).is_ok();
+        let first = Endpoint::parse("127.0.0.1", 47_431).unwrap();
+        let remote = Remote::new(Arc::new(player()), assets(), first);
+
+        // Switched off, a new choice is only kept.
+        let second = Endpoint::parse("127.0.0.1", 47_432).unwrap();
+        let info = remote.set_endpoint(second);
+        assert_eq!((info.enabled, info.port), (false, 47_432));
+        assert!(!can_connect(47_432));
+
+        assert!(remote.set_enabled(true).enabled);
+        assert!(can_connect(47_432));
+
+        // Switched on, it moves right away.
+        let info = remote.set_endpoint(first);
+        assert!(info.enabled, "{:?}", info.error);
+        assert_eq!(info.urls, ["http://127.0.0.1:47431/"]);
+        assert!(can_connect(47_431));
+
+        // An address this machine does not have: it stays where it was and says so.
+        let foreign = Endpoint::parse("203.0.113.7", 47_433).unwrap();
+        let info = remote.set_endpoint(foreign);
+        assert!(info.enabled);
+        assert_eq!((info.address.as_str(), info.port), ("127.0.0.1", 47_431));
+        assert!(info.error.is_some_and(|e| e.contains("203.0.113.7:47433")));
+        assert!(can_connect(47_431));
     }
 }
