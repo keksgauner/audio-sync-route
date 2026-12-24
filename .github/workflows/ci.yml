@@ -35,6 +35,9 @@ jobs:
       - name: Frontend bauen (inkl. Typprüfung)
         run: pnpm build
 
+      - name: Frontend-Tests
+        run: pnpm test
+
       - name: Rust-Formatierung
         run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 
