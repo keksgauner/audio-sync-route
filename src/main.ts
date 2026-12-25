@@ -1760,7 +1760,8 @@ function renderUpdate(): void {
   openUpdateButton.hidden = !newer;
   let text = updateError;
   if (updateLooking) text = t('updateLooking');
-  else if (update !== null) text = t(newer ? 'updateThere' : 'updateNone', { version: update.latest });
+  // Ahead of the newest release, as before a release is published, the running version is the newest.
+  else if (update !== null) text = newer ? t('updateThere', { version: update.latest }) : t('updateNone', { version: update.current });
   setText(updateStatus, text);
   updateNotice.hidden = !newer || updateNoticeClosed;
   if (newer && update !== null) setText(updateNoticeText, t('updateThere', { version: update.latest }));
