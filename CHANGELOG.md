@@ -5,6 +5,8 @@ Changes per version, from the user's point of view. The format follows
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-25
+
 ### Added
 
 - In the browser the picture can be moved into a window of its own, for example onto a
