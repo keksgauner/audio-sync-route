@@ -11,7 +11,7 @@ Everything Video Audio Sync Route can do, briefly. How it works inside is descri
 | Several audio files | "Open" → "Separate files", one per output. A single file goes to a free output. |
 | A stream | "Open" → "Open stream": `http`, `https`, `rtsp`, `rtmp`, `srt`, `udp`, `rtp`, `mms`. |
 | A page of a video site | "Open stream" with the page's address, through yt-dlp. The app fetches the video once for all outputs and plays it meanwhile. Of a playlist the first video is played. |
-| A source for one output alone | "More" at that output. |
+| A source for one output alone | Drag it there from the [pool](#pool), or "More" at that output. |
 
 Opening at the top replaces what is loaded in the outputs. Files can be anything mpv
 reads, for example `mkv`, `mp4`, `mov`, `avi`, `webm`, `mp3`, `flac`, `wav`, `ac3`, `dts`.
@@ -74,7 +74,7 @@ Files and addresses gather in the pool above the outputs, each once, with its au
 
 The menu next to "Open":
 
-- **Save outputs**: writes outputs, devices, volumes, offsets and sources to a file
+- **Save outputs**: writes outputs, devices, volumes, offsets, sources and the pool to a file
   ending in `.asproj`. The film and audio files themselves are not copied.
 - **Load outputs**: reads such a file and replaces the current outputs.
 - **Reset**: removes everything loaded and puts the outputs back as at the start. The
@@ -96,7 +96,7 @@ network opens the address shown there and gets the same interface as the app.
 | Allow the picture in the browser | A browser may show the film's picture. |
 
 Without a login, whoever reaches the address can do what these permissions allow:
-control playback, listen and watch. Use it only in networks you trust.
+control playback, upload files, listen and watch. Use it only in networks you trust.
 
 ### Linking a browser to an output
 
@@ -120,10 +120,10 @@ example a phone with headphones.
 
 With the permission switched on, the remote control shows the film's picture and keeps
 it in step. A double-click fills the screen. It works with files the browser itself can
-play, mostly `mp4`, `webm` and many `mkv`; and with streams
-and video pages that have an end. The app fetches the picture of direct streams first, with
-yt-dlp and with at most 720 lines; that of a video page is shown while it arrives. Live streams are not possible. If the browser cannot show
-a file, it says so, and the sound can still be linked.
+play, mostly `mp4`, `webm` and many `mkv`; and with streams and video pages that have an
+end. The app fetches the picture of direct streams first, with yt-dlp and with at most
+720 lines; that of a video page is shown while it arrives. Live streams are not possible.
+If the browser cannot show a file, it says so, and the sound can still be linked.
 
 ## Settings
 

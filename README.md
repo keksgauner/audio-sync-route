@@ -6,17 +6,19 @@ Plays several audio tracks at the same time, each on its own speakers or headpho
 and keeps them in sync. A film can run in German on the speakers while someone else
 hears it in English on headphones.
 
-![Video Audio Sync Route with a film: the picture above three outputs in German, English and French, here in the remote control in a browser](docs/screenshot.png)
+![Video Audio Sync Route with a film: the picture above three outputs in German, English and French, and the pool with its audio tracks, here in the remote control in a browser](docs/screenshot.png)
 
 ## At a glance
 
 - Up to eight outputs. Each has its own audio track, device, volume, mute and start offset.
 - The film's picture inside the app, or in a window of its own for a projector.
 - Plays files, network streams and pages of video sites, playlists included (their first video).
-- A pool for everything you play: add files and addresses once, then drag their tracks onto the outputs.
+- A pool for everything you play: add files and addresses once, then drag their audio
+  tracks onto the outputs. Other devices can upload into it from the browser, if you allow it.
 - Remote control in the browser of a phone or another computer. A browser can also
   show the picture, and link to an output and play its sound itself, for example on
   headphones. That works with files and with streams that are not live.
+  You decide in the settings whether browsers may control playback.
 - For Linux and Windows, on Intel/AMD (x64) and ARM64.
 - The interface is in German or English.
 
@@ -47,23 +49,26 @@ meant for administrators.
 ### Uninstall
 
 - Windows: remove it under "Apps" in the system settings. The uninstaller offers a tick
-  "Delete the application data"; with it, the settings and the cache go as well and
-  nothing of the app is left.
+  "Delete the application data"; with it, the settings, the cache and
+  files uploaded into the pool go as well and nothing of the app is left.
 - Linux: remove the package. Packages never touch a home folder, so delete these three
   folders yourself if you want nothing left: `de.keksgauner.audiosyncroute` in
-  `~/.config`, in `~/.cache` and in `~/.local/share`.
+  `~/.config`, in `~/.cache` and in `~/.local/share`. The last one also holds files
+  uploaded into the pool.
 
 The app writes nowhere else, apart from the files you save yourself.
 
 ## Quick start
 
 1. Press **Open** at the top right and choose:
-   Opening here replaces what is loaded in the outputs. To change one output alone, use
-   "More" at that output.
    - **Open film**: one file with several audio tracks. Each output gets a different language.
    - **Separate files**: several audio files, one per output. A single file goes to a
      free output and leaves the others as they are.
    - **Open stream**: an address on the network or the internet.
+
+   Opening here replaces what is loaded in the outputs. To change one output alone, add
+   the file or address to the **Pool** and drag an audio track onto that output, or choose
+   it there under "More".
 2. For each output pick the audio track and the device. Output 1 starts on the system
    default; the others stay silent until you choose a device. Volumes start at 60 %, so
    there is room to make one output louder than the others.
@@ -91,7 +96,12 @@ several languages, they appear as audio tracks.
 [yt-dlp](https://github.com/yt-dlp/yt-dlp). Of a playlist the first video is played.
 yt-dlp is not part of the app: the settings show under "Programs" whether it is there,
 and "Download" fetches the newest one. The app fetches the video once for all outputs
-and plays it while the rest arrives. Sites change often: if a page stops working, a newer yt-dlp usually helps.
+and plays it while the rest arrives. Sites change often: if a page stops working, a
+newer yt-dlp usually helps.
+
+If something does not work, the log in the settings shows what the app, mpv and yt-dlp
+report. "Export log" saves it as a text file, for example for a
+[report](CONTRIBUTING.md).
 
 **Not possible** — copy-protected streams (DRM), as the large paid services use them.
 
