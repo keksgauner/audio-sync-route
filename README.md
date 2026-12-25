@@ -96,6 +96,12 @@ stay in sync. Sites change often: if a page stops working, a newer yt-dlp usuall
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md): report a problem, wish for something, or change the code.
 
+## How it is made
+
+This project is vibe-coded: the code and the documentation are written by an AI coding
+assistant, directed and tried out by the maintainer. It has automated tests, but read
+the code with that in mind, and please [report](CONTRIBUTING.md) what does not work.
+
 ## For developers
 
 ```sh
