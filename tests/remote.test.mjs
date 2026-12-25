@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EVERY_ADDRESS, THIS_MACHINE, addressChoices, parsePort, reachHint } from '../src/remote.ts';
+import { EVERY_ADDRESS, THIS_MACHINE, addressChoices, isLocalOnly, parsePort, reachHint } from '../src/remote.ts';
 
 test('addressChoices: all networks, each address, this machine', () => {
   assert.deepEqual(
@@ -32,4 +32,11 @@ test('reachHint: says when only this machine can open the address', () => {
   assert.match(reachHint(THIS_MACHINE), /Nur von diesem Rechner/);
   assert.match(reachHint('192.168.8.225'), /anderen Geräts/);
   assert.match(reachHint(EVERY_ADDRESS), /anderen Geräts/);
+});
+
+test('isLocalOnly: only the own addresses of the machine, so the no-login warning can go', () => {
+  assert.equal(isLocalOnly(THIS_MACHINE), true);
+  assert.equal(isLocalOnly('::1'), true);
+  assert.equal(isLocalOnly(EVERY_ADDRESS), false);
+  assert.equal(isLocalOnly('192.168.1.5'), false);
 });
