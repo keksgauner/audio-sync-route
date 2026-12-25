@@ -28,6 +28,20 @@ pub enum AppError {
         "Der Stream lässt sich nicht abspielen: {0}. Er ist nicht erreichbar, kein Audio- oder Videostream oder kopiergeschützt."
     )]
     StreamFailed(String),
+    #[error("Das Video ließ sich nicht laden. Die Seite oder yt-dlp meldet: {0}")]
+    SiteFailed(String),
+    #[error("Das Öffnen wurde abgebrochen.")]
+    Cancelled,
+    #[error("Dieser Eintrag im Pool ist nicht mehr da oder noch nicht bereit.")]
+    BadPoolItem,
+    #[error("Dieser Eintrag wird noch von einer Ausgabe gespielt.")]
+    PoolItemInUse,
+    #[error("Mehr als {0} Einträge passen nicht in den Pool.")]
+    PoolFull(usize),
+    #[error("Das ist keine Audio- oder Videodatei: {0}")]
+    BadUpload(String),
+    #[error("Die Datei ließ sich nicht hochladen: {0}")]
+    UploadFailed(String),
     #[error("Das ist weder eine Datei noch eine Stream-Adresse.")]
     BadSource,
     #[error(
@@ -111,6 +125,17 @@ impl AppError {
             Self::StreamFailed(name) => format!(
                 "The stream cannot be played: {name}. It cannot be reached, is not an audio or video stream, or is copy-protected."
             ),
+            Self::SiteFailed(why) => {
+                format!("The video could not be fetched. The site or yt-dlp says: {why}")
+            }
+            Self::Cancelled => "Opening was cancelled.".to_string(),
+            Self::BadPoolItem => {
+                "This entry of the pool is no longer there or not ready yet.".to_string()
+            }
+            Self::PoolItemInUse => "An output still plays this entry.".to_string(),
+            Self::PoolFull(max) => format!("The pool holds {max} entries at most."),
+            Self::BadUpload(name) => format!("This is not an audio or video file: {name}"),
+            Self::UploadFailed(why) => format!("The file could not be uploaded: {why}"),
             Self::BadSource => "This is neither a file nor a stream address.".to_string(),
             Self::UnsupportedStream(scheme) => format!(
                 "Addresses with “{scheme}://” are not opened. Possible are http, https, rtsp, rtmp, srt, udp, rtp and mms."

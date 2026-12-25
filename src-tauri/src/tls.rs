@@ -1,6 +1,10 @@
 //! HTTPS for the remote control: a certificate the app makes for itself or
-//! one from the user's own files, and a front that takes encrypted connections and hands them on to the plain
-//! server, which then listens on this machine only.
+//! one from the user's own files, and a front that takes all connections and hands them on to the plain
+//! server, which listens on this machine only.
+//!
+//! The front is there without HTTPS as well: it ends every connection the
+//! moment the remote control is switched off or over, and tells a browser that
+//! comes with the wrong kind of address the right one.
 
 use std::fs;
 use std::io;
@@ -14,7 +18,7 @@ use rcgen::{CertificateParams, DnType, KeyPair};
 use serde::{Deserialize, Serialize};
 
 use crate::lang::Lang;
-use tokio::io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, copy_bidirectional};
 use tokio::net::TcpStream;
 use tokio::sync::{Semaphore, oneshot};
 use tokio_rustls::TlsAcceptor;
@@ -245,16 +249,26 @@ fn write_private(path: &Path, content: &[u8]) -> io::Result<()> {
     fs::rename(temporary, path)
 }
 
-/// Takes encrypted connections until dropped.
+/// Takes the connections of browsers until dropped.
 pub struct Front {
     stop: Option<oneshot::Sender<()>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Front {
-    /// Takes connections on `listener` and hands them on to `inner`.
-    pub fn start(listener: TcpListener, inner: SocketAddr, identity: &Identity) -> Outcome<Self> {
-        let acceptor = TlsAcceptor::from(Arc::new(identity.config()?));
+    /// Takes connections on `listener` and hands them on to `inner`: with
+    /// `https` the encrypted ones, else the plain ones. The others are told
+    /// the right address, for which encrypted ones need an `identity` too.
+    pub fn start(
+        listener: TcpListener,
+        inner: SocketAddr,
+        identity: Option<&Identity>,
+        https: bool,
+    ) -> Outcome<Self> {
+        let acceptor = identity
+            .map(Identity::config)
+            .transpose()?
+            .map(|config| TlsAcceptor::from(Arc::new(config)));
         listener.set_nonblocking(true)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -268,7 +282,7 @@ impl Front {
             .name("remote-tls".to_string())
             .spawn(move || {
                 runtime.block_on(async {
-                    tokio::spawn(accept(listener, inner, acceptor));
+                    tokio::spawn(accept(listener, inner, acceptor, https));
                     let _ = stopped.await;
                 });
                 // Dropping the runtime ends every connection.
@@ -289,7 +303,12 @@ impl Drop for Front {
     }
 }
 
-async fn accept(listener: tokio::net::TcpListener, inner: SocketAddr, acceptor: TlsAcceptor) {
+async fn accept(
+    listener: tokio::net::TcpListener,
+    inner: SocketAddr,
+    acceptor: Option<TlsAcceptor>,
+    https: bool,
+) {
     let places = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     loop {
         let Ok(place) = Arc::clone(&places).acquire_owned().await else {
@@ -303,27 +322,52 @@ async fn accept(listener: tokio::net::TcpListener, inner: SocketAddr, acceptor: 
         let acceptor = acceptor.clone();
         tokio::spawn(async move {
             // A connection that breaks off concerns only its browser.
-            let _ = serve(stream, inner, acceptor).await;
+            let _ = serve(stream, inner, acceptor, https).await;
             drop(place);
         });
     }
 }
 
-async fn serve(mut stream: TcpStream, inner: SocketAddr, acceptor: TlsAcceptor) -> io::Result<()> {
+async fn serve(
+    mut stream: TcpStream,
+    inner: SocketAddr,
+    acceptor: Option<TlsAcceptor>,
+    https: bool,
+) -> io::Result<()> {
     let mut first = [0; 1];
     tokio::time::timeout(HANDSHAKE_TIMEOUT, stream.peek(&mut first)).await??;
     if first[0] != TLS_HANDSHAKE {
-        return tokio::time::timeout(HANDSHAKE_TIMEOUT, redirect(&mut stream)).await?;
+        if https {
+            return tokio::time::timeout(HANDSHAKE_TIMEOUT, redirect(&mut stream, "https")).await?;
+        }
+        return pass_on(&mut stream, inner).await;
     }
+    let Some(acceptor) = acceptor else {
+        return Ok(());
+    };
     let mut encrypted = tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(stream)).await??;
+    if !https {
+        return tokio::time::timeout(HANDSHAKE_TIMEOUT, redirect(&mut encrypted, "http")).await?;
+    }
+    pass_on(&mut encrypted, inner).await
+}
+
+async fn pass_on(
+    outer: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    inner: SocketAddr,
+) -> io::Result<()> {
     let mut plain = TcpStream::connect(inner).await?;
     let _ = plain.set_nodelay(true);
-    copy_bidirectional(&mut encrypted, &mut plain).await?;
+    copy_bidirectional(outer, &mut plain).await?;
     Ok(())
 }
 
-/// Someone typed the address without `https`: send them to the right one.
-async fn redirect(stream: &mut TcpStream) -> io::Result<()> {
+/// Someone comes with `http` where it is `https` now, or the other way
+/// round: send them to the right address.
+async fn redirect(
+    stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    scheme: &str,
+) -> io::Result<()> {
     let mut request = Vec::new();
     let mut buffer = [0; 1024];
     while request.len() < 8 * 1024 && !request.windows(4).any(|end| end == b"\r\n\r\n") {
@@ -332,9 +376,9 @@ async fn redirect(stream: &mut TcpStream) -> io::Result<()> {
             count => request.extend_from_slice(&buffer[..count]),
         }
     }
-    let answer = match encrypted_address(&String::from_utf8_lossy(&request)) {
+    let answer = match other_address(&String::from_utf8_lossy(&request), scheme) {
         Some(address) => format!(
-            "HTTP/1.1 307 Temporary Redirect\r\nLocation: {address}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            "HTTP/1.1 307 Temporary Redirect\r\nLocation: {address}\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         ),
         None => {
             "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
@@ -344,8 +388,8 @@ async fn redirect(stream: &mut TcpStream) -> io::Result<()> {
     stream.shutdown().await
 }
 
-/// The `https` address of a plain request, from its first line and `Host`.
-fn encrypted_address(request: &str) -> Option<String> {
+/// The address of a request with another scheme, from its first line and `Host`.
+fn other_address(request: &str, scheme: &str) -> Option<String> {
     let mut lines = request.split("\r\n");
     let path = lines.next()?.split(' ').nth(1)?;
     let host = lines
@@ -354,7 +398,7 @@ fn encrypted_address(request: &str) -> Option<String> {
         .1
         .trim();
     (path.starts_with('/') && !host.is_empty() && !host.contains(['/', ' ']))
-        .then(|| format!("https://{host}{path}"))
+        .then(|| format!("{scheme}://{host}{path}"))
 }
 
 #[cfg(test)]
@@ -398,12 +442,16 @@ mod tests {
     }
 
     #[test]
-    fn plain_requests_are_sent_to_the_encrypted_address() {
+    fn requests_are_sent_to_the_address_with_the_other_scheme() {
         assert_eq!(
-            encrypted_address("GET /a?b=1 HTTP/1.1\r\nhost: 192.168.1.5:7420\r\n\r\n").as_deref(),
+            other_address(
+                "GET /a?b=1 HTTP/1.1\r\nhost: 192.168.1.5:7420\r\n\r\n",
+                "https"
+            )
+            .as_deref(),
             Some("https://192.168.1.5:7420/a?b=1")
         );
-        assert_eq!(encrypted_address("GET / HTTP/1.1\r\n\r\n"), None);
-        assert_eq!(encrypted_address("Unsinn"), None);
+        assert_eq!(other_address("GET / HTTP/1.1\r\n\r\n", "http"), None);
+        assert_eq!(other_address("Unsinn", "https"), None);
     }
 }

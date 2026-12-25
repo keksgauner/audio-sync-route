@@ -18,7 +18,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde::Serialize;
 
-use crate::mpv::process::stream_args;
+use crate::mpv::process::{fetched_args, reach_this_machine, stream_args};
 use crate::source::Source;
 
 /// Length of the piece of sound behind one peak, in ms.
@@ -156,8 +156,7 @@ fn produce(shared: &Shared, mpv: &Path, path: &Path, track: i64) -> Option<Vec<u
     let peaks = decode(
         &|| shared.stop.load(Ordering::Relaxed),
         mpv,
-        None,
-        &Source::file(path),
+        &Input::of(&Source::file(path), None),
         track,
         &raw,
         &PEAK_SOUND,
@@ -190,14 +189,40 @@ const PEAK_SOUND: Sound = Sound {
     rate: SAMPLE_RATE,
 };
 
+/// What mpv opens to decode it, and the options that takes.
+pub(crate) struct Input {
+    location: String,
+    args: Vec<String>,
+}
+
+impl Input {
+    /// `ytdl` is the yt-dlp for streams.
+    pub fn of(source: &Source, ytdl: Option<&Path>) -> Self {
+        Self {
+            location: source.location(),
+            args: if source.is_stream() {
+                stream_args(ytdl)
+            } else {
+                Vec::new()
+            },
+        }
+    }
+
+    /// A video the app has fetched, or is fetching, at `location`.
+    pub fn fetched(location: String) -> Self {
+        Self {
+            location,
+            args: fetched_args(),
+        }
+    }
+}
+
 /// Lets mpv write the track as sound into `raw`, as fast as it can decode.
 /// `None` if that failed or `stopped` said so, as it does when the app closes.
-/// `ytdl` is the yt-dlp for streams.
 pub(crate) fn decode(
     stopped: &dyn Fn() -> bool,
     mpv: &Path,
-    ytdl: Option<&Path>,
-    source: &Source,
+    input: &Input,
     track: i64,
     raw: &Path,
     sound: &Sound,
@@ -221,10 +246,9 @@ pub(crate) fn decode(
         .arg(format!("--audio-samplerate={}", sound.rate))
         .arg("--keep-open=no")
         .arg("--idle=no");
-    if source.is_stream() {
-        command.args(stream_args(ytdl));
-    }
-    command.arg(source.location());
+    command.args(&input.args);
+    reach_this_machine(&mut command);
+    command.arg(&input.location);
     run(command, stopped)
 }
 
@@ -262,7 +286,7 @@ pub(crate) fn run(mut command: Command, stopped: &dyn Fn() -> bool) -> Option<()
 /// Ends a program together with what it started: the ready-made yt-dlp is a
 /// starter whose real work runs in a second process, which a plain kill of
 /// the first would leave behind.
-fn end(child: &mut Child) {
+pub(crate) fn end(child: &mut Child) {
     let id = child.id().to_string();
     let mut command = if cfg!(windows) {
         let mut command = Command::new("taskkill");

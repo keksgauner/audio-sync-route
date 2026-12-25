@@ -8,6 +8,10 @@
 //! A stream that has an end is fetched the same way, and its picture as well
 //! (with yt-dlp), because a browser cannot open most streams itself.
 //!
+//! Nobody waits for the whole file: how long it will be is known from the
+//! length of the film, so it is handed out from the first second on while the
+//! rest is still being written (see `growing`).
+//!
 //! The files are large, about 700 MB an hour. They belong to the session:
 //! the folder is emptied when the app starts, and only a few are kept.
 
@@ -23,16 +27,18 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use crate::growing::{self, Content, Growth};
+use crate::log;
 use crate::source::Source;
-use crate::waveform::{Sound, decode, run, stream_key, track_key};
+use crate::waveform::{Input, Sound, decode, run, stream_key, track_key};
 
-/// Files kept at a time; the one asked for longest ago goes first.
-const MAX_FILES: usize = 3;
+/// Files kept at a time, one for each output there can be; the one asked for longest ago goes first.
+const MAX_FILES: usize = 8;
 /// A stream nobody asks for any more is not fetched to the end. Generous,
 /// because browsers slow down the timers of pages in the background.
 const STREAM_PATIENCE: Duration = Duration::from_secs(90);
 /// What failed is not tried again before this; a browser asks every second.
-const RETRY_AFTER: Duration = Duration::from_secs(60);
+const RETRY_AFTER: Duration = Duration::from_secs(10);
 /// The ending of the folder a file is written in until it is complete.
 const WORK_ENDING: &str = "work";
 
@@ -45,11 +51,42 @@ const PICTURE_FORMATS: &str = "bv[vcodec^=avc1][ext=mp4][height<=?720]\
 
 /// What a browser plays well and every mpv can write.
 const LISTEN_SOUND: Sound = Sound {
-    wave_header: true,
+    // The app puts one in front itself: mpv only knows the length at the end.
+    wave_header: false,
     format: "s16",
     channels: "stereo",
     rate: 48_000,
 };
+
+/// Bytes of one second of it.
+const BYTES_PER_SECOND: u64 = 48_000 * 2 * 2;
+
+/// Bytes of raw sound for `seconds`, always whole samples. No more than a WAV
+/// file can hold, which is six hours.
+fn sound_bytes(seconds: f64) -> u64 {
+    let samples = (seconds.max(0.0) * 48_000.0).ceil() as u64;
+    (samples * 4).min(u64::from(u32::MAX) - 64)
+}
+
+/// The start of a WAV file with `length` bytes of sound.
+fn wave_head(length: u64) -> Vec<u8> {
+    let length = u32::try_from(length).unwrap_or(u32::MAX - 64);
+    let mut head = Vec::with_capacity(44);
+    head.extend_from_slice(b"RIFF");
+    head.extend_from_slice(&(length + 36).to_le_bytes());
+    head.extend_from_slice(b"WAVEfmt ");
+    head.extend_from_slice(&16_u32.to_le_bytes());
+    // Plain samples, two channels.
+    head.extend_from_slice(&1_u16.to_le_bytes());
+    head.extend_from_slice(&2_u16.to_le_bytes());
+    head.extend_from_slice(&48_000_u32.to_le_bytes());
+    head.extend_from_slice(&(BYTES_PER_SECOND as u32).to_le_bytes());
+    head.extend_from_slice(&4_u16.to_le_bytes());
+    head.extend_from_slice(&16_u16.to_le_bytes());
+    head.extend_from_slice(b"data");
+    head.extend_from_slice(&length.to_le_bytes());
+    head
+}
 
 /// What a browser gets when it asks for the sound of an output.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -58,9 +95,10 @@ pub enum ListenState {
     /// There is none: listening is not allowed, a live stream, nothing loaded,
     /// or the source could not be read.
     None,
-    /// The file is being written; ask again.
+    /// Nothing of the file is there yet; ask again.
     Pending,
-    /// `file` is the name to fetch below `/api/listen/`.
+    /// `file` is the name to fetch below `/api/listen/`. The end of it may
+    /// still be on its way; whoever asks for that waits.
     Ready { file: String },
 }
 
@@ -74,14 +112,18 @@ struct Entry {
     progress: Progress,
     /// When it was last asked for, or when it failed.
     asked: Instant,
+    growth: Growth,
+    /// Bytes of raw sound there will be; `None` for a picture, which is only
+    /// handed out whole.
+    total: Option<u64>,
 }
 
 struct Shared {
     /// By file name.
     entries: Mutex<HashMap<String, Entry>>,
     dir: Mutex<Option<PathBuf>>,
-    /// Held while one file is written, so that only one is at a time.
-    turn: Mutex<()>,
+    /// How many files are being written right now.
+    writing: Mutex<usize>,
     stop: AtomicBool,
 }
 
@@ -98,7 +140,7 @@ impl Default for Listening {
         Self(Arc::new(Shared {
             entries: Mutex::new(HashMap::new()),
             dir: Mutex::new(None),
-            turn: Mutex::new(()),
+            writing: Mutex::new(0),
             stop: AtomicBool::new(false),
         }))
     }
@@ -123,7 +165,7 @@ const PICTURE_ENDING: &str = ".mp4";
 
 /// The type a browser is told for a picture that was fetched, by how the file
 /// begins. `None` for what no browser shows.
-fn fetched_type(file: &mut File) -> Option<&'static str> {
+pub(crate) fn fetched_type(file: &mut File) -> Option<&'static str> {
     let mut start = [0_u8; 8];
     file.read_exact(&mut start).ok()?;
     file.rewind().ok()?;
@@ -173,13 +215,33 @@ impl Listening {
 
     /// The sound of `track` in the file at `path`. The first call starts the
     /// work and says `Pending`; `mpv` is the player that decodes.
-    pub fn get(&self, mpv: &Path, path: &Path, track: i64) -> ListenState {
+    /// `seconds` is how long it is.
+    pub fn get(&self, mpv: &Path, path: &Path, track: i64, seconds: f64) -> ListenState {
         let Some(key) = track_key(path, track) else {
             return ListenState::None;
         };
-        let (mpv, source) = (mpv.to_path_buf(), Source::file(path));
-        self.obtain(format!("{key}.wav"), None, move |stopped, to| {
-            decode(stopped, &mpv, None, &source, track, to, &LISTEN_SOUND).is_some()
+        let (mpv, input) = (mpv.to_path_buf(), Input::of(&Source::file(path), None));
+        let total = Some(sound_bytes(seconds));
+        self.obtain(format!("{key}.wav"), None, total, move |stopped, to| {
+            decode(stopped, &mpv, &input, track, to, &LISTEN_SOUND).is_some()
+        })
+    }
+
+    /// The sound of a video that is being fetched: `track` in what mpv finds
+    /// at `location`. `name` stands for the video and the track.
+    pub fn get_download(
+        &self,
+        mpv: &Path,
+        location: String,
+        track: i64,
+        name: &str,
+        seconds: f64,
+    ) -> ListenState {
+        let mpv = mpv.to_path_buf();
+        let input = Input::fetched(location);
+        let total = Some(sound_bytes(seconds));
+        self.obtain(format!("{name}.wav"), None, total, move |stopped, to| {
+            decode(stopped, &mpv, &input, track, to, &LISTEN_SOUND).is_some()
         })
     }
 
@@ -191,15 +253,17 @@ impl Listening {
         ytdl: Option<PathBuf>,
         url: &str,
         track: i64,
+        seconds: f64,
     ) -> ListenState {
         let key = stream_key(url, track);
         let (mpv, source) = (mpv.to_path_buf(), Source::Stream(url.to_string()));
         self.obtain(
             format!("{key}.wav"),
             Some(STREAM_PATIENCE),
+            Some(sound_bytes(seconds)),
             move |stopped, to| {
-                let ytdl = ytdl.as_deref();
-                decode(stopped, &mpv, ytdl, &source, track, to, &LISTEN_SOUND).is_some()
+                let input = Input::of(&source, ytdl.as_deref());
+                decode(stopped, &mpv, &input, track, to, &LISTEN_SOUND).is_some()
             },
         )
     }
@@ -216,24 +280,27 @@ impl Listening {
         self.obtain(
             format!("{key}{PICTURE_ENDING}"),
             Some(STREAM_PATIENCE),
+            None,
             move |stopped, to| fetch_picture(stopped, &ytdl, &url, to),
         )
     }
 
     /// Opens a finished picture by the name `get_picture` gave, with its type.
-    pub fn open_picture(&self, name: &str) -> Option<(File, &'static str)> {
-        let mut file = self.open(name)?;
+    pub fn open_picture(&self, name: &str) -> Option<(Content, &'static str)> {
+        let mut file = self.open_file(name)?.0;
         let kind = fetched_type(&mut file)?;
-        Some((file, kind))
+        Some((Content::whole(file).ok()?, kind))
     }
 
     /// The file `name`, or how far it is. If it is not there, `work` writes it
-    /// in the background. With `patience` it is told to stop once nobody has
+    /// in the background; with `total` it is ready as soon as its first second
+    /// is there. With `patience` it is told to stop once nobody has
     /// asked for the file for that long.
     fn obtain(
         &self,
         name: String,
         patience: Option<Duration>,
+        total: Option<u64>,
         work: impl FnOnce(&dyn Fn() -> bool, &Path) -> bool + Send + 'static,
     ) -> ListenState {
         let Some(dir) = lock(&self.0.dir).clone() else {
@@ -243,6 +310,9 @@ impl Listening {
         forget_failed(&mut entries);
         if let Some(entry) = entries.get_mut(&name) {
             let state = match entry.progress {
+                Progress::Pending if has_begun(&dir, &name, entry.total) => {
+                    ListenState::Ready { file: name }
+                }
                 Progress::Pending => ListenState::Pending,
                 Progress::Ready => ListenState::Ready { file: name },
                 Progress::Failed => return ListenState::None,
@@ -250,11 +320,14 @@ impl Listening {
             entry.asked = Instant::now();
             return state;
         }
+        let growth = Growth::default();
         entries.insert(
             name.clone(),
             Entry {
                 progress: Progress::Pending,
                 asked: Instant::now(),
+                growth: growth.clone(),
+                total,
             },
         );
         drop(entries);
@@ -265,15 +338,25 @@ impl Listening {
             .name("listen".to_string())
             .spawn(move || {
                 let name = asked_for;
+                let work_file = work_folder(&dir, &name).join(&name);
                 let stopped = || {
+                    // Longer than announced: a stream that has no end after all.
+                    let endless = total.is_some_and(|total| {
+                        growing::length(&work_file) > total + 60 * BYTES_PER_SECOND
+                    });
+                    // Once a browser has the start it does not ask again.
+                    let begun = has_begun(&dir, &name, total);
                     shared.stop.load(Ordering::Relaxed)
-                        || patience.is_some_and(|patience| {
-                            lock(&shared.entries)
-                                .get(&name)
-                                .is_none_or(|entry| entry.asked.elapsed() > patience)
-                        })
+                        || endless
+                        || !begun
+                            && patience.is_some_and(|patience| {
+                                lock(&shared.entries)
+                                    .get(&name)
+                                    .is_none_or(|entry| entry.asked.elapsed() > patience)
+                            })
                 };
                 let written = write(&shared, &stopped, &dir, &name, work);
+                growth.finish(written);
                 let mut entries = lock(&shared.entries);
                 let given_up = !written
                     && patience.is_some_and(|patience| {
@@ -288,6 +371,7 @@ impl Listening {
                     if written {
                         entry.progress = Progress::Ready;
                     } else {
+                        log::error("listen", format!("{name} could not be written"));
                         entry.progress = Progress::Failed;
                         entry.asked = Instant::now();
                     }
@@ -301,25 +385,81 @@ impl Listening {
         ListenState::Pending
     }
 
-    /// Opens a finished file by the name `get` gave.
-    pub fn open(&self, name: &str) -> Option<File> {
+    /// Opens a sound by the name `get` gave.
+    pub fn open(&self, name: &str) -> Option<Content> {
+        let (file, growth, total) = self.open_file(name)?;
+        let total = total?;
+        Some(Content::sound(file, growth, wave_head(total), total))
+    }
+
+    fn open_file(&self, name: &str) -> Option<(File, Growth, Option<u64>)> {
         if !is_file_name(name) {
             return None;
         }
         let dir = lock(&self.0.dir).clone()?;
         let mut entries = lock(&self.0.entries);
         let entry = entries.get_mut(name)?;
-        if !matches!(entry.progress, Progress::Ready) {
-            return None;
-        }
+        let file = match entry.progress {
+            Progress::Ready => File::open(dir.join(name)).ok()?,
+            Progress::Pending if entry.total.is_some() => {
+                File::open(work_folder(&dir, name).join(name))
+                    // Finished between the two looks.
+                    .or_else(|_| File::open(dir.join(name)))
+                    .ok()?
+            }
+            _ => return None,
+        };
         entry.asked = Instant::now();
-        File::open(dir.join(name)).ok()
+        Some((file, entry.growth.clone(), entry.total))
     }
 
     /// Ends the work in progress; its mpv must not outlive the app.
     pub fn stop(&self) {
         self.0.stop.store(true, Ordering::Relaxed);
     }
+}
+
+/// Files written at the same time. More would slow down the playback, fewer
+/// would let a second language wait for the first to be through.
+const MAX_WRITING: usize = 3;
+
+/// The right to write one file, until dropped.
+struct Turn<'a>(&'a Mutex<usize>);
+
+impl<'a> Turn<'a> {
+    fn take(writing: &'a Mutex<usize>, stopped: &dyn Fn() -> bool) -> Option<Self> {
+        loop {
+            if stopped() {
+                return None;
+            }
+            {
+                let mut count = lock(writing);
+                if *count < MAX_WRITING {
+                    *count += 1;
+                    return Some(Self(writing));
+                }
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        *lock(self.0) -= 1;
+    }
+}
+
+/// Where a file is written until it is whole.
+fn work_folder(dir: &Path, name: &str) -> PathBuf {
+    dir.join(format!("{name}.{WORK_ENDING}"))
+}
+
+/// Whether there is enough of a sound of `total` bytes to begin with it.
+fn has_begun(dir: &Path, name: &str, total: Option<u64>) -> bool {
+    total.is_some_and(|total| {
+        growing::length(&work_folder(dir, name).join(name)) >= BYTES_PER_SECOND.min(total).max(1)
+    })
 }
 
 /// Lets `work` write in a folder of its own first, so that a half-written file
@@ -331,8 +471,10 @@ fn write(
     name: &str,
     work: impl FnOnce(&dyn Fn() -> bool, &Path) -> bool,
 ) -> bool {
-    let _turn = lock(&shared.turn);
-    let folder = dir.join(format!("{name}.{WORK_ENDING}"));
+    let Some(_turn) = Turn::take(&shared.writing, stopped) else {
+        return false;
+    };
+    let folder = work_folder(dir, name);
     if stopped() || fs::create_dir_all(&folder).is_err() {
         return false;
     }
@@ -390,6 +532,8 @@ mod tests {
         Entry {
             progress,
             asked: Instant::now() - Duration::from_secs(age),
+            growth: Growth::default(),
+            total: None,
         }
     }
 
@@ -402,24 +546,20 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let mut entries = HashMap::new();
-        for (name, progress, age) in [
-            ("a.wav", Progress::Ready, 50),
-            ("b.wav", Progress::Ready, 10),
-            ("c.wav", Progress::Ready, 40),
-            ("d.wav", Progress::Ready, 20),
-            ("e.wav", Progress::Ready, 30),
-            ("f.wav", Progress::Pending, 99),
-        ] {
-            fs::write(dir.join(name), b"x").unwrap();
-            entries.insert(name.to_string(), entry(progress, age));
+        // Two more than are kept, from the newest to the oldest.
+        for age in 0..MAX_FILES as u64 + 2 {
+            let name = format!("{age}.wav");
+            fs::write(dir.join(&name), b"x").unwrap();
+            entries.insert(name, entry(Progress::Ready, age));
         }
+        entries.insert("new.wav".to_string(), entry(Progress::Pending, 99));
         forget_oldest(&mut entries, &dir);
-        let mut kept: Vec<_> = entries.keys().cloned().collect();
-        kept.sort();
-        // The three asked for last stay, and what is still being written.
-        assert_eq!(kept, ["b.wav", "d.wav", "e.wav", "f.wav"]);
-        assert!(!dir.join("a.wav").exists() && !dir.join("c.wav").exists());
-        assert!(dir.join("b.wav").exists());
+        // Those asked for last stay, and what is still being written.
+        assert_eq!(entries.len(), MAX_FILES + 1);
+        assert!(entries.contains_key("new.wav"));
+        for (age, there) in [(0, true), (MAX_FILES - 1, true), (MAX_FILES, false)] {
+            assert_eq!(dir.join(format!("{age}.wav")).exists(), there, "{age}");
+        }
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -461,7 +601,7 @@ mod tests {
         listening.set_dir(dir.clone());
         let name = "0123456789abcdef.mp4";
         let ask = || {
-            listening.obtain(name.to_string(), None, |_, to| {
+            listening.obtain(name.to_string(), None, None, |_, to| {
                 fs::write(to, b"\0\0\0\x18ftypmp42").is_ok()
                     && fs::write(to.with_extension("frag"), b"x").is_ok()
             })
@@ -475,6 +615,41 @@ mod tests {
         let (_, kind) = listening.open_picture(name).unwrap();
         assert_eq!(kind, "video/mp4");
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_sound_is_handed_out_while_it_is_written() {
+        let dir =
+            std::env::temp_dir().join(format!("audio-sync-route-early-{}", std::process::id()));
+        let listening = Listening::default();
+        listening.set_dir(dir.clone());
+        let name = "0123456789abcdef.wav";
+        let (go_on, wait) = std::sync::mpsc::channel::<()>();
+        let wait = Mutex::new(Some(wait));
+        let ask = || {
+            let wait = lock(&wait).take();
+            let total = Some(sound_bytes(2.0));
+            listening.obtain(name.to_string(), None, total, move |_, to| {
+                let second = vec![7; BYTES_PER_SECOND as usize];
+                fs::write(to, &second).unwrap();
+                wait.unwrap().recv().unwrap();
+                fs::write(to, [&second[..], &second[..]].concat()).is_ok()
+            })
+        };
+        let file = name.to_string();
+        assert_eq!(settled(ask), ListenState::Ready { file });
+        let content = listening.open(name).unwrap();
+        assert_eq!(content.total(), 44 + 2 * BYTES_PER_SECOND);
+        let mut reader = content.read_from(0);
+        let mut first = vec![0; 1000];
+        reader.read_exact(&mut first).unwrap();
+        assert_eq!((&first[..4], first[44]), (&b"RIFF"[..], 7));
+        // The rest arrives once it is written, and also after the file moved.
+        go_on.send(()).unwrap();
+        let mut rest = Vec::new();
+        reader.read_to_end(&mut rest).unwrap();
+        assert_eq!(rest.len() as u64, 44 + 2 * BYTES_PER_SECOND - 1000);
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -495,7 +670,7 @@ mod tests {
         };
         let patience = Some(Duration::from_millis(50));
         assert_eq!(
-            listening.obtain(name.to_string(), patience, endless),
+            listening.obtain(name.to_string(), patience, None, endless),
             ListenState::Pending
         );
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -504,7 +679,7 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(
-            listening.obtain(name.to_string(), None, |_, _| false),
+            listening.obtain(name.to_string(), None, None, |_, _| false),
             ListenState::Pending
         );
         listening.stop();
@@ -526,12 +701,12 @@ mod tests {
         let listening = Listening::default();
         let mpv = Path::new("mpv");
         assert_eq!(
-            listening.get(mpv, Path::new("/gibt/es/nicht.mkv"), 1),
+            listening.get(mpv, Path::new("/gibt/es/nicht.mkv"), 1, 9.0),
             ListenState::None
         );
         listening.set_dir(std::env::temp_dir().join("audio-sync-route-listen-none"));
         assert_eq!(
-            listening.get(mpv, Path::new("/gibt/es/nicht.mkv"), 1),
+            listening.get(mpv, Path::new("/gibt/es/nicht.mkv"), 1, 9.0),
             ListenState::None
         );
         assert!(listening.open("0123456789abcdef.wav").is_none());

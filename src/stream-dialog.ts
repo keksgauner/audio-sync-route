@@ -33,6 +33,8 @@ function remember(addresses: string[]): void {
 export interface StreamDialog {
   /** Asks for one address per output. Resolves with at least one address, or null if cancelled. */
   askMany(): Promise<string[] | null>;
+  /** Asks for addresses for the pool. */
+  askPool(): Promise<string[] | null>;
   /** Asks for the address of one output. `current` is offered as the start value. */
   askOne(title: string, current: string): Promise<string | null>;
 }
@@ -104,7 +106,7 @@ export function createStreamDialog(dialog: HTMLDialogElement): StreamDialog {
     settle = null;
   });
 
-  function ask(heading: string, wantMany: boolean, start: string): Promise<string[] | null> {
+  function ask(heading: string, wantMany: boolean, start: string, hint = t('streamHint')): Promise<string[] | null> {
     if (dialog.open) return Promise.resolve(null);
     many = wantMany;
     result = null;
@@ -112,6 +114,7 @@ export function createStreamDialog(dialog: HTMLDialogElement): StreamDialog {
     area.hidden = !many;
     line.hidden = many;
     manyHint.hidden = !many;
+    manyHint.textContent = hint;
     label.htmlFor = field().id;
     errorText.textContent = '';
     field().value = start;
@@ -126,6 +129,7 @@ export function createStreamDialog(dialog: HTMLDialogElement): StreamDialog {
 
   return {
     askMany: () => ask(t('openStream'), true, remembered()),
+    askPool: () => ask(t('poolAddStreams'), true, '', t('poolStreamHint')),
     askOne: async (heading, current) => (await ask(heading, false, current))?.[0] ?? null,
   };
 }

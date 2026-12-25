@@ -3,6 +3,48 @@
 Changes per version, from the user's point of view. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- A pool above the outputs: every file and address is there once, with all its audio
+  tracks. Drag a track, or the whole entry, onto an output or onto the bar below for a new
+  output, or choose it under "More". Whatever is opened some other way appears there too.
+- Files can be dragged from the file manager into the window; they go into the pool.
+- "Allow uploads from the browser" in the settings: a phone or another computer can then
+  send audio and video files into the pool. Off at the start.
+- A log in the settings: what the app, mpv and yt-dlp report, with a filter for warnings
+  and errors. "Export log" writes it to a text file, earlier sessions included.
+- "Allow control from the browser" in the settings. Switched off, only the computer
+  controls playback; browsers can still watch and listen.
+- While a video of a site is fetched, the app shows how far it is, and opening can be
+  cancelled.
+- Further picture windows and waveforms also work with videos of sites.
+
+### Changed
+
+- A video of a site such as YouTube is fetched only once, by the app, for all outputs,
+  picture windows and browsers. If it has several languages, each is fetched once. It
+  plays while the rest is still arriving, and the last few videos are kept for next time.
+  The picture has at most 1080 lines.
+- Browsers can listen to files, videos and streams after a moment instead of only once
+  the whole sound is ready.
+- A browser on the remote control only watches and listens at first. "Take control"
+  lets it control playback.
+- The tiles for picture windows are in the picture's own place while it is detached.
+- Videos of sites are shown with their title.
+- Saved outputs include the pool.
+- "Link this device" shows a symbol for linked, connecting, not linked or no sound.
+
+### Fixed
+
+- Switching HTTPS on or off left open pages without an answer. They now move to the new
+  address by themselves, and switching no longer waits for running requests.
+- A linked browser that lost the connection or its sound stayed silent. It now links
+  again by itself.
+- A short hiccup of an output, for example with a stream, no longer unloads everything.
+- If a video cannot be fetched, the reason the site gives is shown.
+
 ## [1.3.0] - 2026-12-25
 
 ### Added

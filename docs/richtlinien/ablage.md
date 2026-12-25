@@ -36,22 +36,30 @@ Pfade werden nie fest eingetragen, sondern über die Pfad-Schnittstelle von Taur
 | Von der App geladene Programme (`tools/`: yt-dlp, unter Windows mpv) | `~/.local/share/de.keksgauner.audiosyncroute/` | `%APPDATA%\de.keksgauner.audiosyncroute\` |
 | Cache (z. B. berechnete Wellenformen) | `~/.cache/de.keksgauner.audiosyncroute/` | `%LOCALAPPDATA%\de.keksgauner.audiosyncroute\` |
 | Daten der Web-Ansicht (z. B. gemerkte Zoomstufe, Darstellung) | `~/.local/share/de.keksgauner.audiosyncroute/` | `%LOCALAPPDATA%\de.keksgauner.audiosyncroute\` |
+| Über den Browser hochgeladene Dateien (`uploads/`) | `~/.local/share/de.keksgauner.audiosyncroute/` | `%APPDATA%\de.keksgauner.audiosyncroute\` |
 | Protokolle | im Datenverzeichnis unter `logs/` | im Datenverzeichnis unter `logs\` |
 
 - Der Cache darf jederzeit gelöscht werden; die App baut ihn neu auf. Wellenformen
   liegen dort unter `waveforms/`, eine Datei je Quelle und Tonspur.
 - Unter `listen/` liegt der Ton für Browser, die mithören: je Quelle und Tonspur eine
   WAV-Datei, etwa 700 MB je Stunde. Diese Dateien gehören zur Sitzung: Beim Start der
-  App wird der Ordner geleert, und es bleiben höchstens drei Dateien liegen.
+  App wird der Ordner geleert, und es bleiben höchstens acht Dateien liegen, eine je Ausgabe.
 - Unter `pictures/` liegt das Bild von Streams für Browser. Es gilt dasselbe: beim Start
-  geleert, höchstens drei Dateien.
+  geleert, höchstens acht Dateien.
+- Unter `downloads/` liegen Videos von Videoportalen: je Video ein Ordner mit Bild, Ton je
+  Sprache und `video.json`. Sie bleiben über die Sitzung hinaus, die letzten vier; was
+  unfertig ist, entfernt die App beim Start.
+- Hochgeladene Dateien bleiben, bis der Anwender sie aus dem Pool nimmt; die App löscht
+  sie nicht von selbst. Unfertige (`.part`) entfernt sie beim Start.
+- Das Protokoll `app.log` wird ab 2 MB zu `app.old.log`. Zugangsdaten und Abfragen in
+  Adressen stehen nicht darin.
 - Die App schreibt nichts in ihr Installationsverzeichnis.
 
 ## Projektdateien
 
 - Der Anwender bestimmt den Speicherort. Endung: `.asproj`, Inhalt: JSON.
 - Die Datei hält den Aufbau der Ausgaben: je Ausgabe Name, Gerät, Lautstärke, Stumm, nur für Remote,
-  Versatz, Quelle und Tonspur, dazu welche die Haupttonspur ist.
+  Versatz, Quelle und Tonspur, dazu welche die Haupttonspur ist, und die Quellen im Pool.
 - Die Datei enthält ein Feld `version` für das Format. Ältere Versionen werden beim
   Öffnen umgewandelt, unbekannte neuere mit einer klaren Meldung abgelehnt.
 - Audiodateien werden nicht kopiert, sondern verwiesen: als Pfad relativ zur

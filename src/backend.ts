@@ -3,9 +3,10 @@
 // application serves on the same origin.
 
 import { Channel, invoke } from '@tauri-apps/api/core';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { commandError, getLanguage, t, type Language } from './i18n.ts';
-import type { AppInfo, BrowserPictureState, Clock, DirListing, ListenState, OutputDevice, PlayerState, RemoteInfo, Tools, Update, WaveformState } from './types.ts';
+import type { AppInfo, BrowserPictureState, Clock, DirListing, ListenState, LogEntry, OutputDevice, PlayerState, RemoteInfo, Tools, Update, WaveformState } from './types.ts';
 
 /** Position of an output in `PlayerState.slots`. */
 export type SlotIndex = number;
@@ -49,9 +50,15 @@ async function request<T>(route: Route, timeoutMs?: number): Promise<T> {
       headers: route.body ? { 'Content-Type': 'application/json' } : undefined,
       body: route.body ? JSON.stringify(route.body) : undefined,
       cache: 'no-store',
+      // HTTPS was switched on or off: the page has to move along, see below.
+      redirect: 'manual',
       signal: timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs),
     });
   } catch {
+    throw new ConnectionError();
+  }
+  if (response.type === 'opaqueredirect') {
+    location.protocol = location.protocol === 'https:' ? 'http:' : 'https:';
     throw new ConnectionError();
   }
   let text: string;
@@ -77,6 +84,9 @@ function call<T>(command: string, args: Record<string, unknown> | undefined, rou
 }
 
 const STATE_TIMEOUT_MS = 5000;
+/** A lost request must not keep a linked browser from asking again. */
+const CLOCK_TIMEOUT_MS = 3000;
+const LISTEN_TIMEOUT_MS = 10000;
 
 export function getState(): Promise<PlayerState> {
   // The app always answers this at once. Without a limit a lost network would go unnoticed for minutes.
@@ -189,17 +199,105 @@ export function setAllowPicture(allow: boolean): Promise<PlayerState> {
   return invokeCommand('set_allow_picture', { allow });
 }
 
+/** Desktop only. Allows or forbids browsers on the remote control to steer playback. */
+export function setAllowControl(allow: boolean): Promise<PlayerState> {
+  return invokeCommand('set_allow_control', { allow });
+}
+
+/** Desktop only. Allows or forbids browsers on the remote control to send files to this computer. */
+export function setAllowUpload(allow: boolean): Promise<PlayerState> {
+  return invokeCommand('set_allow_upload', { allow });
+}
+
+/** Adds files and stream addresses to the pool. Their tracks are found out in the background. */
+export function addToPool(sources: string[]): Promise<PlayerState> {
+  return call('add_to_pool', { sources }, { method: 'POST', path: '/api/pool', body: { sources } });
+}
+
+export function removeFromPool(item: number): Promise<PlayerState> {
+  return call('remove_from_pool', { item }, { method: 'DELETE', path: `/api/pool/${item}` });
+}
+
+/** Lets an output play an entry of the pool; without a track one that no other output plays. */
+export function assignFromPool(slot: SlotIndex, item: number, track: number | null): Promise<PlayerState> {
+  return call('assign_from_pool', { slot, item, track }, { method: 'PUT', path: `/api/slots/${slot}/pool`, body: { item, track } });
+}
+
+/** Browser only: sends a file from this device into the pool. `progress` gets the percent sent. */
+export function uploadFile(file: File, progress: (percent: number) => void, signal: AbortSignal): Promise<PlayerState> {
+  // `fetch` does not tell how much has been sent.
+  return new Promise((resolve, reject) => {
+    const sending = new XMLHttpRequest();
+    sending.open('POST', `/api/pool/upload?name=${encodeURIComponent(file.name)}`);
+    sending.upload.addEventListener('progress', (event) => {
+      if (event.lengthComputable && event.total > 0) progress(Math.floor((event.loaded * 100) / event.total));
+    });
+    sending.addEventListener('load', () => {
+      let payload: unknown;
+      try {
+        payload = JSON.parse(sending.responseText);
+      } catch {
+        payload = undefined;
+      }
+      if (sending.status === 200) resolve(payload as PlayerState);
+      else reject(new Error(errorText(payload) ?? t('httpError', { status: sending.status })));
+    });
+    sending.addEventListener('error', () => reject(new ConnectionError()));
+    sending.addEventListener('abort', () => reject(new Error(t('uploadCancelled'))));
+    signal.addEventListener('abort', () => sending.abort());
+    sending.send(file);
+  });
+}
+
+/** Desktop only. Tells of files dragged into the window from a file manager: whether they are over it, and their paths once dropped. */
+export function onFilesDropped(over: (inside: boolean) => void, dropped: (paths: string[]) => void): void {
+  void getCurrentWebview().onDragDropEvent(({ payload }) => {
+    over(payload.type === 'enter' || payload.type === 'over');
+    if (payload.type === 'drop') dropped(payload.paths);
+  });
+}
+
+/** Gives up opening a video that is still being fetched. */
+export function cancelDownload(): Promise<PlayerState> {
+  return call('cancel_download', undefined, { method: 'DELETE', path: '/api/download' });
+}
+
+/** Desktop only. The log's entries after the one with this `id`. */
+export function getLog(after: number): Promise<LogEntry[]> {
+  return invokeCommand('get_log', { after });
+}
+
+/** Desktop only. Notes an error of the window itself in the log. */
+export function logFromWindow(text: string): Promise<void> {
+  return invokeCommand('log_from_window', { text });
+}
+
+/** Desktop only. Lets the user say where to export the log to. Resolves with the path, or null if cancelled. */
+export async function pickLogToSave(): Promise<string | null> {
+  try {
+    const filters = [{ name: t('textFiles'), extensions: ['txt'] }];
+    return await save({ title: t('logExport'), defaultPath: 'audio-sync-route-log.txt', filters });
+  } catch (error) {
+    throw dialogError(error);
+  }
+}
+
+/** Desktop only. Writes the log to `path`. Resolves with the path written. */
+export function exportLog(path: string): Promise<string> {
+  return invokeCommand('export_log', { path });
+}
+
 /**
  * Browser only: the app's playback position right now, to play along with.
  * Naming the output and this browser lets the app count who is linked.
  */
 export function getClock(slot: SlotIndex, browser: string): Promise<Clock> {
-  return request({ method: 'GET', path: `/api/clock?slot=${slot}&browser=${encodeURIComponent(browser)}` });
+  return request({ method: 'GET', path: `/api/clock?slot=${slot}&browser=${encodeURIComponent(browser)}` }, CLOCK_TIMEOUT_MS);
 }
 
 /** Browser only: the sound of what an output plays, as a file. Written in the background. */
 export function getListen(slot: SlotIndex): Promise<ListenState> {
-  return request({ method: 'GET', path: `/api/slots/${slot}/listen` });
+  return request({ method: 'GET', path: `/api/slots/${slot}/listen` }, LISTEN_TIMEOUT_MS);
 }
 
 /** Sets the language of the interface for the window and the remote control. The desktop app remembers the choice. */
@@ -461,12 +559,12 @@ export function reset(): Promise<PlayerState> {
 
 /** Browser only: the app's playback position right now, without linking to an output. */
 export function getPlainClock(): Promise<Clock> {
-  return request({ method: 'GET', path: '/api/clock' });
+  return request({ method: 'GET', path: '/api/clock' }, CLOCK_TIMEOUT_MS);
 }
 
 /** Browser only: whether the picture is there. Asking makes the app fetch a stream's. */
 export function getPictureStatus(): Promise<BrowserPictureState> {
-  return request({ method: 'GET', path: '/api/picture/status' });
+  return request({ method: 'GET', path: '/api/picture/status' }, LISTEN_TIMEOUT_MS);
 }
 
 /** Browser only: where the film at `path` is to be had for a video element. */

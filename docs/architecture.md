@@ -63,6 +63,10 @@ Interface (src/, TypeScript)           same interface in the browser
 | `error.rs` | Error type with the messages for the user, German and English. |
 | `lang.rs` | The language of the interface: `de` or `en`. |
 | `links.rs` | Which browsers are currently linked to which output. |
+| `downloads.rs` | Videos of sites: asks yt-dlp once, fetches each part once into the cache, hands it to mpv while it grows. |
+| `pool.rs` | What there is to play, each source once with its tracks; files sent by browsers. |
+| `growing.rs` | Reading files that are still being written. |
+| `log.rs` | The log: in memory for the settings, in a file for the export. |
 | `listen.rs` | Sound for browsers that listen in: writing the audio track as a WAV file and keeping it ready; also fetches the picture of streams. |
 
 ## Language
@@ -94,6 +98,12 @@ for itself.
   in the background as with the waveform. `http.rs` serves it in parts (`Range`),
   each response in its own thread, so that a slow download does not hold up the
   remote control.
+- A browser does not wait for the whole file. mpv writes raw samples, and the app puts
+  the WAV header in front itself, because it knows the length from the film. The file is
+  handed out from its first second on; a reader that comes to the end of what is written
+  waits (`growing.rs`).
+- If the sound breaks off or the clock is not answered, the browser asks again by itself.
+  The sign at "Link this device" shows how it stands (`data-link` on the panel).
 - The browser plays the file with an `audio` element and keeps itself in time:
   it asks `/api/clock` twice a second, estimates the clock of the app from that (the
   fastest responses count) and compares it with its own position. It corrects small
@@ -125,8 +135,12 @@ for itself.
 
 Both are off at the start and are set only in the window of the app.
 
-- **HTTPS:** `tls.rs` accepts the encrypted connections and passes them on to the
-  HTTP server (`tiny_http`), which then listens only on `127.0.0.1`. The app does not use
+- **Front:** `tls.rs` always holds the port, with HTTPS or without, and passes the
+  connections on to the HTTP server (`tiny_http`), which listens only on `127.0.0.1`.
+  Dropping the front ends every connection at once; otherwise browsers would keep asking
+  over one that nobody answers any more. Whoever comes with `http` where it is `https`
+  now, or the other way round, gets a redirect (307), and an open page follows it.
+- **HTTPS:** The app does not use
   `tiny_http`'s own way to HTTPS, because it depends on an outdated version of `rustls`.
 - The app issues the certificate itself and keeps it, so that browsers do not warn anew
   every time. There is a new one before it expires (after a good two years) or when the
@@ -139,6 +153,43 @@ Both are off at the start and are set only in the window of the app.
 - **Login:** HTTP Basic with a name and a password. Only a
   hash (Argon2) is stored. Because the hash is deliberately expensive, `login.rs` remembers the last
   accepted login in memory.
+
+## Pool
+
+`pool.rs` lists every source once, whichever outputs use it; two entries are the same if
+their path or address is.
+
+- What is added is opened once by an mpv without picture and sound (`look_into`), so its
+  tracks are known before an output plays it. Videos of sites go through `downloads.rs`
+  and stay in the cache as long as they are in the pool.
+- `Inner::load` tells the pool of everything an output opens, so all ways of opening
+  end up there.
+- `Player::assign` puts an entry on an output. If the output plays that source already,
+  only the track changes and nothing is loaded again.
+- An entry an output plays cannot be removed. Nothing but files sent by a browser is
+  ever deleted from the disk.
+- A browser sends a file as the plain body of `POST /api/pool/upload`; `http.rs` writes it
+  to `uploads/` on a thread of its own. It needs `allow_control` and `allow_upload`. The
+  name is made safe, and only the endings of media files are taken. These files are back
+  in the pool after a restart, and a reset keeps them.
+- The page drags with pointer events (`src/pool.ts`), not with the browser's own drag and
+  drop: that does not work with a finger, nor in the window on Windows.
+
+## Who controls playback
+
+The window always controls it. `allow_control` in `settings.json` decides whether anyone
+else may: without it `http.rs` answers everything but `GET` with 403. If it is allowed,
+the page still only watches until "Take control" is pressed. That second step is kept by
+the page itself (`sessionStorage`); it guards against accidental taps and is no protection.
+
+## Log
+
+`log.rs` keeps the last 1000 entries for the settings and writes all of them to
+`logs/app.log`, which is put aside at 2 MB. It gets mpv's warnings
+(`request_log_messages`), what yt-dlp prints, errors of commands and of the window, and
+when the picture window is shown, hidden or detached. Credentials and queries are cut
+from addresses before anything is written, and the home folder becomes `~`. Only the
+window can read and export it.
 
 ## Programs the app relies on
 
@@ -215,19 +266,19 @@ The picture is therefore not part of the web page, but lies on top of it:
   toggle full screen, Esc leaves it, and closing brings the picture back into the app.
   The controls (`picture_window.rs`) lie as a separate GTK window on top of the picture and
   disappear three seconds after the last mouse movement.
-- While the picture is detached, the page shows a tile per picture window and one that
+- While the picture is detached, the page shows in its place a tile per picture window and one that
   opens a further window (`Player::add_picture`), for one more projector. Each is an mpv
   of its own without sound in its own window, playing the main track's file. It follows
   the main track like an output does, only by its picture's clock (`time-pos`) instead of
-  its sound's. At most four, files only: a stream would be fetched once more and need
-  not arrive at the same moment. A window the user closes simply goes; a new film on the
+  its sound's. At most four, for files and fetched videos only: another stream would be
+  fetched once more and need not arrive at the same moment. A window the user closes simply goes; a new film on the
   main track closes them all.
 - In the browser the picture is a silent video element (`src/browser-picture.ts`) that
   plays the main track's file from `/api/picture` and steers itself by `/api/clock`, with
   the same rules as a linked browser's sound (`src/listen.ts`). It is allowed on the
   computer (`allow_picture` in `settings.json`) and works for files the browser can
   decode; nothing is converted.
-- For a stream yt-dlp fetches the picture into the cache first (`Listening::get_picture`),
+- For a stream that is not a fetched video yt-dlp fetches the picture into the cache first (`Listening::get_picture`),
   because a browser may not or cannot open most streams itself. The page asks
   `/api/picture/status` until it is there.
 - In the settings the picture can be switched off (`show_video` in `settings.json`).
@@ -245,7 +296,24 @@ A source is a path or a stream address. `source.rs` allows only
 network protocols; mpv's own sources such as `av://` or `edl://` stay blocked,
 because the address can come from another computer through the remote control.
 
-Each output opens the stream itself, with its own connection. So that the outputs
+Pages of video sites are not opened by mpv but fetched by the app (`downloads.rs`),
+because sites soon refuse many requests for the same video:
+
+- yt-dlp is asked once what there is (`--dump-single-json`, with the user's own
+  configuration, for example for a login). `Plan::of` picks one picture of at most 1080
+  lines and the best sound of each language, at most eight. The downloads use that answer
+  (`--load-info-json`) and do not ask again.
+- Picture and sound stay separate files; mpv puts them together (`audio-add`). Outputs
+  other than the main one open only the sound.
+- mpv reads a file that is still growing from a small server on `127.0.0.1` with random
+  names. It can begin as soon as the start is there, if the length is known and the table of
+  contents comes first; otherwise the file is waited for.
+- This happens outside the player's lock, so playback goes on meanwhile.
+- The last four videos are kept in the cache, those in use always. One that nobody uses
+  any more is given up after a minute.
+- Live streams, direct addresses and what yt-dlp does not know go to mpv as described below.
+
+Each output opens any other stream itself, with its own connection. So that the outputs
 still mean the same time, mpv leaves the timestamps of the stream unchanged for
 streams (`--rebase-start-time=no`). Each output remembers at which time its
 piece of the stream begins (`start`) and where the zero point of its timeline lies (`base`).
@@ -256,6 +324,10 @@ The address can be a playlist. mpv then first reports the end of the list itself
 reason `redirect` and goes on to the first entry, which `load_file` waits for; the rest of
 the list is dropped (`playlist-clear`). The output keeps the address as entered and
 remembers the one mpv ended up at (`Slot::address`), so that browsers get the same video.
+
+An output is given up only if its mpv has ended, or has left eight commands in a row
+unanswered. A single late answer is noted in the log and playback goes on. While the main
+track waits for the network, the others wait with it.
 
 A stream counts as live as soon as its length keeps growing after loading. Playback
 then starts at the position from which all outputs have sound.

@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { currentChoice, outputsPlaying, parseChoice, poolChoices } from '../src/pool.ts';
+
+const film = { id: 3, path: '/a/film.mkv', fileName: 'film.mkv', status: 'ready', tracks: [{ id: 1 }, { id: 2 }] };
+const slots = [
+  { path: '/a/film.mkv', track: 2 },
+  { path: null, track: null },
+  { path: '/a/film.mkv', track: 1 },
+];
+
+test('outputsPlaying: by track, or any track of the entry', () => {
+  assert.deepEqual(outputsPlaying(slots, film.path, 2), [0]);
+  assert.deepEqual(outputsPlaying(slots, film.path, null), [0, 2]);
+  assert.deepEqual(outputsPlaying(slots, '/b', null), []);
+});
+
+test('poolChoices: every track of what is ready, and back again', () => {
+  const items = [film, { ...film, id: 4, status: 'loading', tracks: [] }];
+  const choices = poolChoices(items, (track) => `T${track.id}`);
+  assert.deepEqual(choices, [
+    { value: '3:1', label: 'film.mkv · T1' },
+    { value: '3:2', label: 'film.mkv · T2' },
+  ]);
+  assert.deepEqual(parseChoice(choices[1].value), { item: 3, track: 2 });
+  assert.equal(parseChoice(''), null);
+});
+
+test('currentChoice: what the output plays, if the pool has it', () => {
+  assert.equal(currentChoice([film], slots[0]), '3:2');
+  assert.equal(currentChoice([film], slots[1]), '');
+  assert.equal(currentChoice([], slots[0]), '');
+});

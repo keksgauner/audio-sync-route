@@ -7,18 +7,28 @@ export interface AudioTrack { id: number; lang: string | null; title: string | n
 export interface OutputDevice { name: string; description: string; preferred: boolean }
 /** `path` is a file path or a stream address; `fileName` is the short name to show for either. */
 /** `remoteOnly`: heard in linked browsers only, `device` is kept for later; `linked`: how many browsers are linked now. */
+/** `fetched`: a video the app fetches from its address once for all; it plays like a file. */
 /** `live`: a stream without a fixed end. */
 /** `name`: what the user called the output; without one it is "Ausgabe n" ("Output n"). */
-export interface SlotState { name: string | null; path: string | null; fileName: string | null; isStream: boolean; live: boolean; tracks: AudioTrack[]; track: number | null; device: string; volume: number; muted: boolean; remoteOnly: boolean; linked: number; hasVideo: boolean; duration: number | null; offsetMs: number; driftMs: number | null }
+export interface SlotState { name: string | null; path: string | null; fileName: string | null; isStream: boolean; fetched: boolean; live: boolean; tracks: AudioTrack[]; track: number | null; device: string; volume: number; muted: boolean; remoteOnly: boolean; linked: number; hasVideo: boolean; duration: number | null; offsetMs: number; driftMs: number | null }
 /**
  * `master`: place of the main output in `slots`; it sets the clock and shows the picture.
  * `volume`: the general volume, 0 to 100, on top of each output's own.
  * `live`: the main output plays a live stream without a fixed end; `duration` keeps growing then.
  */
+/**
+ * A file or address in the pool, there once however many outputs play it.
+ * `loading`: its tracks are not known yet. `uploaded`: sent by a browser, the app's own copy.
+ */
+export interface PoolItem { id: number; path: string; fileName: string; isStream: boolean; uploaded: boolean; status: 'loading' | 'ready' | 'failed'; error: string | null; tracks: AudioTrack[]; duration: number | null; hasVideo: boolean }
+/** A video on its way. `percent` is null while the site is asked; `waiting`: nothing plays from it yet. */
+export interface DownloadState { percent: number | null; waiting: boolean }
 /** A further window with the film's picture; `driftMs` is how far it is from the film. */
 export interface PictureWindow { id: number; driftMs: number | null }
 
-export interface PlayerState { slots: SlotState[]; master: number; volume: number; playing: boolean; position: number; duration: number; live: boolean; showVideo: boolean; showWaveform: boolean; language: Language; allowListening: boolean; allowPicture: boolean; pictures: PictureWindow[]; notice: string | null }
+export interface PlayerState { slots: SlotState[]; master: number; volume: number; playing: boolean; position: number; duration: number; live: boolean; showVideo: boolean; showWaveform: boolean; language: Language; allowListening: boolean; allowPicture: boolean; allowControl: boolean; allowUpload: boolean; pool: PoolItem[]; download: DownloadState | null; pictures: PictureWindow[]; notice: string | null }
+/** Desktop only. One line of the log; `time` in ms since 1970, `id` counts up. */
+export interface LogEntry { id: number; time: number; level: 'info' | 'warning' | 'error'; area: string; text: string }
 export interface DirEntry { name: string; path: string; isDir: boolean }
 export interface DirListing { path: string; parent: string | null; entries: DirEntry[] }
 export interface RemoteInfo { enabled: boolean; address: string; port: number; https: boolean; login: boolean; user: string; hasPassword: boolean; certificateFile: string | null; keyFile: string | null; addresses: string[]; urls: string[]; error: string | null }

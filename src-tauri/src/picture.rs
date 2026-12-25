@@ -103,6 +103,7 @@ mod linux {
     use std::sync::Arc;
 
     use super::Rect;
+    use crate::log;
     use crate::picture_window::OwnWindow;
     use crate::player::Player;
 
@@ -199,6 +200,14 @@ mod linux {
                 }
                 return;
             }
+            log::info(
+                "picture",
+                if detached {
+                    "detached"
+                } else {
+                    "back in the app"
+                },
+            );
             if detached {
                 attach_to_own(area);
             } else {
@@ -286,6 +295,9 @@ mod linux {
                 return;
             };
             if rect.is_empty() {
+                if area.picture.is_visible() {
+                    log::info("picture", "hidden");
+                }
                 area.picture.hide();
                 return;
             }
@@ -302,6 +314,10 @@ mod linux {
             ));
             area.picture.shape_combine_region(Some(&visible), 0, 0);
             if !area.picture.is_visible() {
+                log::info(
+                    "picture",
+                    format!("shown, {} x {}", rect.width, rect.height),
+                );
                 // Showing also puts it above the web UI.
                 area.picture.show();
             }

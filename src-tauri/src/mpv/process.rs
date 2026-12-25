@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::protocol::{Message, PROPERTY_UNAVAILABLE, encode_command, parse_message};
 use crate::error::{AppError, Result};
+use crate::log::{self, Level};
 
 /// How long mpv gets to open its IPC channel after starting.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
@@ -67,9 +68,63 @@ pub(crate) fn stream_args(ytdl: Option<&Path>) -> Vec<String> {
     args
 }
 
+/// What mpv needs to open a video the app fetches itself: its server on this
+/// machine answers only once the part asked for has arrived.
+pub(crate) fn fetched_args() -> Vec<String> {
+    vec!["--network-timeout=0".to_string(), "--ytdl=no".to_string()]
+}
+
+/// mpv has a proxy from the environment ask for addresses of this machine as
+/// well, which it cannot reach.
+pub(crate) fn reach_this_machine(command: &mut Command) {
+    let mut names = std::env::var("no_proxy").unwrap_or_default();
+    if !names.is_empty() {
+        names.push(',');
+    }
+    names.push_str("127.0.0.1");
+    command.env("no_proxy", names);
+}
+
 struct Connection {
     reader: BufReader<Box<dyn Read + Send>>,
     writer: Box<dyn Write + Send>,
+    /// What has arrived of the next line. Kept when mpv pauses in the middle
+    /// of one: thrown away, the rest of it would be taken for an answer.
+    line: Vec<u8>,
+}
+
+impl Connection {
+    fn new(reader: Box<dyn Read + Send>, writer: Box<dyn Write + Send>) -> Self {
+        Self {
+            reader: BufReader::new(reader),
+            writer,
+            line: Vec::new(),
+        }
+    }
+
+    /// The next message, without empty lines.
+    fn next(&mut self) -> Result<Message> {
+        loop {
+            // Without an end of line mpv is gone.
+            self.reader.read_until(b'\n', &mut self.line)?;
+            if self.line.last() != Some(&b'\n') {
+                return Err(AppError::Ipc(io::ErrorKind::UnexpectedEof.into()));
+            }
+            let line = std::mem::take(&mut self.line);
+            let line = String::from_utf8_lossy(&line);
+            if !line.trim().is_empty() {
+                return parse_message(line.trim());
+            }
+        }
+    }
+}
+
+/// The read timeout only means that mpv was quiet for a while.
+fn is_timeout(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+    )
 }
 
 #[cfg(unix)]
@@ -77,10 +132,7 @@ fn connect(path: &Path) -> io::Result<Connection> {
     let stream = std::os::unix::net::UnixStream::connect(path)?;
     stream.set_read_timeout(Some(REPLY_TIMEOUT))?;
     let reader = stream.try_clone()?;
-    Ok(Connection {
-        reader: BufReader::new(Box::new(reader)),
-        writer: Box::new(stream),
-    })
+    Ok(Connection::new(Box::new(reader), Box::new(stream)))
 }
 
 // A named pipe opens like a file. Reads and writes never overlap because every
@@ -92,10 +144,7 @@ fn connect(path: &Path) -> io::Result<Connection> {
         .write(true)
         .open(path)?;
     let reader = pipe.try_clone()?;
-    Ok(Connection {
-        reader: BufReader::new(Box::new(reader)),
-        writer: Box::new(pipe),
-    })
+    Ok(Connection::new(Box::new(reader), Box::new(pipe)))
 }
 
 fn ipc_path() -> PathBuf {
@@ -119,7 +168,14 @@ pub struct Mpv {
     connection: Connection,
     next_request: u64,
     ipc_path: PathBuf,
+    /// What the log calls it.
+    label: String,
+    /// Commands in a row it did not answer in time.
+    misses: u32,
 }
+
+/// An mpv that lets this many commands in a row go unanswered is given up.
+const MAX_MISSES: u32 = 8;
 
 impl Mpv {
     /// Starts mpv idle and paused, with `args` on top of the options every
@@ -144,6 +200,7 @@ impl Mpv {
         if args.iter().any(|arg| arg.starts_with("--wid=")) {
             command.env_remove("WAYLAND_DISPLAY");
         }
+        reach_this_machine(&mut command);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -175,7 +232,44 @@ impl Mpv {
             connection,
             next_request: 0,
             ipc_path,
+            label: "mpv".to_string(),
+            misses: 0,
         })
+    }
+
+    /// Has mpv's warnings written to the log, under `label`.
+    pub fn log_as(&mut self, label: String) {
+        self.label = label;
+        // An mpv that cannot do this still plays.
+        let _ = self.command(&[json!("request_log_messages"), json!("warn")]);
+    }
+
+    /// Whether the player is gone for good after `error`, and not just slow
+    /// to answer or unwilling to do one thing. Notes the reason in the log.
+    pub fn is_gone(&mut self, error: &AppError) -> bool {
+        if let Ok(Some(status)) = self.child.try_wait() {
+            // Closing its window ends mpv without a fault.
+            let level = if status.success() {
+                Level::Info
+            } else {
+                Level::Error
+            };
+            log::add(level, &self.label, &format!("mpv has ended: {status}"));
+            return true;
+        }
+        let broken = matches!(error, AppError::Ipc(cause) if !is_timeout(cause));
+        let gone = broken || self.misses >= MAX_MISSES;
+        if gone {
+            log::error(&self.label, format!("mpv is given up: {error}"));
+        } else {
+            log::warning(&self.label, format!("no usable answer from mpv: {error}"));
+        }
+        gone
+    }
+
+    fn note(&self, error: bool, text: &str) {
+        let level = if error { Level::Error } else { Level::Warning };
+        log::add(level, &self.label, text);
     }
 
     /// Sends one command and waits for its answer.
@@ -186,22 +280,21 @@ impl Mpv {
             .writer
             .write_all(encode_command(request_id, args).as_bytes())?;
         self.connection.writer.flush()?;
-        let mut line = String::new();
         loop {
-            line.clear();
-            if self.connection.reader.read_line(&mut line)? == 0 {
-                return Err(AppError::Ipc(io::ErrorKind::UnexpectedEof.into()));
-            }
-            if line.trim().is_empty() {
-                continue;
-            }
-            match parse_message(line.trim())? {
+            let message = self.connection.next().inspect_err(|error| {
+                if matches!(error, AppError::Ipc(cause) if is_timeout(cause)) {
+                    self.misses += 1;
+                }
+            })?;
+            match message {
                 Message::Reply {
                     request_id: id,
                     result,
                 } if id == request_id => {
+                    self.misses = 0;
                     return result.map_err(AppError::Mpv);
                 }
+                Message::Log { error, text } => self.note(error, &text),
                 // Events and answers to abandoned requests.
                 _ => {}
             }
@@ -214,30 +307,15 @@ impl Mpv {
     /// answer are dropped.
     pub fn wait_for_event(&mut self, names: &[&str], timeout: Duration) -> Result<Option<String>> {
         let deadline = Instant::now() + timeout;
-        let mut line = String::new();
         while Instant::now() < deadline {
-            line.clear();
-            match self.connection.reader.read_line(&mut line) {
-                Ok(0) => return Err(AppError::Ipc(io::ErrorKind::UnexpectedEof.into())),
-                Ok(_) => {}
-                // The read timeout only means mpv was quiet for a while.
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                    ) =>
-                {
-                    continue;
+            match self.connection.next() {
+                Err(AppError::Ipc(error)) if is_timeout(&error) => {}
+                Err(error) => return Err(error),
+                Ok(Message::Event { name }) if names.contains(&name.as_str()) => {
+                    return Ok(Some(name));
                 }
-                Err(e) => return Err(AppError::Ipc(e)),
-            }
-            if line.trim().is_empty() {
-                continue;
-            }
-            if let Message::Event { name } = parse_message(line.trim())?
-                && names.contains(&name.as_str())
-            {
-                return Ok(Some(name));
+                Ok(Message::Log { error, text }) => self.note(error, &text),
+                Ok(_) => {}
             }
         }
         Ok(None)
@@ -284,5 +362,47 @@ impl Drop for Mpv {
         if cfg!(unix) {
             let _ = std::fs::remove_file(&self.ipc_path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Gives its pieces one by one and is quiet for a while between them.
+    struct Halting(Vec<Option<&'static [u8]>>);
+
+    impl Read for Halting {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            match self.0.pop() {
+                Some(Some(piece)) => {
+                    buffer[..piece.len()].copy_from_slice(piece);
+                    Ok(piece.len())
+                }
+                Some(None) => Err(io::ErrorKind::WouldBlock.into()),
+                None => Ok(0),
+            }
+        }
+    }
+
+    #[test]
+    fn an_answer_that_arrives_in_two_halves_is_put_together() {
+        let pieces = vec![
+            Some(&b"rror\":\"success\"}\n"[..]),
+            None,
+            Some(&b"\n{\"request_id\":3,\"e"[..]),
+        ];
+        let mut connection = Connection::new(Box::new(Halting(pieces)), Box::new(io::sink()));
+        let quiet = connection.next().unwrap_err();
+        assert!(matches!(quiet, AppError::Ipc(error) if is_timeout(&error)));
+        assert_eq!(
+            connection.next().unwrap(),
+            Message::Reply {
+                request_id: 3,
+                result: Ok(Value::Null)
+            }
+        );
+        let gone = connection.next().unwrap_err();
+        assert!(matches!(gone, AppError::Ipc(error) if !is_timeout(&error)));
     }
 }

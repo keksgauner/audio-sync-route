@@ -22,6 +22,8 @@ pub enum Message {
     },
     /// Something mpv sends unasked, e.g. `file-loaded` or `end-file`.
     Event { name: String },
+    /// Something for the log, already cut to what mpv was asked for.
+    Log { error: bool, text: String },
     /// The address was only a list; mpv goes on to its first entry by itself.
     Redirect,
 }
@@ -36,6 +38,13 @@ pub fn parse_message(line: &str) -> Result<Message> {
             .unwrap_or_default();
         if name == "end-file" && value.get("reason").and_then(Value::as_str) == Some("redirect") {
             return Ok(Message::Redirect);
+        }
+        if name == "log-message" {
+            let part = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default();
+            return Ok(Message::Log {
+                error: matches!(part("level"), "error" | "fatal"),
+                text: format!("{}: {}", part("prefix"), part("text").trim()),
+            });
         }
         return Ok(Message::Event {
             name: name.to_string(),
@@ -231,6 +240,20 @@ mod tests {
                 .unwrap(),
             Message::Event {
                 name: "property-change".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn what_mpv_warns_of_is_for_the_log() {
+        assert_eq!(
+            parse_message(
+                r#"{"event":"log-message","prefix":"ffmpeg","level":"error","text":"No route\n"}"#
+            )
+            .unwrap(),
+            Message::Log {
+                error: true,
+                text: "ffmpeg: No route".to_string()
             }
         );
     }

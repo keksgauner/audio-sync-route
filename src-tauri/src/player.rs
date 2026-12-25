@@ -5,7 +5,9 @@
 //! clock. At first that is output 1; the user can choose another. Every other
 //! output follows the master's audio clock (see `sync`).
 
+use std::collections::HashMap;
 use std::fs::File;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -15,15 +17,19 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::downloads::{Download, DownloadState, Downloads};
 use crate::error::{AppError, Result};
+use crate::growing::{self, Content};
 use crate::lang::Lang;
 use crate::links::Links;
-use crate::listen::{ListenState, Listening};
-use crate::mpv::process::{Mpv, locate_binary, stream_args};
+use crate::listen::{ListenState, Listening, fetched_type};
+use crate::log;
+use crate::mpv::process::{Mpv, fetched_args, locate_binary, stream_args};
 use crate::mpv::protocol::{
     AUTO_DEVICE, AudioTrack, NO_DEVICE, OutputDevice, has_video, mpv_device, parse_audio_tracks,
     parse_devices,
 };
+use crate::pool::{Contents, Look, Pool, PoolItem};
 use crate::setup::{OutputSetup, Setup};
 use crate::source::Source;
 use crate::sync::{Correction, SEEK_LEAD, correction, follower_active, follower_target};
@@ -137,6 +143,9 @@ struct Slot {
     /// A name the user gave this output; without one it is "Ausgabe n".
     name: Option<String>,
     source: Option<Source>,
+    /// The video behind `source`, if the app fetches it itself. It is played
+    /// like a file then.
+    fetched: Option<Arc<Download>>,
     /// The address mpv ended up at: the first video, if `source` is a playlist.
     address: Option<String>,
     track: Option<i64>,
@@ -175,6 +184,7 @@ impl Slot {
         Self {
             name: None,
             source: None,
+            fetched: None,
             address: None,
             track: None,
             // Nothing sounds anywhere until a device is chosen for it.
@@ -223,8 +233,10 @@ impl Slot {
         })
     }
 
+    /// Whether it plays from the network, with all that comes with it. Not so
+    /// for a video the app fetches.
     fn is_stream(&self) -> bool {
-        self.source.as_ref().is_some_and(Source::is_stream)
+        self.fetched.is_none() && self.source.as_ref().is_some_and(Source::is_stream)
     }
 
     /// What to call this output in a message; `index` is its place in the list.
@@ -267,8 +279,13 @@ impl Slot {
         SlotState {
             name: self.name.clone(),
             path: self.source.as_ref().map(Source::text),
-            file_name: self.source.as_ref().map(Source::name),
-            is_stream: self.is_stream(),
+            file_name: self
+                .fetched
+                .as_ref()
+                .and_then(|video| video.title.clone())
+                .or_else(|| self.source.as_ref().map(Source::name)),
+            is_stream: self.source.as_ref().is_some_and(Source::is_stream),
+            fetched: self.fetched.is_some(),
             live: self.live,
             address: self.address.clone(),
             tracks: self.tracks.clone(),
@@ -295,7 +312,10 @@ pub struct SlotState {
     pub path: Option<String>,
     /// A short name for display.
     pub file_name: Option<String>,
+    /// It comes from an address.
     pub is_stream: bool,
+    /// The app fetches it from that address once for all, and it plays like a file.
+    pub fetched: bool,
     /// A stream without a fixed end.
     pub live: bool,
     /// For a stream the address mpv ended up at, see `Slot::address`.
@@ -323,7 +343,7 @@ impl SlotState {
     /// browser: a live one has no end.
     fn finite_stream(&self) -> Option<&str> {
         let ends = self.duration.is_some_and(|duration| duration > 0.0);
-        if !self.is_stream || self.live || !ends {
+        if !self.is_stream || self.fetched || self.live || !ends {
             return None;
         }
         self.address.as_deref()
@@ -376,6 +396,14 @@ pub struct PlayerState {
     pub allow_listening: bool,
     /// Whether browsers on the remote control may show the film's picture.
     pub allow_picture: bool,
+    /// Whether browsers on the remote control may steer playback.
+    pub allow_control: bool,
+    /// Whether browsers on the remote control may send files to this machine.
+    pub allow_upload: bool,
+    /// What there is to play, each file and address once.
+    pub pool: Vec<PoolItem>,
+    /// A video that is being fetched, if any.
+    pub download: Option<DownloadState>,
     /// The further picture windows that are open.
     pub pictures: Vec<PictureState>,
     /// When `position` was true; the clock for listening browsers runs on from there.
@@ -425,6 +453,10 @@ struct Inner {
     language: Lang,
     allow_listening: bool,
     allow_picture: bool,
+    allow_control: bool,
+    allow_upload: bool,
+    pool: Pool,
+    downloads: Downloads,
     /// When `position` was set last.
     position_at: Instant,
     playing: bool,
@@ -443,12 +475,29 @@ fn set_speed(mpv: &mut Mpv, current: &mut f64, speed: f64) -> Result<()> {
 /// Sends `loadfile` and waits for mpv to say how it went. Gives the file's
 /// length in seconds, or `None` if the file did not load.
 fn load_file(mpv: &mut Mpv, source: &str, timeout: Duration) -> Result<Option<f64>> {
+    load_file_unless(mpv, source, timeout, &|| false)
+}
+
+/// Like `load_file`, but gives up as soon as `stopped` says so.
+fn load_file_unless(
+    mpv: &mut Mpv,
+    source: &str,
+    timeout: Duration,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Option<f64>> {
+    const STEP: Duration = Duration::from_millis(100);
     mpv.command(&[json!("loadfile"), json!(source)])?;
-    if mpv
-        .wait_for_event(&["file-loaded", "end-file"], timeout)?
-        .as_deref()
-        != Some("file-loaded")
-    {
+    let deadline = Instant::now() + timeout;
+    let event = loop {
+        let event = mpv.wait_for_event(&["file-loaded", "end-file"], STEP)?;
+        if event.is_some() || Instant::now() > deadline {
+            break event;
+        }
+        if stopped() {
+            return Err(AppError::Cancelled);
+        }
+    };
+    if event.as_deref() != Some("file-loaded") {
         return Ok(None);
     }
     // Out of a list only the first entry is played; without this mpv would go
@@ -464,6 +513,103 @@ fn load_file(mpv: &mut Mpv, source: &str, timeout: Duration) -> Result<Option<f6
             return Ok(Some(0.0));
         }
         thread::sleep(POLL);
+    }
+}
+
+/// Opens a video the app fetches in `mpv`; gives its length in seconds.
+fn open_fetched(
+    mpv: &mut Mpv,
+    downloads: &Downloads,
+    download: &Download,
+    picture: bool,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Option<f64>> {
+    let (first, further) = download.files(picture);
+    let location = downloads.location(first)?;
+    let Some(duration) = load_file_unless(mpv, &location, STREAM_LOAD_TIMEOUT, stopped)? else {
+        return Ok(None);
+    };
+    for part in further {
+        let location = downloads.location(part)?;
+        let lang = part.lang.clone().unwrap_or_default();
+        mpv.command(&[
+            json!("audio-add"),
+            json!(location),
+            json!("auto"),
+            json!(""),
+            json!(lang),
+        ])?;
+    }
+    Ok(Some(duration))
+}
+
+/// What the source open in `mpv` holds, `video` being the one behind it.
+fn read_contents(mpv: &mut Mpv, duration: f64, video: Option<&Arc<Download>>) -> Result<Contents> {
+    let track_list = mpv.get("track-list")?.unwrap_or(Value::Null);
+    let mut tracks = parse_audio_tracks(&track_list);
+    if let Some(video) = video {
+        // The first file's own language is not always written into it.
+        for track in &mut tracks {
+            if let Some((part, _)) = video.sound(track.id)
+                && track.lang.is_none()
+            {
+                track.lang.clone_from(&part.lang);
+            }
+        }
+    }
+    Ok(Contents {
+        tracks,
+        duration,
+        has_video: video.map_or_else(|| has_video(&track_list), |video| video.has_video),
+        video: video.cloned(),
+    })
+}
+
+/// Finds out what is in a source, with a player that neither shows nor sounds.
+fn look_into(
+    binary: &Path,
+    ytdl: Option<PathBuf>,
+    downloads: &Downloads,
+    source: &Source,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Contents> {
+    let video = match source {
+        Source::Stream(url) => downloads.obtain(url, ytdl.clone())?,
+        Source::File(_) => None,
+    };
+    let mut args = ["--vo=null", "--ao=null", "--audio-display=no"]
+        .map(String::from)
+        .to_vec();
+    if video.is_some() {
+        args.extend(fetched_args());
+    } else if source.is_stream() {
+        args.extend(stream_args(ytdl.as_deref()));
+    }
+    let mut mpv = Mpv::spawn(binary, &args)?;
+    mpv.log_as("mpv pool".to_string());
+    let opened = match (&video, source.is_stream()) {
+        (Some(video), _) => open_fetched(&mut mpv, downloads, video, true, stopped)?,
+        (None, true) => {
+            load_file_unless(&mut mpv, &source.location(), STREAM_LOAD_TIMEOUT, stopped)?
+        }
+        (None, false) => load_file_unless(&mut mpv, &source.location(), LOAD_TIMEOUT, stopped)?,
+    };
+    let Some(duration) = opened else {
+        return Err(failure(source));
+    };
+    let contents = read_contents(&mut mpv, duration, video.as_ref())?;
+    if contents.tracks.is_empty() {
+        return Err(AppError::NoAudio(source.name()));
+    }
+    Ok(contents)
+}
+
+/// Why a source did not open.
+fn failure(source: &Source) -> AppError {
+    if source.is_stream() {
+        AppError::StreamFailed(source.name())
+    } else {
+        AppError::Unreadable(source.text())
     }
 }
 
@@ -600,7 +746,7 @@ impl Inner {
         }
     }
 
-    fn spawn_args(&self, index: usize, source: &Source) -> Vec<String> {
+    fn spawn_args(&self, index: usize, source: &Source, fetched: bool) -> Vec<String> {
         let slot = &self.slots[index];
         let video = index == self.master && self.show_video;
         let mut args = vec![
@@ -630,7 +776,9 @@ impl Inner {
                 .map(String::from),
             );
         }
-        if source.is_stream() {
+        if fetched {
+            args.extend(fetched_args());
+        } else if source.is_stream() {
             // Keep the stream's own timestamps, see `Slot::start`.
             args.push("--rebase-start-time=no".to_string());
             args.extend(stream_args(self.options.ytdl.as_deref()));
@@ -696,10 +844,19 @@ impl Inner {
     /// Loads a source into an output. A player that answered too late, which
     /// can happen on the first start with a picture, gets a second try.
     fn load(&mut self, index: usize, source: &Source, wanted_track: Option<i64>) -> Result<()> {
-        match self.load_once(index, source, wanted_track) {
-            Err(AppError::Ipc(_)) => self.load_once(index, source, wanted_track),
-            outcome => outcome,
+        self.check_slot(index)?;
+        // The old choice must not count as taken when the same output reloads.
+        let track = self.slots[index].track.take();
+        let mut outcome = self.load_once(index, source, wanted_track);
+        if let Err(AppError::Ipc(error)) = &outcome {
+            log::warning("player", format!("opening once more after: {error}"));
+            outcome = self.load_once(index, source, wanted_track);
         }
+        if outcome.is_err() {
+            // The output goes on with what it had.
+            self.slots[index].track = track;
+        }
+        outcome
     }
 
     fn load_once(
@@ -708,34 +865,50 @@ impl Inner {
         source: &Source,
         wanted_track: Option<i64>,
     ) -> Result<()> {
-        self.check_slot(index)?;
         self.pause_all();
         if index == self.master {
             // They showed the film that goes now.
             self.close_pictures();
         }
-        // The old choice must not count as taken when the same output reloads.
-        self.slots[index].track = None;
         let shown = source.name();
         let timeout = if source.is_stream() {
             STREAM_LOAD_TIMEOUT
         } else {
             LOAD_TIMEOUT
         };
-        let mut mpv = Mpv::spawn(&self.options.binary, &self.spawn_args(index, source))?;
-        let Some(duration) = load_file(&mut mpv, &source.location(), timeout)? else {
-            return Err(if source.is_stream() {
-                AppError::StreamFailed(shown)
-            } else {
-                AppError::Unreadable(source.text())
-            });
+        let fetched = match source {
+            Source::Stream(url) => self.downloads.known(url),
+            Source::File(_) => None,
         };
-        let start = if source.is_stream() {
+        let is_stream = source.is_stream() && fetched.is_none();
+        log::info(
+            "player",
+            format!(
+                "output {} opens {}{}",
+                index + 1,
+                source.text(),
+                if fetched.is_some() { " (fetched)" } else { "" }
+            ),
+        );
+        let args = self.spawn_args(index, source, fetched.is_some());
+        let mut mpv = Mpv::spawn(&self.options.binary, &args)?;
+        mpv.log_as(format!("mpv {}", index + 1));
+        let opened = match &fetched {
+            Some(download) => {
+                let picture = index == self.master;
+                open_fetched(&mut mpv, &self.downloads, download, picture, &|| false)?
+            }
+            None => load_file(&mut mpv, &source.location(), timeout)?,
+        };
+        let Some(duration) = opened else {
+            return Err(failure(source));
+        };
+        let start = if is_stream {
             mpv.get_f64("demuxer-start-time")?.unwrap_or(0.0)
         } else {
             0.0
         };
-        let address = if source.is_stream() {
+        let address = if is_stream {
             let path = mpv.get("path")?;
             path.and_then(|path| Source::parse(path.as_str()?).ok())
                 .filter(Source::is_stream)
@@ -743,12 +916,11 @@ impl Inner {
         } else {
             None
         };
-        let track_list = mpv.get("track-list")?.unwrap_or(Value::Null);
-        let tracks = parse_audio_tracks(&track_list);
+        let contents = read_contents(&mut mpv, duration, fetched.as_ref())?;
         let preferred = mpv.get("aid")?.and_then(|id| id.as_i64());
         let track = wanted_track
-            .filter(|id| tracks.iter().any(|t| t.id == *id))
-            .or_else(|| self.default_track(index, source, &tracks, preferred));
+            .filter(|id| contents.tracks.iter().any(|t| t.id == *id))
+            .or_else(|| self.default_track(index, source, &contents.tracks, preferred));
         let Some(track) = track else {
             return Err(AppError::NoAudio(shown));
         };
@@ -759,14 +931,16 @@ impl Inner {
         slot.source = Some(source.clone());
         slot.address = address;
         slot.track = Some(track);
-        slot.has_video = has_video(&track_list);
-        slot.tracks = tracks;
+        slot.has_video = contents.has_video;
+        slot.fetched = fetched;
+        slot.tracks.clone_from(&contents.tracks);
         slot.duration = Some(duration);
         slot.start = start;
         slot.live = false;
         slot.speed = 1.0;
         slot.drift_ms = None;
         slot.mpv = Some(mpv);
+        self.pool.remember(source, contents);
         self.rebase();
         if index == self.master {
             self.set_position(0.0);
@@ -896,6 +1070,9 @@ impl Inner {
         };
         let paused = master.get_bool("pause")?.unwrap_or(true);
         let ended = master.get_bool("eof-reached")?.unwrap_or(false);
+        // While it waits for the network the others wait with it. They would
+        // run ahead and be sent back over and over.
+        let waits = master.get_bool("paused-for-cache")?.unwrap_or(false);
         // The audio clock is finer than `time-pos`, which only moves once per video frame.
         let position = match plausible(master.get_f64("audio-pts")?, master_start) {
             Some(position) => position - master_base,
@@ -913,7 +1090,7 @@ impl Inner {
             slot.drift_ms = None;
             slot.refresh_duration();
             let target = follower_target(position, slot.offset_ms);
-            let active = playing && slot.covers(target);
+            let active = playing && !waits && slot.covers(target);
             let base = slot.base;
             let Some(follower) = slot.mpv.as_mut() else {
                 continue;
@@ -934,6 +1111,7 @@ impl Inner {
                         slot.settle_until = Instant::now() + SETTLE;
                     }
                 }
+                Err(error) if !follower.is_gone(&error) => {}
                 Err(_) => {
                     slot.unload();
                     let label = slot.label(index, language);
@@ -953,12 +1131,13 @@ impl Inner {
                 "time-pos",
                 &mut picture.speed,
                 master_base,
-                playing,
+                playing && !waits,
                 position,
                 now < picture.settle_until,
             );
-            let Ok(outcome) = outcome else {
-                return false;
+            let outcome = match outcome {
+                Ok(outcome) => outcome,
+                Err(error) => return !picture.mpv.is_gone(&error),
             };
             picture.drift_ms = outcome.drift.map(|seconds| seconds * 1000.0);
             if outcome.sought {
@@ -973,12 +1152,24 @@ impl Inner {
     }
 
     fn tick(&mut self) {
+        if let Some(why) = self.downloads.take_broken() {
+            self.notice = Some(AppError::SiteFailed(why).message(self.language));
+        }
         if self.slots[self.master].mpv.is_none() {
             // Without the film there is nothing for them to show.
             self.close_pictures();
             return;
         }
-        if self.sync_step().is_err() {
+        if let Err(error) = self.sync_step() {
+            let master = self.master;
+            if self.slots[master]
+                .mpv
+                .as_mut()
+                .is_some_and(|mpv| !mpv.is_gone(&error))
+            {
+                // Only slow: the next step may find it well again.
+                return;
+            }
             // The master is gone, usually because its window was closed.
             for slot in &mut self.slots {
                 slot.unload();
@@ -1012,9 +1203,13 @@ impl Inner {
             return Err(AppError::NoPicture);
         };
         // A stream would be fetched once more and need not arrive at the same moment.
-        if source.is_stream() || !self.show_video {
+        if main.is_stream() || !self.show_video {
             return Err(AppError::NoPicture);
         }
+        let location = match main.fetched.as_ref().and_then(|video| video.picture()) {
+            Some(part) => self.downloads.location(part)?,
+            None => source.location(),
+        };
         let id = self.next_picture;
         let title = self.language.pick("Bild", "Picture");
         let mut args: Vec<String> = [
@@ -1028,9 +1223,13 @@ impl Inner {
         .map(String::from)
         .to_vec();
         args.push(format!("--title=Video Audio Sync Route – {title} {id}"));
+        if main.fetched.is_some() {
+            args.extend(fetched_args());
+        }
         args.extend(self.options.extra_args.iter().cloned());
         let mut mpv = Mpv::spawn(&self.options.binary, &args)?;
-        if load_file(&mut mpv, &source.location(), LOAD_TIMEOUT)?.is_none() {
+        mpv.log_as(format!("picture {id}"));
+        if load_file(&mut mpv, &location, LOAD_TIMEOUT)?.is_none() {
             return Err(AppError::Unreadable(source.text()));
         }
         for (key, command) in [
@@ -1086,6 +1285,10 @@ impl Inner {
             language: self.language,
             allow_listening: self.allow_listening,
             allow_picture: self.allow_picture,
+            allow_control: self.allow_control,
+            allow_upload: self.allow_upload,
+            pool: self.pool.state(self.language),
+            download: self.downloads.state(),
             pictures: self
                 .pictures
                 .iter()
@@ -1115,6 +1318,10 @@ pub struct Player {
     listening: Listening,
     /// The pictures of streams, fetched for browsers.
     stream_pictures: Listening,
+    /// Videos of sites, fetched once for everybody. Shared with `Inner`.
+    downloads: Downloads,
+    /// Shared with `Inner`.
+    pool: Pool,
     /// Shared with `Inner`, so that noting a browser never waits for a source that loads.
     links: Arc<Mutex<Links>>,
 }
@@ -1159,6 +1366,8 @@ impl Player {
         let ytdl = options.ytdl.clone();
         let slots = fresh_slots();
         let links = Arc::new(Mutex::new(Links::default()));
+        let downloads = Downloads::default();
+        let pool = Pool::default();
         let inner = Arc::new(Mutex::new(Inner {
             links: Arc::clone(&links),
             pictures: Vec::new(),
@@ -1175,6 +1384,10 @@ impl Player {
             allow_listening: false,
             // Neither does the film.
             allow_picture: false,
+            allow_control: true,
+            allow_upload: false,
+            pool: pool.clone(),
+            downloads: downloads.clone(),
             position_at: Instant::now(),
             playing: false,
             position: 0.0,
@@ -1204,6 +1417,8 @@ impl Player {
             waveforms: Waveforms::default(),
             listening: Listening::default(),
             stream_pictures: Listening::default(),
+            downloads,
+            pool,
             links,
         })
     }
@@ -1214,14 +1429,21 @@ impl Player {
         // Also after a failure: part of the action may have taken effect.
         let state = inner.state();
         publish(&self.snapshot, state.clone());
+        if let Err(error) = &outcome {
+            log::error("player", error.message(Lang::En));
+        }
         outcome.map(|_| state)
     }
 
     pub fn state(&self) -> PlayerState {
-        self.snapshot
+        let mut state = self
+            .snapshot
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+            .clone();
+        // Goes on while a source is being loaded.
+        state.pool = self.pool.state(state.language);
+        state
     }
 
     fn options(&self) -> MpvOptions {
@@ -1236,7 +1458,103 @@ impl Player {
     /// Like `load`, for what a user entered: a path or a stream address.
     pub fn open(&self, slot: usize, source: &str) -> Result<PlayerState> {
         let source = Source::parse(source)?;
+        // Held until it is loaded, so that it counts as in use.
+        let _video = self.fetch(&source)?;
         self.with(|inner| inner.load(slot, &source, None))
+    }
+
+    /// How the pool finds out what is in a source.
+    fn look(&self) -> Look {
+        let (binary, ytdl) = (self.binary(), self.ytdl());
+        let downloads = self.downloads.clone();
+        Arc::new(move |source, stopped| {
+            look_into(&binary, ytdl.clone(), &downloads, source, stopped)
+        })
+    }
+
+    /// Adds files and stream addresses to the pool. No output plays them yet;
+    /// their tracks are found out in the background.
+    pub fn add_to_pool(&self, sources: &[String]) -> Result<PlayerState> {
+        let sources = sources
+            .iter()
+            .map(|source| Source::parse(source))
+            .collect::<Result<Vec<_>>>()?;
+        self.pool.add(sources, &self.look())?;
+        Ok(self.state())
+    }
+
+    /// Takes an entry out of the pool, if no output plays it.
+    pub fn remove_from_pool(&self, item: u32) -> Result<PlayerState> {
+        let state = self.state();
+        self.pool.remove(item, |source| {
+            let text = source.text();
+            state
+                .slots
+                .iter()
+                .any(|slot| slot.path.as_deref() == Some(&text))
+        })?;
+        Ok(self.state())
+    }
+
+    /// Lets an output play an entry of the pool: `track` of it, or else one
+    /// that no other output plays. Another output's playback goes on.
+    pub fn assign(&self, slot: usize, item: u32, track: Option<i64>) -> Result<PlayerState> {
+        let (source, tracks) = self.pool.ready(item)?;
+        if let Some(track) = track
+            && !tracks.iter().any(|known| known.id == track)
+        {
+            return Err(AppError::BadTrack(track));
+        }
+        let state = self.state();
+        let output = state.slots.get(slot).ok_or(AppError::BadSlot(slot))?;
+        if output.path.as_deref() == Some(&source.text()) {
+            // It is loaded there already; only the track can differ.
+            return track.map_or(Ok(state), |track| self.set_track(slot, track));
+        }
+        let _video = self.fetch(&source)?;
+        self.with(|inner| {
+            let goes_on = inner.playing && slot != inner.master;
+            let loaded = inner.load(slot, &source, track);
+            if goes_on {
+                inner.play()?;
+            }
+            loaded
+        })
+    }
+
+    /// Where files that browsers send are kept.
+    pub fn set_upload_dir(&self, dir: PathBuf) -> Result<()> {
+        self.pool.set_upload_dir(dir, &self.look())
+    }
+
+    /// Takes a file a browser sends into the pool.
+    pub fn upload(&self, name: &str, length: u64, content: &mut dyn Read) -> Result<PlayerState> {
+        self.pool.upload(name, length, content, &self.look())?;
+        Ok(self.state())
+    }
+
+    /// Allows or forbids browsers on the remote control to send files.
+    pub fn set_allow_upload(&self, allow: bool) -> Result<PlayerState> {
+        self.with(|inner| {
+            inner.allow_upload = allow;
+            Ok(())
+        })
+    }
+
+    /// Has the video behind an address fetched, as far as it is needed to
+    /// play it. Playback goes on meanwhile: the outputs are not touched.
+    fn fetch(&self, source: &Source) -> Result<Option<Arc<Download>>> {
+        let Source::Stream(url) = source else {
+            return Ok(None);
+        };
+        self.downloads
+            .obtain(url, self.ytdl())
+            .inspect_err(|error| log::error("download", error.message(Lang::En)))
+    }
+
+    /// Gives up opening a video that cannot be played yet.
+    pub fn cancel_download(&self) {
+        self.downloads.cancel();
     }
 
     pub fn clear(&self, slot: usize) -> Result<PlayerState> {
@@ -1248,6 +1566,7 @@ impl Player {
             }
             inner.slots[slot].unload();
             inner.slots[slot].source = None;
+            inner.slots[slot].fetched = None;
             inner.slots[slot].track = None;
             inner.rebase();
             Ok(())
@@ -1510,6 +1829,12 @@ impl Player {
                     track: slot.track,
                 })
                 .collect(),
+            pool: inner
+                .pool
+                .state(inner.language)
+                .into_iter()
+                .map(|item| item.path)
+                .collect(),
             ..Setup::default()
         }
     }
@@ -1518,8 +1843,26 @@ impl Player {
     /// output's first. A source that fails leaves its output empty and is
     /// named in the notice; everything else is still restored.
     pub fn apply_setup(&self, setup: &Setup) -> Result<PlayerState> {
+        // First, and without holding up what plays now.
+        let mut videos = Vec::new();
+        let mut refused: HashMap<&str, AppError> = HashMap::new();
+        for text in setup.outputs.iter().filter_map(|o| o.source.as_deref()) {
+            if refused.contains_key(text) {
+                continue;
+            }
+            // What is no source at all is reported below.
+            let Ok(source) = Source::parse(text) else {
+                continue;
+            };
+            match self.fetch(&source) {
+                Ok(video) => videos.push(video),
+                Err(AppError::Cancelled) => return Err(AppError::Cancelled),
+                Err(error) => drop(refused.insert(text, error)),
+            }
+        }
         self.with(|inner| {
             inner.pause_all();
+            inner.pool.clear();
             let count = setup.outputs.len().clamp(MIN_SLOTS, MAX_SLOTS);
             let master = if setup.master < count {
                 setup.master
@@ -1563,6 +1906,10 @@ impl Player {
                 let Some(text) = saved.source.as_deref() else {
                     continue;
                 };
+                if let Some(error) = refused.get(text) {
+                    failed.push(error.message(inner.language));
+                    continue;
+                }
                 let loaded =
                     Source::parse(text).and_then(|source| inner.load(index, &source, saved.track));
                 if let Err(error) = loaded {
@@ -1577,7 +1924,15 @@ impl Player {
                 format!("{lead} {error}")
             });
             Ok(())
-        })
+        })?;
+        // What no output plays. The others are there already.
+        let rest = setup
+            .pool
+            .iter()
+            .filter_map(|text| Source::parse(text).ok())
+            .collect();
+        self.pool.add(rest, &self.look())?;
+        Ok(self.state())
     }
 
     /// Opens one more window with the film's picture, for a further
@@ -1637,6 +1992,7 @@ impl Player {
             // The old outputs end here, their players with them.
             inner.close_pictures();
             inner.slots = fresh_slots();
+            inner.pool.clear();
             inner.master = MASTER;
             inner.volume = 100.0;
             inner.set_position(0.0);
@@ -1648,11 +2004,17 @@ impl Player {
     /// The main output's film as a file a browser can show, with its type.
     /// Only while that is allowed and the picture is switched on. For a stream
     /// once `browser_picture` says it is ready.
-    pub fn picture_file(&self) -> Option<(File, &'static str)> {
+    pub fn picture_file(&self) -> Option<(Content, &'static str)> {
         let state = self.state();
         let main = state.slots.get(state.master)?;
         if !state.allow_picture || !state.show_video || !main.has_video {
             return None;
+        }
+        if main.fetched {
+            let video = self.downloads.known(main.path.as_deref()?)?;
+            let part = video.picture()?;
+            let kind = fetched_type(&mut growing::open(part.path()).ok()?)?;
+            return Some((part.content()?, kind));
         }
         if main.is_stream {
             let address = main.finite_stream()?;
@@ -1663,7 +2025,7 @@ impl Player {
         }
         let path = Path::new(main.path.as_deref()?);
         let kind = picture_type(path)?;
-        Some((File::open(path).ok()?, kind))
+        Some((Content::whole(File::open(path).ok()?).ok()?, kind))
     }
 
     /// Whether `picture_file` has something for a browser. Asking for a
@@ -1860,6 +2222,11 @@ impl Player {
         self.stream_pictures.set_dir(dir);
     }
 
+    /// Where videos of sites are kept, also for the next session.
+    pub fn set_download_dir(&self, dir: PathBuf) {
+        self.downloads.set_dir(dir);
+    }
+
     /// Where the sound for listening browsers is written; emptied now.
     pub fn set_listen_dir(&self, dir: PathBuf) {
         self.listening.set_dir(dir);
@@ -1869,6 +2236,14 @@ impl Player {
     pub fn set_allow_picture(&self, allow: bool) -> Result<PlayerState> {
         self.with(|inner| {
             inner.allow_picture = allow;
+            Ok(())
+        })
+    }
+
+    /// Allows or forbids browsers on the remote control to steer playback.
+    pub fn set_allow_control(&self, allow: bool) -> Result<PlayerState> {
+        self.with(|inner| {
+            inner.allow_control = allow;
             Ok(())
         })
     }
@@ -1913,17 +2288,35 @@ impl Player {
         let (Some(path), Some(track)) = (&output.path, output.track) else {
             return Ok(ListenState::None);
         };
+        let seconds = output.duration.unwrap_or(0.0);
+        if output.fetched {
+            let Some(video) = self.downloads.known(path) else {
+                return Ok(ListenState::None);
+            };
+            let Some((part, inner)) = video.sound(track) else {
+                return Ok(ListenState::None);
+            };
+            return Ok(self.listening.get_download(
+                &self.binary(),
+                self.downloads.location(part)?,
+                inner,
+                &part.key(),
+                seconds,
+            ));
+        }
         if output.is_stream {
             return Ok(output.finite_stream().map_or(ListenState::None, |address| {
                 self.listening
-                    .get_stream(&self.binary(), self.ytdl(), address, track)
+                    .get_stream(&self.binary(), self.ytdl(), address, track, seconds)
             }));
         }
-        Ok(self.listening.get(&self.binary(), Path::new(path), track))
+        Ok(self
+            .listening
+            .get(&self.binary(), Path::new(path), track, seconds))
     }
 
     /// Opens a file `listen` named. `None` if there is none or listening is not allowed.
-    pub fn listen_file(&self, name: &str) -> Option<File> {
+    pub fn listen_file(&self, name: &str) -> Option<Content> {
         if !self.state().allow_listening {
             return None;
         }
@@ -1939,10 +2332,22 @@ impl Player {
         if !state.show_waveform {
             return Ok(WaveformState::None);
         }
-        let (Some(path), Some(track), false) = (&output.path, output.track, output.is_stream)
-        else {
+        let (Some(path), Some(track)) = (&output.path, output.track) else {
             return Ok(WaveformState::None);
         };
+        if output.fetched {
+            let video = self.downloads.known(path);
+            return Ok(match video.as_ref().and_then(|video| video.sound(track)) {
+                Some((part, inner)) if part.is_whole() => {
+                    self.waveforms.get(&self.binary(), part.path(), inner)
+                }
+                Some(_) => WaveformState::Pending,
+                None => WaveformState::None,
+            });
+        }
+        if output.is_stream {
+            return Ok(WaveformState::None);
+        }
         Ok(self.waveforms.get(&self.binary(), Path::new(path), track))
     }
 
@@ -1950,6 +2355,8 @@ impl Player {
         self.stop.store(true, Ordering::Relaxed);
         self.waveforms.stop();
         self.listening.stop();
+        self.downloads.stop();
+        self.pool.stop();
         self.stream_pictures.stop();
         let mut inner = lock(&self.inner);
         // Their windows would outlive the app.

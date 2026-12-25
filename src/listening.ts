@@ -27,7 +27,14 @@ const CLOCK_MS = 500;
 /** How often the playback is compared with the clock and steered. */
 const STEER_MS = 200;
 /** How often a sound file that is still being written is asked for again. */
-const PREPARE_MS = 1000;
+const PREPARE_MS = 300;
+/** After a failure it is tried again after this long. */
+const RETRY_MS = 5000;
+/** The app has not answered for this long: the sign says so, and later the sound stops. */
+const CLOCK_LATE_MS = 4000;
+const CLOCK_LOST_MS = 15000;
+/** Sound that does not begin to play for this long is fetched anew. */
+const STUCK_MS = 20000;
 /** A jump aims this far ahead at first; the device then shows how long it really takes. */
 const FIRST_SEEK_LEAD_S = 0.15;
 /** Paused, the place is only corrected when it is off by more than this. */
@@ -81,6 +88,10 @@ export interface Listening {
 /** How long the test button stays green after a tone that played. */
 const TEST_OK_MS = 4000;
 
+/** What the sign in the panel shows. `problem`: linked, but nothing can be heard. */
+type Link = 'off' | 'connecting' | 'linked' | 'problem';
+const LINK_TEXTS = { off: 'linkOff', connecting: 'linkConnecting', linked: 'linkLinked', problem: 'linkProblem' } as const;
+
 /** What the output plays, if this device can play it too: anything with an audio track and an end. */
 function soundKey(slot: SlotState | undefined): string | null {
   return slot && slot.path !== null && !isEndless(slot) && slot.track !== null ? `${slot.track}\n${slot.path}` : null;
@@ -126,6 +137,11 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
   let ready = false;
   /** There is no sound to have for `wantedKey`. */
   let failed = false;
+  let failedAt = 0;
+  /** When the app's clock was read last. */
+  let clockAt = 0;
+  /** Since when the sound should play and does not; null while all is well. */
+  let stuckAt: number | null = null;
   let asking = false;
   let askedAt = 0;
   /** The browser refused to play without a tap. */
@@ -145,9 +161,17 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
     if (name in audio) (audio as unknown as Record<string, boolean>)[name] = false;
   }
 
-  function say(text: string): void {
+  /** Shows how it stands: as a sign at the top and on the button, and in words. */
+  function tell(link: Link, text: string): void {
     if (status.textContent !== text) status.textContent = text;
+    if (panel.dataset.link !== link) panel.dataset.link = link;
+    const label = t(LINK_TEXTS[link]);
+    if (brief.title !== label) {
+      brief.title = label;
+      brief.setAttribute('aria-label', label);
+    }
   }
+  tell('off', '');
 
   function play(): void {
     void audio.play().then(
@@ -167,7 +191,19 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
     audio.load();
     loadedKey = null;
     ready = false;
+    stuckAt = null;
   }
+
+  /** Lets go of sound that does not play any more; the next step asks for it anew. */
+  function fetchAgain(): void {
+    dropSound();
+    askedAt = performance.now();
+  }
+
+  // The file is gone (the app was restarted) or the connection broke off.
+  audio.addEventListener('error', () => {
+    if (on && ready) fetchAgain();
+  });
 
   async function readClock(): Promise<void> {
     if (clockBusy || chosen === null) return;
@@ -176,6 +212,7 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
     try {
       const clock = await backend.getClock(chosen, browserId);
       samples = addSample(samples, { sentAt, receivedAt: performance.now(), ...clock });
+      clockAt = performance.now();
     } catch {
       // The next reading tries again; until then the clock runs on as estimated.
     } finally {
@@ -201,6 +238,7 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
           afterSeek = false;
         } else if (sound.status === 'none') {
           failed = true;
+          failedAt = performance.now();
         }
       })
       .catch(() => {
@@ -215,6 +253,13 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
   function step(): void {
     if (!on || state === null || chosen === null) return;
     const slot = state.slots[chosen];
+    const late = performance.now() - clockAt;
+    if (late > CLOCK_LATE_MS) {
+      // A short gap is bridged: the clock runs on as estimated.
+      if (late > CLOCK_LOST_MS && ready && !audio.paused) audio.pause();
+      tell('connecting', t('listenReconnecting'));
+      return;
+    }
     const key = soundKey(slot);
     if (key !== wantedKey) {
       wantedKey = key;
@@ -223,26 +268,28 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
       if (loadedKey !== null) dropSound();
     }
     if (key === null) {
-      say(slot?.path != null && isEndless(slot) ? t('listenNoStream') : t('listenNothing'));
+      if (slot?.path != null && isEndless(slot)) tell('problem', t('listenNoStream'));
+      else tell('linked', t('listenNothing'));
       return;
     }
+    if (failed && performance.now() - failedAt > RETRY_MS) failed = false;
     if (failed) {
-      say(t('listenFailed'));
+      tell('problem', t('listenFailed'));
       return;
     }
     if (!ready) {
-      say(t('listenPreparing'));
+      tell('connecting', t('listenPreparing'));
       prepare(chosen, key);
       return;
     }
     if (blocked) {
-      say(t('listenBlocked'));
+      tell('problem', t('listenBlocked'));
       return;
     }
     followOutput();
     const position = positionAt(samples, performance.now());
     if (position === null || !Number.isFinite(audio.duration)) {
-      say(t('listenPreparing'));
+      tell('connecting', t('listenPreparing'));
       return;
     }
     const playing = samples[samples.length - 1]?.playing === true;
@@ -253,7 +300,7 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
       const rest = Math.min(Math.max(target, 0), audio.duration);
       if (!audio.seeking && Math.abs(audio.currentTime - rest) > REST_TOLERANCE_S) audio.currentTime = rest;
       afterSeek = false;
-      say(playing ? t('listenOutside') : t('listenPaused'));
+      tell('linked', playing ? t('listenOutside') : t('listenPaused'));
       return;
     }
     if (audio.paused) {
@@ -261,14 +308,17 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
       audio.currentTime = target + seekLead;
       afterSeek = true;
       play();
-      say(t('listenStarting'));
+      tell('connecting', t('listenStarting'));
       return;
     }
     // Still fetching after a jump: the time shown is not yet what is heard.
     if (audio.seeking || audio.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
-      say(t('listenStarting'));
+      stuckAt ??= performance.now();
+      if (performance.now() - stuckAt > STUCK_MS) fetchAgain();
+      tell('connecting', t('listenStarting'));
       return;
     }
+    stuckAt = null;
     const drift = audio.currentTime - target;
     if (afterSeek) seekLead = nextSeekLead(seekLead, drift);
     const action = steer(drift);
@@ -276,16 +326,17 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
       audio.playbackRate = 1;
       audio.currentTime = target + seekLead;
       afterSeek = true;
-      say(t('listenStarting'));
+      tell('connecting', t('listenStarting'));
       return;
     }
     afterSeek = false;
     if (audio.playbackRate !== action.rate) audio.playbackRate = action.rate;
-    say(slot.muted ? t('listenMuted') : muted ? t('listenMutedHere') : t('listenRunning', { drift: formatMs(drift * 1000) }));
+    tell('linked', slot.muted ? t('listenMuted') : muted ? t('listenMutedHere') : t('listenRunning', { drift: formatMs(drift * 1000) }));
   }
 
   function start(): void {
     on = true;
+    clockAt = performance.now();
     blocked = false;
     samples = [];
     wantedKey = null;
@@ -305,14 +356,20 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
     window.clearInterval(steerTimer);
     dropSound();
     wantedKey = null;
-    say('');
+    tell('off', '');
   }
+
+  // Any tap lets the sound go on after the browser has stopped it.
+  document.addEventListener('click', () => {
+    if (!on || !blocked) return;
+    blocked = false;
+    step();
+  });
 
   toggle.addEventListener('click', () => {
     if (on) stop();
     else start();
     toggle.setAttribute('aria-pressed', String(on));
-    brief.textContent = on ? t('listenLinked') : '';
   });
   outputSelect.addEventListener('change', () => {
     chosen = Number(outputSelect.value);
@@ -498,7 +555,6 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
         if (on) {
           stop();
           toggle.setAttribute('aria-pressed', 'false');
-          brief.textContent = '';
         }
         return;
       }
@@ -507,6 +563,8 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
         const other = next.slots.findIndex((_, index) => index !== next.master);
         chosen = other === -1 ? next.master : other;
       }
+      // Also brings the sign into the language in use.
+      if (!on) tell('off', '');
       renderSinks();
       const labels = next.slots.map((_, index) => outputLabel(index));
       const signature = labels.join('\n');

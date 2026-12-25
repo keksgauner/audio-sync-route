@@ -1,16 +1,20 @@
 pub mod commands;
+pub mod downloads;
 pub mod error;
 pub mod files;
+pub mod growing;
 pub mod http;
 pub mod lang;
 mod links;
 pub mod listen;
+pub mod log;
 pub mod login;
 pub mod mpv;
 pub mod picture;
 #[cfg(target_os = "linux")]
 mod picture_window;
 pub mod player;
+pub mod pool;
 pub mod settings;
 pub mod setup;
 pub mod source;
@@ -73,6 +77,15 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::set_language,
             commands::set_allow_listening,
             commands::set_allow_picture,
+            commands::set_allow_control,
+            commands::set_allow_upload,
+            commands::add_to_pool,
+            commands::remove_from_pool,
+            commands::assign_from_pool,
+            commands::cancel_download,
+            commands::get_log,
+            commands::log_from_window,
+            commands::export_log,
             commands::play,
             commands::pause,
             commands::stop,
@@ -105,6 +118,13 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::open_remote,
         ])
         .setup(move |app| {
+            if let Ok(dir) = app.path().app_data_dir() {
+                log::set_dir(&dir.join("logs"));
+            }
+            log::info(
+                "app",
+                format!("version {} has started", app.package_info().version),
+            );
             // The remote control serves the UI files bundled into the app.
             let handle = app.handle().clone();
             let assets: Assets = Arc::new(move |path: &str| {
@@ -145,13 +165,21 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
                 player.set_binary(tools::mpv_in_use(Some(&dir)));
                 player.set_ytdl(tools::ytdl_in_use(Some(&dir), &player.binary()));
             }
+            if let Ok(dir) = app.path().app_data_dir()
+                && let Err(error) = player.set_upload_dir(dir.join("uploads"))
+            {
+                log::warning("pool", error.message(lang::Lang::En));
+            }
             if let Ok(dir) = app.path().app_cache_dir() {
                 player.set_cache_dir(dir.join("waveforms"));
                 player.set_listen_dir(dir.join("listen"));
                 player.set_picture_dir(dir.join("pictures"));
+                player.set_download_dir(dir.join("downloads"));
             }
             let _ = player.set_allow_listening(settings.allow_listening);
             let _ = player.set_allow_picture(settings.allow_picture);
+            let _ = player.set_allow_control(settings.allow_control);
+            let _ = player.set_allow_upload(settings.allow_upload);
             let _ = player.set_language(settings.language);
             if settings.show_waveform {
                 let _ = player.set_show_waveform(true);
@@ -178,6 +206,11 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     picture::prepare();
+    let print = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        log::error("app", format!("crashed: {panic}"));
+        print(panic);
+    }));
     if let Err(error) = start() {
         eprintln!("Video Audio Sync Route konnte nicht gestartet werden: {error}");
         std::process::exit(1);

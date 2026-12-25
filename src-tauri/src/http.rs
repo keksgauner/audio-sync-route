@@ -6,13 +6,12 @@
 //! optional as well (see `tls`). Playing the
 //! sound in the browser is a further switch of its own, off as well.
 
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::Read;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -21,7 +20,9 @@ use tiny_http::{Header, Method, Response, Server, StatusCode};
 
 use crate::error::AppError;
 use crate::files;
+use crate::growing::Content;
 use crate::lang::Lang;
+use crate::log;
 use crate::login::{self, Gate, Login};
 use crate::player::Player;
 use crate::tls::{FileError, Front, Identity, Source};
@@ -117,19 +118,22 @@ pub struct ApiResponse {
     pub file: Option<FilePart>,
 }
 
-/// The part of a file a browser asked for. Too large to hold in memory.
+/// The part of a file a browser asked for. Too large to hold in memory, and
+/// maybe still being written.
 #[derive(Debug)]
 pub struct FilePart {
-    pub file: File,
+    pub content: Content,
     pub start: u64,
     pub length: u64,
     /// Length of the whole file.
     pub total: u64,
+    /// The address stands for this content, so the browser may keep it.
+    pub keep: bool,
 }
 
 /// Files being sent at the same time; a browser fetches as it plays, so one
 /// can take as long as the film. More than this many are turned away.
-const MAX_FILE_SENDS: usize = 16;
+const MAX_FILE_SENDS: usize = 64;
 static FILE_SENDS: AtomicUsize = AtomicUsize::new(0);
 
 /// What a `Range` header asks of a file of `total` bytes.
@@ -186,7 +190,7 @@ fn wanted(range: Option<&str>, total: u64) -> Wanted {
 /// The sound file a browser plays along with, or the part of it asked for.
 fn listen_response(player: &Player, name: &str, range: Option<&str>) -> ApiResponse {
     match player.listen_file(name) {
-        Some(file) => file_response(file, "audio/wav", range),
+        Some(content) => file_response(content, "audio/wav", range, true),
         None => error_response(ApiError::NotFound, player.language()),
     }
 }
@@ -194,14 +198,20 @@ fn listen_response(player: &Player, name: &str, range: Option<&str>) -> ApiRespo
 /// The film of the main output, for a browser that shows the picture.
 fn picture_response(player: &Player, range: Option<&str>) -> ApiResponse {
     match player.picture_file() {
-        Some((file, kind)) => file_response(file, kind, range),
+        Some((content, kind)) => file_response(content, kind, range, false),
         None => error_response(ApiError::NotFound, player.language()),
     }
 }
 
-/// The part of `file` that `range` asks for.
-fn file_response(file: File, content_type: &str, range: Option<&str>) -> ApiResponse {
-    let total = file.metadata().map_or(0, |metadata| metadata.len());
+/// The part of `content` that `range` asks for. With `keep` the browser may
+/// use what it has got once more.
+pub(crate) fn file_response(
+    content: Content,
+    content_type: &str,
+    range: Option<&str>,
+    keep: bool,
+) -> ApiResponse {
+    let total = content.total();
     let (status, start, length) = match wanted(range, total) {
         Wanted::Whole => (200, 0, total),
         Wanted::Part(start, end) => (206, start, end - start + 1),
@@ -212,10 +222,11 @@ fn file_response(file: File, content_type: &str, range: Option<&str>) -> ApiResp
         content_type: content_type.to_string(),
         body: Vec::new(),
         file: Some(FilePart {
-            file,
+            content,
             start,
             length,
             total,
+            keep,
         }),
     }
 }
@@ -227,6 +238,12 @@ enum ApiError {
     BadField(String),
     NotFound,
     Forbidden,
+    /// Steering is kept to the computer.
+    Locked,
+    /// Files may not be sent.
+    UploadOff,
+    /// Too many files are being sent at once, or the length is missing.
+    UploadRefused,
     App(AppError),
 }
 
@@ -319,6 +336,9 @@ fn same_origin(request: &ApiRequest) -> bool {
 fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) -> ApiResult {
     if request.method != "GET" && !same_origin(request) {
         return Err(ApiError::Forbidden);
+    }
+    if request.method != "GET" && !player.state().allow_control {
+        return Err(ApiError::Locked);
     }
     match (request.method, segments) {
         ("GET", ["state"]) => to_json(player.state()),
@@ -419,6 +439,35 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
         ("POST", ["stop"]) => to_json(player.stop()?),
         ("POST", ["seek"]) => to_json(player.seek(number(&parse_body(request.body)?, "seconds")?)?),
         ("POST", ["reset"]) => to_json(player.reset()?),
+        ("POST", ["pool"]) => {
+            let body = parse_body(request.body)?;
+            let sources: Vec<String> = body
+                .get("sources")
+                .and_then(|sources| serde_json::from_value(sources.clone()).ok())
+                .ok_or_else(|| missing("sources"))?;
+            to_json(player.add_to_pool(&sources)?)
+        }
+        ("DELETE", ["pool", item]) => {
+            let item = item.parse().map_err(|_| ApiError::NotFound)?;
+            to_json(player.remove_from_pool(item)?)
+        }
+        ("PUT", ["slots", slot, "pool"]) => {
+            let body = parse_body(request.body)?;
+            let item = body
+                .get("item")
+                .and_then(Value::as_u64)
+                .and_then(|item| u32::try_from(item).ok())
+                .ok_or_else(|| missing("item"))?;
+            let track = match body.get("track") {
+                None | Some(Value::Null) => None,
+                Some(track) => Some(track.as_i64().ok_or_else(|| missing("track"))?),
+            };
+            to_json(player.assign(slot_index(slot)?, item, track)?)
+        }
+        ("DELETE", ["download"]) => {
+            player.cancel_download();
+            to_json(player.state())
+        }
         ("POST", ["pictures"]) => to_json(player.add_picture()?),
         ("DELETE", ["pictures", id]) => {
             let id = id.parse().map_err(|_| ApiError::NotFound)?;
@@ -479,6 +528,30 @@ fn error_response(error: ApiError, lang: Lang) -> ApiResponse {
             )
             .to_string(),
         ),
+        ApiError::Locked => (
+            403,
+            lang.pick(
+                "Die Steuerung ist nur am Rechner erlaubt.",
+                "Only the computer itself may control playback.",
+            )
+            .to_string(),
+        ),
+        ApiError::UploadOff => (
+            403,
+            lang.pick(
+                "Hochladen ist in den Einstellungen der App nicht erlaubt.",
+                "Uploading is not allowed in the settings of the app.",
+            )
+            .to_string(),
+        ),
+        ApiError::UploadRefused => (
+            503,
+            lang.pick(
+                "Die Datei wird gerade nicht angenommen. Bitte gleich noch einmal versuchen.",
+                "The file is not accepted right now. Please try again in a moment.",
+            )
+            .to_string(),
+        ),
         ApiError::App(error) => {
             let status = match error {
                 AppError::MpvNotFound
@@ -486,7 +559,7 @@ fn error_response(error: ApiError, lang: Lang) -> ApiResponse {
                 | AppError::Ipc(_)
                 | AppError::Protocol(_)
                 | AppError::Internal(_) => 500,
-                AppError::BadSlot(_) => 404,
+                AppError::BadSlot(_) | AppError::BadPoolItem => 404,
                 _ => 422,
             };
             (status, error.message(lang))
@@ -576,7 +649,97 @@ fn refuse(request: tiny_http::Request) {
     ));
 }
 
-fn serve(server: &Server, stop: &AtomicBool, player: &Player, assets: &Assets, gate: &Mutex<Gate>) {
+/// Files being received at the same time; more are turned away.
+const MAX_UPLOADS: usize = 4;
+static UPLOADS: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether the request sends a file for the pool, which must not be read into
+/// memory like other bodies.
+fn is_upload(request: &tiny_http::Request) -> bool {
+    let path = request.url().split('?').next().unwrap_or_default();
+    *request.method() == Method::Post && path == "/api/pool/upload"
+}
+
+/// Takes a file on a thread of its own: it can take minutes.
+fn receive_file(mut request: tiny_http::Request, player: &Arc<Player>) {
+    let player = Arc::clone(player);
+    let receive = move || {
+        let count = UPLOADS.fetch_add(1, Ordering::Relaxed);
+        let answer = if count < MAX_UPLOADS {
+            store_file(&mut request, &player)
+        } else {
+            Err(ApiError::UploadRefused)
+        };
+        UPLOADS.fetch_sub(1, Ordering::Relaxed);
+        respond(
+            request,
+            match answer {
+                Ok(value) => json_response(200, &value),
+                Err(error) => error_response(error, player.language()),
+            },
+        );
+    };
+    // Without a thread the request is dropped, which ends it.
+    let _ = thread::Builder::new()
+        .name("upload".to_string())
+        .spawn(receive);
+}
+
+fn store_file(request: &mut tiny_http::Request, player: &Player) -> ApiResult {
+    let header = |name: &'static str| {
+        request
+            .headers()
+            .iter()
+            .find(|h| h.field.equiv(name))
+            .map(|h| h.value.as_str())
+    };
+    let asked = ApiRequest {
+        method: "POST",
+        url: request.url(),
+        body: "",
+        origin: header("Origin"),
+        host: header("Host"),
+        range: None,
+    };
+    if !same_origin(&asked) {
+        return Err(ApiError::Forbidden);
+    }
+    let state = player.state();
+    if !state.allow_control {
+        return Err(ApiError::Locked);
+    }
+    if !state.allow_upload {
+        return Err(ApiError::UploadOff);
+    }
+    let query = request.url().split_once('?').map_or("", |(_, query)| query);
+    let name = query_value(query, "name").ok_or_else(|| missing("name"))?;
+    let length = request.body_length().ok_or(ApiError::UploadRefused)?;
+    to_json(player.upload(&name, length as u64, request.as_reader())?)
+}
+
+/// Sends an answer that is held in memory.
+fn respond(request: tiny_http::Request, answer: ApiResponse) {
+    let headers = headers(&[
+        ("Content-Type", answer.content_type.as_str()),
+        ("Cache-Control", "no-store"),
+    ]);
+    let length = answer.body.len();
+    let _ = request.respond(Response::new(
+        StatusCode(answer.status),
+        headers,
+        std::io::Cursor::new(answer.body),
+        Some(length),
+        None,
+    ));
+}
+
+fn serve(
+    server: &Server,
+    stop: &AtomicBool,
+    player: &Arc<Player>,
+    assets: &Assets,
+    gate: &Mutex<Gate>,
+) {
     while !stop.load(Ordering::Relaxed) {
         let mut request = match server.recv_timeout(Duration::from_millis(250)) {
             Ok(Some(request)) => request,
@@ -591,6 +754,10 @@ fn serve(server: &Server, stop: &AtomicBool, player: &Player, assets: &Assets, g
         // Before anything else is read or done.
         if !may_pass(gate, authorization.as_deref()) {
             refuse(request);
+            continue;
+        }
+        if is_upload(&request) {
+            receive_file(request, player);
             continue;
         }
         let mut body = String::new();
@@ -620,19 +787,7 @@ fn serve(server: &Server, stop: &AtomicBool, player: &Player, assets: &Assets, g
             },
         );
         let Some(part) = answer.file else {
-            let headers = headers(&[
-                ("Content-Type", answer.content_type.as_str()),
-                ("Cache-Control", "no-store"),
-            ]);
-            let length = answer.body.len();
-            let body = std::io::Cursor::new(answer.body);
-            let _ = request.respond(Response::new(
-                StatusCode(answer.status),
-                headers,
-                body,
-                Some(length),
-                None,
-            ));
+            respond(request, answer);
             continue;
         };
         send_file(request, answer.status, &answer.content_type, part);
@@ -668,7 +823,12 @@ impl Drop for FileSend {
 
 /// Sends a part of a file on a thread of its own: the browser takes it as it
 /// plays, which can last as long as the film, and must not hold up a worker.
-fn send_file(request: tiny_http::Request, status: u16, content_type: &str, mut part: FilePart) {
+pub(crate) fn send_file(
+    request: tiny_http::Request,
+    status: u16,
+    content_type: &str,
+    part: FilePart,
+) {
     let range = if status == 206 {
         format!(
             "bytes {}-{}/{}",
@@ -682,17 +842,20 @@ fn send_file(request: tiny_http::Request, status: u16, content_type: &str, mut p
     let mut pairs = vec![
         ("Content-Type", content_type),
         ("Accept-Ranges", "bytes"),
-        // The name stands for the content, so the browser may keep what it has.
-        ("Cache-Control", "private, max-age=86400"),
+        (
+            "Cache-Control",
+            if part.keep {
+                "private, max-age=86400"
+            } else {
+                "no-store"
+            },
+        ),
     ];
     if status != 200 {
         pairs.push(("Content-Range", range.as_str()));
     }
     let headers = headers(&pairs);
-    let (Some(sending), Ok(_)) = (
-        FileSend::begin(),
-        part.file.seek(SeekFrom::Start(part.start)),
-    ) else {
+    let Some(sending) = FileSend::begin() else {
         let _ = request.respond(Response::empty(StatusCode(503)));
         return;
     };
@@ -703,7 +866,7 @@ fn send_file(request: tiny_http::Request, status: u16, content_type: &str, mut p
     let response = Response::new(
         StatusCode(status),
         headers,
-        part.file.take(part.length),
+        part.content.read_from(part.start).take(part.length),
         Some(length),
         None,
     )
@@ -720,11 +883,10 @@ fn send_file(request: tiny_http::Request, status: u16, content_type: &str, mut p
 }
 
 struct Running {
-    /// Takes the encrypted connections, with HTTPS.
-    front: Option<Front>,
+    /// Takes the connections and holds the port.
+    front: Front,
     server: Arc<Server>,
     stop: Arc<AtomicBool>,
-    workers: Vec<JoinHandle<()>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -792,28 +954,29 @@ fn bind(address: SocketAddr) -> std::io::Result<TcpListener> {
     }
 }
 
-type Opened = (Server, Option<Front>);
-
-/// Starts the server, with HTTPS behind the front that encrypts.
+/// Starts the server, on this machine only, and the front that takes the
+/// connections from outside, with HTTPS or without.
 fn open(
     endpoint: Endpoint,
     certificate_dir: &Path,
     certificate: &Source,
-) -> Result<Opened, Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<(Server, Front), Box<dyn std::error::Error + Send + Sync>> {
     let listener = bind(endpoint.socket())?;
-    if !endpoint.https {
-        return Ok((Server::from_listener(listener, None)?, None));
-    }
     let mut names = local_addresses();
     if !endpoint.address.is_unspecified() {
         names.push(endpoint.address.to_string());
     }
-    let identity = Identity::of(certificate, certificate_dir, &names)?;
+    let identity = match Identity::of(certificate, certificate_dir, &names) {
+        Ok(identity) => Some(identity),
+        Err(error) if endpoint.https => return Err(error),
+        // Only needed to send browsers back from an old `https` address.
+        Err(_) => None,
+    };
     let inner = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     let inner_address = inner.local_addr()?;
     let server = Server::from_listener(inner, None)?;
-    let front = Front::start(listener, inner_address, &identity)?;
-    Ok((server, Some(front)))
+    let front = Front::start(listener, inner_address, identity.as_ref(), endpoint.https)?;
+    Ok((server, front))
 }
 
 /// The remote control server, switched on and off at runtime.
@@ -879,34 +1042,38 @@ impl Remote {
             })?;
         let server = Arc::new(server);
         let stop = Arc::new(AtomicBool::new(false));
-        let workers = (0..WORKERS)
-            .filter_map(|i| {
-                let (server, stop) = (Arc::clone(&server), Arc::clone(&stop));
-                let (player, assets) = (Arc::clone(&self.player), Arc::clone(&self.assets));
-                let gate = Arc::clone(&self.gate);
-                thread::Builder::new()
-                    .name(format!("remote-{i}"))
-                    .spawn(move || serve(&server, &stop, &player, &assets, &gate))
-                    .ok()
-            })
-            .collect();
+        for i in 0..WORKERS {
+            let (server, stop) = (Arc::clone(&server), Arc::clone(&stop));
+            let (player, assets) = (Arc::clone(&self.player), Arc::clone(&self.assets));
+            let gate = Arc::clone(&self.gate);
+            thread::Builder::new()
+                .name(format!("remote-{i}"))
+                .spawn(move || serve(&server, &stop, &player, &assets, &gate))
+                .map_err(|error| error.to_string())?;
+        }
+        log::info(
+            "remote",
+            format!(
+                "listening at {}, https: {}",
+                endpoint.socket(),
+                endpoint.https
+            ),
+        );
         Ok(Running {
             front,
             server,
             stop,
-            workers,
         })
     }
 
     fn stop(running: &mut Option<Running>) {
         if let Some(old) = running.take() {
-            // First, so that no new requests arrive.
+            // First: it frees the port and ends every connection.
             drop(old.front);
+            // The workers end by themselves. They are not waited for, because
+            // one may be loading a stream for a browser, which takes a while.
             old.stop.store(true, Ordering::Relaxed);
             old.server.unblock();
-            for worker in old.workers {
-                let _ = worker.join();
-            }
         }
     }
 
@@ -1133,6 +1300,95 @@ mod tests {
     }
 
     #[test]
+    fn browsers_only_steer_if_the_computer_allows_it() {
+        let player = player();
+        let ask = |method, path| call(&player, method, path, r#"{"volume":40}"#).0;
+        assert_eq!(ask("PUT", "/api/volume"), 200);
+        player.set_allow_control(false).unwrap();
+        assert_eq!(ask("PUT", "/api/volume"), 403);
+        assert_eq!(ask("DELETE", "/api/download"), 403);
+        // Watching goes on.
+        assert_eq!(ask("GET", "/api/state"), 200);
+    }
+
+    #[test]
+    fn a_browser_sends_a_file_only_if_that_is_allowed() {
+        let dir =
+            std::env::temp_dir().join(format!("audio-sync-route-sent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let player = Arc::new(player());
+        player.set_upload_dir(dir.clone()).unwrap();
+        let endpoint = endpoint();
+        let mut remote = Remote::new(Arc::clone(&player), assets(), endpoint, Login::default());
+        remote.set_certificate_dir(dir.join("certificate"));
+        remote.set_enabled(true);
+        // Far more than any other body may have.
+        let sound = "x".repeat(3 * MAX_BODY_BYTES as usize);
+        let send = |more: &str| {
+            let mut stream = std::net::TcpStream::connect(endpoint.socket()).unwrap();
+            let ask = format!(
+                "POST /api/pool/upload?name=Ton%201.mp3 HTTP/1.1\r\nHost: x\r\n{more}Content-Length: {}\r\nConnection: close\r\n\r\n{sound}",
+                sound.len()
+            );
+            talk(&mut stream, &ask)
+        };
+        assert!(send("").starts_with("HTTP/1.1 403"));
+        player.set_allow_upload(true).unwrap();
+        assert!(send("Origin: http://elsewhere\r\n").starts_with("HTTP/1.1 403"));
+        assert!(!dir.join("Ton 1.mp3").exists());
+        let answer = send("Origin: http://x\r\n");
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+        assert_eq!(
+            std::fs::metadata(dir.join("Ton 1.mp3")).unwrap().len(),
+            sound.len() as u64
+        );
+        assert_eq!(player.state().pool[0].file_name, "Ton 1.mp3");
+        remote.set_enabled(false);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_pool_answers_with_clear_errors() {
+        let player = player();
+        let ask = |method, path, body| call(&player, method, path, body).0;
+        assert_eq!(ask("POST", "/api/pool", "{}"), 400);
+        assert_eq!(ask("POST", "/api/pool", r#"{"sources":["av://x"]}"#), 422);
+        assert_eq!(ask("DELETE", "/api/pool/5", ""), 404);
+        assert_eq!(ask("PUT", "/api/slots/0/pool", r#"{"item":5}"#), 404);
+        assert_eq!(ask("PUT", "/api/slots/0/pool", r#"{"track":1}"#), 400);
+    }
+
+    #[test]
+    fn switching_https_ends_old_connections_and_does_not_wait_for_them() {
+        let dir =
+            std::env::temp_dir().join(format!("audio-sync-route-switch-{}", std::process::id()));
+        let endpoint = endpoint();
+        let mut remote = Remote::new(Arc::new(player()), assets(), endpoint, Login::default());
+        remote.set_certificate_dir(dir.clone());
+        remote.set_enabled(true);
+        // A browser keeps its connection and asks over it again and again.
+        let mut old = std::net::TcpStream::connect(endpoint.socket()).unwrap();
+        old.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        let ask = b"GET /api/clock HTTP/1.1\r\nHost: x\r\n\r\n";
+        let mut buffer = [0; 4096];
+        std::io::Write::write_all(&mut old, ask).unwrap();
+        assert!(old.read(&mut buffer).unwrap() > 0);
+
+        let started = std::time::Instant::now();
+        assert!(remote.set_https(true).https);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        // It must notice at once that this server is gone, not wait forever.
+        let _ = std::io::Write::write_all(&mut old, ask);
+        let ended = match old.read(&mut buffer) {
+            Ok(count) => count == 0,
+            Err(error) => error.kind() == std::io::ErrorKind::ConnectionReset,
+        };
+        assert!(ended, "the old connection hangs");
+        remote.set_enabled(false);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn https_can_be_switched_on_and_off_while_running() {
         use tokio_rustls::rustls::pki_types::pem::PemObject;
         use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
@@ -1161,9 +1417,12 @@ mod tests {
             .unwrap()
             .with_root_certificates(trusted)
             .with_no_client_auth();
-        let client =
-            ClientConnection::new(Arc::new(config), ServerName::try_from("127.0.0.1").unwrap())
-                .unwrap();
+        let config = Arc::new(config);
+        let client = ClientConnection::new(
+            Arc::clone(&config),
+            ServerName::try_from("127.0.0.1").unwrap(),
+        )
+        .unwrap();
         let stream = std::net::TcpStream::connect(endpoint.socket()).unwrap();
         let answer = talk(&mut StreamOwned::new(client, stream), &format!("{ASK}\r\n"));
         assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
@@ -1173,7 +1432,18 @@ mod tests {
         let answer = talk(&mut plain, &format!("{ASK}\r\n"));
         assert!(answer.contains("Location: https://x/api/clock"), "{answer}");
 
+        let client = ClientConnection::new(
+            Arc::clone(&config),
+            ServerName::try_from("127.0.0.1").unwrap(),
+        );
         assert!(!remote.set_https(false).https);
+        // A page opened with HTTPS is told where the app is now.
+        let stream = std::net::TcpStream::connect(endpoint.socket()).unwrap();
+        let answer = talk(
+            &mut StreamOwned::new(client.unwrap(), stream),
+            &format!("{ASK}\r\n"),
+        );
+        assert!(answer.contains("Location: http://x/api/clock"), "{answer}");
         let mut plain = std::net::TcpStream::connect(endpoint.socket()).unwrap();
         assert!(talk(&mut plain, &format!("{ASK}\r\n")).starts_with("HTTP/1.1 200"));
         std::fs::remove_dir_all(dir).unwrap();

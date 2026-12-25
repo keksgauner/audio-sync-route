@@ -28,6 +28,12 @@ do not forward the port to the internet.
 Calls that change something are rejected (403) if they come from a foreign web page
 in the browser. Scripts and `curl` are not affected by this.
 
+In the settings the computer can keep control to itself (`allowControl` in the state).
+Then every call except `GET` is rejected with 403.
+
+After HTTPS was switched on or off, calls to the old kind of address get a redirect (307)
+to the new one.
+
 ## Basics
 
 - Data goes there and back as JSON.
@@ -39,7 +45,7 @@ in the browser. Scripts and `curl` are not affected by this.
 - Almost all calls answer with the complete state (see below).
 - Errors come with a fitting status code and `{"error": "text"}`, the text in the
   language of the app (`language` in the state):
-  400 faulty input, 401 login missing or wrong (without text), 403 foreign web page, 404 unknown address or output,
+  400 faulty input, 401 login missing or wrong (without text), 403 foreign web page or control not allowed, 404 unknown address or output,
   422 cannot be carried out (e.g. no file loaded), 500 problem with mpv.
 
 ## Calls
@@ -70,7 +76,12 @@ in the browser. Scripts and `curl` are not affected by this.
 | POST | `/api/skip` | `{"seconds": -10}` | Skip forward or back by that many seconds |
 | PUT | `/api/volume` | `{"volume": 60}` | General volume (0 to 100) for all outputs, in addition to their own |
 | POST | `/api/reset` | – | Back to how the app starts: nothing loaded, two outputs with their first settings, general volume 100. The app's settings stay |
-| POST | `/api/pictures` | – | Open one more window with the film's picture at the computer, for a further projector. Needs a file with a picture on the main track; at most four (422 otherwise) |
+| POST | `/api/pool` | `{"sources": ["/film.mkv", "https://…"]}` | Add files and addresses to the pool; one that is there already is not added again |
+| POST | `/api/pool/upload?name=ton.mp3` | the file itself | Send a file into the pool. Needs `Content-Length`, and must be allowed on the computer (`allowUpload` in the state), otherwise 403 |
+| DELETE | `/api/pool/{id}` | – | Remove an entry; 422 while an output plays it. An uploaded file is deleted |
+| PUT | `/api/slots/{n}/pool` | `{"item": 3, "track": 2}` | Let an output play an entry of the pool; without `track` one that no other output plays. 404 if the entry is not `ready` |
+| DELETE | `/api/download` | – | Give up opening a video that is still being fetched |
+| POST | `/api/pictures` | – | Open one more window with the film's picture at the computer, for a further projector. Needs a file or a fetched video with a picture on the main track; at most four (422 otherwise) |
 | DELETE | `/api/pictures/{id}` | – | Close the further picture window with this number (`id` from `pictures` in the state) |
 | GET | `/api/picture` | – | The film of the main track as a file, for a video element (see "Picture in the browser"). Understands `Range`. 404 if there is none or it is not allowed |
 | GET | `/api/picture/status` | – | Whether that picture is there (see "Picture in the browser") |
@@ -85,7 +96,7 @@ The waveform of a file is computed in the background. The response has a field
 `status`:
 
 - `{"status": "pending"}`: It is still being computed; ask again later.
-- `{"status": "none"}`: There is none: for a stream, an empty output or
+- `{"status": "none"}`: There is none: for a stream that is not `fetched`, an empty output or
   as long as waveforms are switched off (`showWaveform` in the state).
 - `{"status": "ready", "bucketMs": 25, "peaks": "…"}`: `peaks` is Base64 with one byte
   per piece of `bucketMs` milliseconds, from `0` (silent) to `255` (full level).
@@ -100,10 +111,11 @@ REST API. It works with files and with streams that have an end, not with live s
 
 `GET /api/slots/{n}/listen` answers with a field `status`:
 
-- `{"status": "pending"}`: The file is still being written; ask again later.
+- `{"status": "pending"}`: Nothing of the file is there yet; ask again.
 - `{"status": "none"}`: There is no sound: not allowed, a live stream, nothing loaded, or it could not be
-  prepared. A failed one is tried again after a minute at the earliest.
+  prepared. A failed one is tried again after ten seconds at the earliest.
 - `{"status": "ready", "file": "….wav"}`: The file is at `/api/listen/….wav`.
+  Its end may still be on its way: the answer then goes on as soon as it is written.
 
 The file begins at the start of the source. The position that should be heard right now is
 `position` from `/api/clock` minus `offsetMs` of the output.
@@ -117,7 +129,7 @@ for files ending in `mp4`, `m4v`, `webm`, `mkv` or `mov` whose picture the brows
 decode, and for `http` and `https` streams that have an end, not while the picture is
 switched off.
 
-The picture of a stream is fetched first. `GET /api/picture/status` starts that and
+The picture of a stream that is not `fetched` is fetched first. `GET /api/picture/status` starts that and
 answers with a field `status`: `pending` (ask again; without anyone asking for a minute
 and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files it says
 `ready` or `none` at once.
@@ -132,6 +144,7 @@ and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files
       "path": "/filme/film.mkv",
       "fileName": "film.mkv",
       "isStream": false,
+      "fetched": false,
       "live": false,
       "tracks": [
         { "id": 1, "lang": "deu", "title": "Deutsch", "codec": "ac3", "channels": 6 },
@@ -161,6 +174,23 @@ and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files
   "language": "de",
   "allowListening": false,
   "allowPicture": false,
+  "allowControl": true,
+  "allowUpload": false,
+  "pool": [
+    {
+      "id": 1,
+      "path": "/filme/film.mkv",
+      "fileName": "film.mkv",
+      "isStream": false,
+      "uploaded": false,
+      "status": "ready",
+      "error": null,
+      "tracks": [{ "…": "as in an output" }],
+      "duration": 6312.4,
+      "hasVideo": true
+    }
+  ],
+  "download": null,
   "pictures": [],
   "notice": null
 }
@@ -176,6 +206,11 @@ and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files
   name for display and whether it is a stream. Allowed are `http`, `https`, `rtsp`,
   `rtsps`, `rtmp`, `rtmps`, `rtp`, `udp`, `srt`, `mms` and `mmsh`; everything else is
   rejected with 422.
+- `fetched`: the app fetches the video from its address once for all outputs and browsers.
+- `pool`: what there is to play. `status` is `loading` (tracks not known yet), `ready` or
+  `failed` (`error` says why); `uploaded` marks files sent by a browser.
+- `download`: a video that is being fetched, otherwise `null`: `percent` (or `null`) and
+  `waiting`, which says that opening still waits for it.
 - `live` of an output: It plays a live stream.
 - `live`: The main track plays a live stream. It has no fixed end, `duration`
   grows along.

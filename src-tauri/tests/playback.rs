@@ -12,6 +12,7 @@ use audio_sync_route_lib::listen::ListenState;
 use audio_sync_route_lib::player::{
     BrowserPicture, FOLLOWER, MASTER, MpvOptions, Player, PlayerState,
 };
+use audio_sync_route_lib::pool::PoolStatus;
 use audio_sync_route_lib::waveform::WaveformState;
 
 /// Sync quality we expect once playback has settled, in ms.
@@ -490,8 +491,9 @@ fn a_browser_gets_the_sound_of_an_output_and_a_running_clock() {
         }
     };
     // 30 s of stereo at 48 kHz with 16 bit, and a header in front.
-    let mut file = player.listen_file(&name).expect("the file is there");
-    let length = file.metadata().unwrap().len();
+    let content = player.listen_file(&name).expect("the file is there");
+    let length = content.total();
+    let mut file = content.read_from(0);
     let expected = 30 * 48_000 * 2 * 2;
     assert!(
         (expected - 200_000..expected + 200_000).contains(&length),
@@ -499,8 +501,16 @@ fn a_browser_gets_the_sound_of_an_output_and_a_running_clock() {
     );
     let mut header = [0_u8; 12];
     file.read_exact(&mut header).unwrap();
+    // To its end, wherever the writing is right now.
+    let rest = std::io::copy(&mut file, &mut std::io::sink()).unwrap();
+    assert_eq!(rest + 12, length);
     assert_eq!((&header[..4], &header[8..]), (&b"RIFF"[..], &b"WAVE"[..]));
-    let files: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut files: Vec<_> = Vec::new();
+    while files.len() != 1 && Instant::now() < deadline {
+        sleep(Duration::from_millis(50));
+        files = std::fs::read_dir(&dir).unwrap().flatten().collect();
+    }
     assert_eq!(files.len(), 1, "one file and no leftovers: {files:?}");
     // Forbidden again, the file is no longer handed out.
     player.set_allow_listening(false).unwrap();
@@ -756,7 +766,7 @@ fn sound_length(player: &Player) -> u64 {
         match player.listen(MASTER).unwrap() {
             ListenState::Ready { file } => {
                 let file = player.listen_file(&file).expect("the file is there");
-                return file.metadata().unwrap().len();
+                return file.total();
             }
             ListenState::Pending if Instant::now() < deadline => sleep(Duration::from_millis(50)),
             other => panic!("no sound for the stream: {other:?}"),
@@ -825,9 +835,28 @@ fn a_playlist_of_a_video_site_reaches_the_browser() {
     let player = Player::new(options()).unwrap();
     player.set_listen_dir(sounds.clone());
     player.set_picture_dir(pictures.clone());
+    let videos = stream_dir("site-videos");
+    player.set_download_dir(videos.clone());
     player.set_allow_listening(true).unwrap();
     player.set_allow_picture(true).unwrap();
+    let started = Instant::now();
     let state = player.open(MASTER, &url).unwrap();
+    eprintln!("first output after {:?}", started.elapsed());
+    let started = Instant::now();
+    let state = player.open(FOLLOWER, &url).unwrap_or(state);
+    eprintln!("second output after {:?}", started.elapsed());
+    let started = Instant::now();
+    let _ = sound_length(&player);
+    eprintln!("a browser can listen after {:?}", started.elapsed());
+    player.play().unwrap();
+    let playing = wait_for(&player, STREAM_PATIENCE, |s| s.position > 2.0 && in_sync(s));
+    assert!(
+        in_sync(&playing),
+        "{:?}{}",
+        drifts(&playing),
+        trace(&player)
+    );
+    eprintln!("still fetching: {:?}", playing.download);
     assert!(state.duration > 0.0 && state.slots[MASTER].has_video);
 
     let deadline = Instant::now() + Duration::from_secs(240);
@@ -838,13 +867,264 @@ fn a_playlist_of_a_video_site_reaches_the_browser() {
         sleep(Duration::from_millis(500));
     }
     let (picture, kind) = player.picture_file().expect("the picture is there");
-    eprintln!("{kind}, {} bytes", picture.metadata().unwrap().len());
+    eprintln!("{kind}, {} bytes", picture.total());
     let expected = state.duration * 48_000.0 * 4.0;
     let length = sound_length(&player) as f64;
     assert!((length / expected - 1.0).abs() < 0.02, "{length} bytes");
     drop(player);
     let _ = std::fs::remove_dir_all(sounds);
     let _ = std::fs::remove_dir_all(pictures);
+    let _ = std::fs::remove_dir_all(videos);
+}
+
+/// Stands in for yt-dlp: tells of a picture and two languages, and hands them
+/// out slowly, the way a site does. Every call is noted in `calls`.
+#[cfg(unix)]
+fn fake_site(dir: &Path) -> (PathBuf, String) {
+    use std::os::unix::fs::PermissionsExt;
+    let status = Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+        .arg("testsrc2=size=640x360:rate=25:duration=60")
+        .args(["-f", "lavfi", "-i", "sine=frequency=440:duration=60"])
+        .args(["-f", "lavfi", "-i", "sine=frequency=880:duration=60"])
+        .args(["-map", "0:v", "-c:v", "libx264", "-preset", "ultrafast"])
+        .args(["-g", "25", "-b:v", "1500k", "-movflags", "+dash+empty_moov"])
+        .arg(dir.join("v.mp4"))
+        .args(["-map", "1:a", "-c:a", "aac", "-b:a", "96k"])
+        .args(["-movflags", "+dash+empty_moov"])
+        .arg(dir.join("en.m4a"))
+        .args(["-map", "2:a", "-c:a", "aac", "-b:a", "96k"])
+        .args(["-movflags", "+dash+empty_moov"])
+        .arg(dir.join("de.m4a"))
+        .status()
+        .expect("ffmpeg must be installed for this test");
+    assert!(status.success());
+    let size = |name: &str| std::fs::metadata(dir.join(name)).unwrap().len();
+    let sound = |lang: &str| {
+        let size = size(&format!("{lang}.m4a"));
+        format!(
+            r#"{{"format_id":"{lang}","ext":"m4a","vcodec":"none","acodec":"mp4a","language":"{lang}","protocol":"https","filesize":{size}}}"#
+        )
+    };
+    let info = format!(
+        r#"{{"live_status":"not_live","formats":[{},{},{{"format_id":"v","ext":"mp4","vcodec":"avc1","acodec":"none","height":360,"protocol":"https","filesize":{}}}]}}"#,
+        sound("de"),
+        sound("en"),
+        size("v.mp4")
+    );
+    std::fs::write(dir.join("info.json"), info).unwrap();
+    let program = dir.join("yt-dlp");
+    // The picture takes some six seconds to arrive.
+    let script = r#"#!/bin/sh
+here=$(dirname "$0")
+if [ "$1" = --dump-single-json ]; then echo lookup >> "$here/calls"; cat "$here/info.json"; exit; fi
+while [ $# -gt 0 ]; do
+  case "$1" in --format) format=$2;; --output) out=$2;; esac
+  shift
+done
+echo "$format" >> "$here/calls"
+set -- "$here/$format".m*
+size=$(stat -c %s "$1")
+step=1000000; [ "$size" -gt 6000000 ] && step=$((size / 12))
+at=0
+: > "$out.part"
+while [ $((at * step)) -lt "$size" ]; do
+  dd if="$1" bs="$step" skip="$at" count=1 >> "$out.part" 2>/dev/null
+  at=$((at + 1)); sleep 0.5
+done
+mv "$out.part" "$out"
+"#;
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let port = server.server_addr().to_ip().unwrap().port();
+    std::thread::spawn(move || {
+        for request in server.incoming_requests() {
+            let kind = tiny_http::Header::from_bytes("Content-Type", "text/html").unwrap();
+            let page = tiny_http::Response::from_string("<html>").with_header(kind);
+            let _ = request.respond(page);
+        }
+    });
+    (program, format!("http://127.0.0.1:{port}/watch?v=1"))
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
+fn a_video_of_a_site_is_fetched_once_and_plays_meanwhile() {
+    let dir = stream_dir("site");
+    let (ytdl, url) = fake_site(&dir);
+    let (videos, sounds) = (dir.join("videos"), dir.join("sounds"));
+    let options = || MpvOptions {
+        ytdl: Some(ytdl.clone()),
+        ..options()
+    };
+    let calls = || std::fs::read_to_string(dir.join("calls")).unwrap();
+    let player = Player::new(options()).unwrap();
+    player.set_download_dir(videos.clone());
+    player.set_listen_dir(sounds.clone());
+    player.set_allow_listening(true).unwrap();
+    player.set_allow_picture(true).unwrap();
+    // Through the pool, which asks the site no more often than an output.
+    player.add_to_pool(std::slice::from_ref(&url)).unwrap();
+    let state = wait_for(&player, STREAM_PATIENCE, |s| {
+        s.pool[0].status != PoolStatus::Loading
+    });
+    assert_eq!(state.pool[0].tracks.len(), 2, "{:?}", state.pool[0]);
+    player.assign(MASTER, state.pool[0].id, None).unwrap();
+    let state = player.open(FOLLOWER, &url).unwrap();
+    assert_eq!(state.pool.len(), 1);
+    assert!(state.download.is_some(), "it should still be on its way");
+    let (a, b) = (&state.slots[MASTER], &state.slots[FOLLOWER]);
+    assert!(a.is_stream && a.fetched && a.has_video && b.has_video);
+    let languages: Vec<_> = a.tracks.iter().map(|t| t.lang.as_deref()).collect();
+    assert_eq!(languages, [Some("en"), Some("de")]);
+    assert_eq!(b.tracks.len(), 2);
+    assert_eq!((a.track, b.track), (Some(1), Some(2)));
+    assert!((state.duration - 60.0).abs() < 0.5, "{}", state.duration);
+
+    // Playback and browsers do not wait for the end of it.
+    player.play().unwrap();
+    for slot in [MASTER, FOLLOWER] {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while player.listen(slot).unwrap() == ListenState::Pending {
+            assert!(Instant::now() < deadline, "the sound takes too long");
+            sleep(Duration::from_millis(50));
+        }
+        assert!(matches!(player.listen(slot), Ok(ListenState::Ready { .. })));
+    }
+    assert_eq!(player.browser_picture(), BrowserPicture::Ready);
+    let (picture, kind) = player.picture_file().unwrap();
+    assert_eq!(kind, "video/mp4");
+    assert!(player.state().download.is_some());
+    let state = wait_for(&player, STREAM_PATIENCE, |s| s.position > 1.0 && in_sync(s));
+    assert!(in_sync(&state), "{:?}{}", drifts(&state), trace(&player));
+    // A place that has not arrived yet is waited for.
+    player.seek(55.0).unwrap();
+    let state = wait_for(&player, STREAM_PATIENCE, |s| {
+        s.position > 56.0 && in_sync(s)
+    });
+    assert!(
+        state.position > 56.0 && in_sync(&state),
+        "{:?}{}",
+        state.position,
+        trace(&player)
+    );
+    let whole = std::io::copy(&mut picture.read_from(0), &mut std::io::sink()).unwrap();
+    assert_eq!(whole, std::fs::metadata(dir.join("v.mp4")).unwrap().len());
+
+    // What starts the players anew does not ask the site anew.
+    let state = player.set_master(FOLLOWER).unwrap();
+    assert!(
+        state
+            .slots
+            .iter()
+            .all(|slot| slot.fetched && slot.has_video)
+    );
+    player.add_picture().unwrap();
+    player.reset().unwrap();
+    player.open(MASTER, &url).unwrap();
+    let mut asked: Vec<String> = calls().lines().map(str::to_string).collect();
+    asked.sort();
+    assert_eq!(asked, ["de", "en", "lookup", "v"]);
+    drop(player);
+
+    // Neither does the next session.
+    let player = Player::new(options()).unwrap();
+    player.set_download_dir(videos);
+    let state = player.open(MASTER, &url).unwrap();
+    assert!(state.slots[MASTER].fetched && state.download.is_none());
+    assert_eq!(calls().lines().count(), 4);
+    drop(player);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
+fn outputs_play_tracks_from_the_pool() {
+    let film = film("pool");
+    let text = film.display().to_string();
+    let player = Player::new(options()).unwrap();
+    let missing = "/gibt/es/nicht.mp3".to_string();
+    player.add_to_pool(&[text.clone(), missing, text]).unwrap();
+    let state = wait_for(&player, Duration::from_secs(10), |s| {
+        s.pool.iter().all(|item| item.status != PoolStatus::Loading)
+    });
+    assert_eq!(state.pool.len(), 2);
+    let item = &state.pool[0];
+    assert_eq!((item.status, item.tracks.len()), (PoolStatus::Ready, 2));
+    assert!(item.has_video && item.duration.is_some_and(|d| (d - 30.0).abs() < 0.5));
+    assert_eq!(state.pool[1].status, PoolStatus::Failed);
+    assert!(state.slots.iter().all(|slot| slot.path.is_none()));
+
+    // The main output with the second track, the other gets the one left over.
+    let id = item.id;
+    player.assign(MASTER, id, Some(2)).unwrap();
+    player.play().unwrap();
+    let state = player.assign(FOLLOWER, id, None).unwrap();
+    assert_eq!(state.slots[MASTER].track, Some(2));
+    assert_eq!(state.slots[FOLLOWER].track, Some(1));
+    assert!(state.playing, "the film goes on");
+    let state = wait_for(&player, STREAM_PATIENCE, |s| s.position > 1.0 && in_sync(s));
+    assert!(in_sync(&state), "{:?}", drifts(&state));
+    // The same once more only changes the track.
+    let state = player.assign(FOLLOWER, id, Some(2)).unwrap();
+    assert_eq!(state.slots[FOLLOWER].track, Some(2));
+    assert_eq!(state.pool.len(), 2);
+    assert!(matches!(
+        player.assign(FOLLOWER, id, Some(7)),
+        Err(AppError::BadTrack(7))
+    ));
+    assert!(matches!(
+        player.remove_from_pool(id),
+        Err(AppError::PoolItemInUse)
+    ));
+
+    // The pool is part of a saved setup.
+    let setup = player.setup();
+    assert!(player.reset().unwrap().pool.is_empty());
+    assert_eq!(player.apply_setup(&setup).unwrap().pool.len(), 2);
+    drop(player);
+    let _ = std::fs::remove_file(film);
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
+fn a_site_that_refuses_is_named_with_its_reason_and_opening_can_be_cancelled() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = stream_dir("refused");
+    let (ytdl, url) = fake_site(&dir);
+    let write = |script: &str| {
+        std::fs::write(&ytdl, script).unwrap();
+        std::fs::set_permissions(&ytdl, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    let player = Player::new(MpvOptions {
+        ytdl: Some(ytdl.clone()),
+        ..options()
+    })
+    .unwrap();
+    player.set_download_dir(dir.join("videos"));
+    write("#!/bin/sh\necho 'ERROR: [site] 1: Too many requests' >&2\nexit 1\n");
+    let error = player.open(MASTER, &url).unwrap_err();
+    assert!(
+        matches!(&error, AppError::SiteFailed(why) if why == "[site] 1: Too many requests"),
+        "{error}"
+    );
+    write("#!/bin/sh\nexec sleep 30\n");
+    let started = Instant::now();
+    std::thread::scope(|scope| {
+        let opening = scope.spawn(|| player.open(MASTER, &url));
+        let state = wait_for(&player, Duration::from_secs(5), |s| s.download.is_some());
+        assert!(state.download.is_some_and(|download| download.waiting));
+        sleep(Duration::from_millis(300));
+        player.cancel_download();
+        assert!(matches!(opening.join().unwrap(), Err(AppError::Cancelled)));
+    });
+    assert!(started.elapsed() < Duration::from_secs(8));
+    assert!(player.state().slots[MASTER].path.is_none());
+    drop(player);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

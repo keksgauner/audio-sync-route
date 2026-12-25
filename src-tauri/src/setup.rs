@@ -57,6 +57,8 @@ pub struct Setup {
     /// Place of the main output in `outputs`.
     pub master: usize,
     pub outputs: Vec<OutputSetup>,
+    /// Everything in the pool, whether an output plays it or not.
+    pub pool: Vec<String>,
 }
 
 /// A stream address; everything else is a file's path.
@@ -131,6 +133,9 @@ impl Setup {
                 .take()
                 .map(|source| resolved_source(&source, folder));
         }
+        for source in &mut setup.pool {
+            *source = resolved_source(source, folder);
+        }
         Ok(setup)
     }
 
@@ -150,6 +155,9 @@ impl Setup {
                 .source
                 .take()
                 .map(|source| stored_source(&source, folder));
+        }
+        for source in &mut stored.pool {
+            *source = stored_source(source, folder);
         }
         let mut temporary = path.clone().into_os_string();
         temporary.push(".tmp");
@@ -226,6 +234,7 @@ mod tests {
                 output("/woanders/film.mkv"),
                 output("https://example.org/live.m3u8"),
             ],
+            pool: vec![below.clone(), "/woanders/film.mkv".to_string()],
             ..Setup::default()
         }
         .stamped();

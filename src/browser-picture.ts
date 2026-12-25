@@ -148,7 +148,9 @@ export function createBrowserPicture(video: HTMLVideoElement, changed: () => voi
         show('none');
         return view;
       }
-      if (state?.slots[state.master]?.isStream) {
+      const main = state?.slots[state.master];
+      // A video the app fetches for playback is there already.
+      if (main?.isStream && !main.fetched) {
         show('fetching');
         void fetchFirst(wanted);
       } else {

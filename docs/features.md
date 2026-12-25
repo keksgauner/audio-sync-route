@@ -10,12 +10,26 @@ Everything Video Audio Sync Route can do, briefly. How it works inside is descri
 | A film with several audio tracks | "Open" → "Open film". Each output gets a different language. |
 | Several audio files | "Open" → "Separate files", one per output. A single file goes to a free output. |
 | A stream | "Open" → "Open stream": `http`, `https`, `rtsp`, `rtmp`, `srt`, `udp`, `rtp`, `mms`. |
-| A page of a video site | "Open stream" with the page's address, through yt-dlp. Of a playlist the first video is played. |
+| A page of a video site | "Open stream" with the page's address, through yt-dlp. The app fetches the video once for all outputs and plays it meanwhile. Of a playlist the first video is played. |
 | A source for one output alone | "More" at that output. |
 
 Opening at the top replaces what is loaded in the outputs. Files can be anything mpv
 reads, for example `mkv`, `mp4`, `mov`, `avi`, `webm`, `mp3`, `flac`, `wav`, `ac3`, `dts`.
 Copy-protected streams (DRM) cannot be played.
+
+## Pool
+
+Files and addresses gather in the pool above the outputs, each once, with its audio tracks.
+
+- Add files or addresses with the buttons, or drag files from the file manager into the
+  window. Everything opened some other way appears there too.
+- Drag a track onto an output, or the entry by its handle: the output then gets a track no
+  other output plays. Dropped on the bar below the outputs it gets a new output.
+- Under "More" the same can be chosen from a list.
+- The numbers on a track show which outputs play it.
+- The cross removes an entry that no output plays. The file itself stays, unless it was
+  uploaded.
+- From a browser files of that device can be uploaded, if the settings allow it.
 
 ## Outputs
 
@@ -51,8 +65,8 @@ Copy-protected streams (DRM) cannot be played.
   left and right, up and down, F or F11, Esc.
 - While the picture is in its own window, the app shows a tile per picture window and a
   tile with a plus: it opens another window with the same picture, for one more
-  projector. Up to four more are possible, for films from files. Each is closed with
-  the cross on its tile.
+  projector. Up to four more are possible, for files and videos of sites, not for live
+  streams. Each is closed with the cross on its tile.
 - On Windows the picture always has a window of its own.
 - The picture can be switched off in the settings.
 
@@ -64,7 +78,7 @@ The menu next to "Open":
   ending in `.asproj`. The film and audio files themselves are not copied.
 - **Load outputs**: reads such a file and replaces the current outputs.
 - **Reset**: removes everything loaded and puts the outputs back as at the start. The
-  settings stay. It asks once before it does so.
+  settings and uploaded files stay. It asks once before it does so.
 
 ## Remote control in the browser
 
@@ -76,11 +90,13 @@ network opens the address shown there and gets the same interface as the app.
 | Address and port | Where the remote control can be reached: this computer only, one network, or all. |
 | Login | The browser asks for a user name and a password. Only a hash of the password is stored. |
 | Encrypted (HTTPS) | Encrypts the connection with a certificate of the app's own; every browser warns once. |
+| Allow control from the browser | A browser may control playback after pressing "Take control". Switched off, only the computer can. |
+| Allow uploads from the browser | A browser that may control playback can send audio and video files into the pool. |
 | Allow linking in the browser | A browser may link to an output and play its sound itself. |
 | Allow the picture in the browser | A browser may show the film's picture. |
 
-Without a login, whoever reaches the address can control playback, and with the two
-permissions also hear and watch. Use it only in networks you trust.
+Without a login, whoever reaches the address can do what these permissions allow:
+control playback, listen and watch. Use it only in networks you trust.
 
 ### Linking a browser to an output
 
@@ -95,16 +111,18 @@ example a phone with headphones.
   needs HTTPS.
 - The output in the app shows how many browsers are linked.
 - Mute and a test tone for the device itself.
-- Works with files and with streams that have an end, not with live streams. The app
-  fetches the sound of a stream first.
+- Works with files and with streams that have an end, not with live streams. The
+  sound starts after a moment; the rest arrives while it plays.
+- A symbol shows whether the device is linked, connecting, not linked, or linked without
+  sound. After an interruption it links again by itself.
 
 ### Picture in the browser
 
 With the permission switched on, the remote control shows the film's picture and keeps
 it in step. A double-click fills the screen. It works with files the browser itself can
 play, mostly `mp4`, `webm` and many `mkv`; and with streams
-and video pages that have an end. The app fetches the picture of those first, with
-yt-dlp and with at most 720 lines. Live streams are not possible. If the browser cannot show
+and video pages that have an end. The app fetches the picture of direct streams first, with
+yt-dlp and with at most 720 lines; that of a video page is shown while it arrives. Live streams are not possible. If the browser cannot show
 a file, it says so, and the sound can still be linked.
 
 ## Settings
@@ -118,6 +136,7 @@ a file, it says so, and the sound can still be linked.
   the app says so at the top of the window. "Download" fetches the newest yt-dlp into
   the app's data folder, later "Update" renews it; on Windows the same goes for mpv.
   On Linux mpv comes from the package manager.
+- Log: what the app, mpv and yt-dlp report, to look at and to export as a text file.
 - About: the version, and whether a newer one is out. The app asks GitHub at its start,
   which can be switched off, and on "Look now". "Install and
   restart" fetches the new version, checks its signature and installs it; nothing is

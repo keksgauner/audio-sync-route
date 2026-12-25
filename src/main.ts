@@ -29,6 +29,8 @@ import {
 import { getLanguage, isLanguage, setLanguage, t, translatePage, type Language } from './i18n.ts';
 import { createBrowserPicture } from './browser-picture.ts';
 import { createListening } from './listening.ts';
+import { createLogView } from './log-view.ts';
+import { createPool, currentChoice, parseChoice, poolChoices, type DropTarget, type PoolPick } from './pool.ts';
 import { createStreamDialog } from './stream-dialog.ts';
 import {
   MAX_SCALE,
@@ -250,6 +252,10 @@ const picturePanel = $('#picture-panel');
 const detachButton = $<HTMLButtonElement>('#detach-picture');
 const pictureTiles = $('#picture-tiles');
 const pictureNote = $('#picture-note');
+const downloadBox = $('#download');
+const downloadText = $('#download-text');
+const downloadBar = $<HTMLProgressElement>('#download-bar');
+const downloadCancel = $<HTMLButtonElement>('#download-cancel');
 const pictureSetting = $('#picture-setting');
 const setupMenu = $<HTMLDetailsElement>('#setup-menu');
 const setupSummary = $('#setup-summary');
@@ -265,6 +271,19 @@ setUpTheme($<HTMLSelectElement>('#theme'));
 const languageInput = $<HTMLSelectElement>('#language');
 const allowListeningInput = $<HTMLInputElement>('#allow-listening');
 const allowPictureInput = $<HTMLInputElement>('#allow-picture');
+const allowControlInput = $<HTMLInputElement>('#allow-control');
+const allowUploadInput = $<HTMLInputElement>('#allow-upload');
+const poolPanel = $('#pool-panel');
+const poolEmpty = $('#pool-empty');
+const poolFilesButton = $<HTMLButtonElement>('#pool-files');
+const poolStreamsButton = $<HTMLButtonElement>('#pool-streams');
+const poolUploadButton = $<HTMLButtonElement>('#pool-upload');
+const uploadFiles = $<HTMLInputElement>('#pool-upload-files');
+const uploadBox = $('#upload');
+const uploadText = $('#upload-text');
+const uploadBar = $<HTMLProgressElement>('#upload-bar');
+const uploadCancel = $<HTMLButtonElement>('#upload-cancel');
+const timelineFoot = $('.timeline-foot');
 const waveformSetting = $('#waveform-setting');
 const showWaveformInput = $<HTMLInputElement>('#show-waveform');
 const transportBar = $('.transport');
@@ -372,6 +391,51 @@ function reportError(error: unknown): void {
   else actionError = errorMessage(error);
 }
 
+// ---- Who steers: the computer always, a browser only once it is told to ----
+
+/** Kept for as long as the page stays open, reloads included. */
+const CONTROL_KEY = 'audiosyncroute.control';
+const controlBar = $('#control-bar');
+const controlText = $('#control-text');
+const controlToggle = $<HTMLButtonElement>('#control-toggle');
+let controlTaken = ((): boolean => {
+  try {
+    return sessionStorage.getItem(CONTROL_KEY) === 'yes';
+  } catch {
+    // Storage can be switched off; then control is taken anew.
+    return false;
+  }
+})();
+
+function controlling(): boolean {
+  return backend.isDesktop || (controlTaken && state?.allowControl === true);
+}
+
+controlToggle.addEventListener('click', () => {
+  controlTaken = !controlTaken;
+  try {
+    sessionStorage.setItem(CONTROL_KEY, controlTaken ? 'yes' : 'no');
+  } catch {
+    // Not being able to remember it is no reason to fail.
+  }
+  render();
+});
+
+/** Tells who steers, and keeps the controls out of reach of a browser that does not. */
+function renderControl(current: PlayerState | null): void {
+  if (backend.isDesktop) return;
+  controlBar.hidden = current === null;
+  const allowed = current?.allowControl === true;
+  const active = controlling();
+  setText(controlText, t(!allowed ? 'controlLocked' : active ? 'controlOn' : 'controlOff'));
+  controlToggle.hidden = !allowed;
+  setText(controlToggle, t(active ? 'controlGive' : 'controlTake'));
+  setAttr(controlToggle, 'aria-pressed', String(active));
+  const controls = [sourcePanel, poolPanel, ruler, addSlotButton, downloadCancel, ...transportBar.querySelectorAll<HTMLElement>('button, input')];
+  for (const view of slotViews) controls.push(view.header, view.lane);
+  for (const el of controls) if (el.inert === active) el.inert = !active;
+}
+
 /**
  * Sends a command, shows the state it returns. Resolves to false if it failed.
  *
@@ -380,6 +444,7 @@ function reportError(error: unknown): void {
  * controls keep working; only a poll that overlaps with the answer is dropped.
  */
 async function run(command: () => Promise<PlayerState>, slow = false): Promise<boolean> {
+  if (!controlling()) return false;
   if (!slow) {
     pendingCommands++;
     commandEpoch++;
@@ -540,6 +605,145 @@ async function openInFreeOutput(source: string): Promise<void> {
     if (!(await changeSlots(() => backend.addSlot(true)))) return;
   }
   await loadInto(slot, source);
+}
+
+// ---- The pool ----
+
+/** Lets an output play a track of the pool; `new` adds an output for it. */
+async function assignPick(pick: PoolPick, target: DropTarget): Promise<void> {
+  if (state === null || sourcesBusy()) return;
+  let slot: SlotIndex;
+  if (target === 'new') {
+    slot = state.slots.length;
+    if (!(await changeSlots(() => backend.addSlot(true)))) return;
+  } else {
+    slot = target;
+  }
+  progress = t('loadingOutput', { name: outputLabel(slot) });
+  render();
+  try {
+    await run(() => backend.assignFromPool(slot, pick.item, pick.track), true);
+  } finally {
+    progress = null;
+    render();
+  }
+}
+
+/** The output whose row lies at this point, or the bar below for a new one. */
+function dropTargetAt(x: number, y: number): DropTarget | null {
+  if (sourcesBusy()) return null;
+  const over = (el: Element): boolean => {
+    const box = el.getBoundingClientRect();
+    return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+  };
+  // Lanes reach beyond the visible part when zoomed in, and the bar at the bottom covers what is below it.
+  if (over(transportBar)) return null;
+  if (over(scroller)) return slotViews.find((view) => over(view.header) || over(view.lane))?.index ?? null;
+  return over(timelineFoot) && !addSlotButton.hidden ? 'new' : null;
+}
+
+const pool = createPool($<HTMLUListElement>('#pool-list'), {
+  remove: (item) => void run(() => backend.removeFromPool(item)),
+  drop: (pick, target) => void assignPick(pick, target),
+  targetAt: dropTargetAt,
+  mark: (target) => {
+    for (const view of slotViews) {
+      for (const cell of [view.header, view.lane]) cell.classList.toggle('pool-target', view.index === target);
+    }
+    timelineFoot.classList.toggle('pool-target', target === 'new');
+  },
+  bottom: () => transportBar.getBoundingClientRect().top,
+});
+
+function addToPool(sources: string[] | null): void {
+  if (sources !== null && sources.length > 0) void run(() => backend.addToPool(sources));
+}
+poolFilesButton.addEventListener('click', () => void ask(backend.pickFiles).then(addToPool));
+poolStreamsButton.addEventListener('click', () => void ask(streamDialog.askPool).then(addToPool));
+
+/** The file being sent from this browser; null while none is. */
+let upload: { name: string; percent: number; abort: AbortController } | null = null;
+const uploadQueue: File[] = [];
+
+function mayUpload(): boolean {
+  return !backend.isDesktop && state?.allowUpload === true && controlling();
+}
+
+/** Sends files one after the other; more can be added meanwhile. */
+async function uploadAll(files: Iterable<File>): Promise<void> {
+  uploadQueue.push(...files);
+  if (upload !== null) return;
+  for (let file = uploadQueue.shift(); file !== undefined; file = uploadQueue.shift()) {
+    const current = { name: file.name, percent: 0, abort: new AbortController() };
+    const sending = file;
+    upload = current;
+    render();
+    const sent = await run(
+      () =>
+        backend.uploadFile(
+          sending,
+          (percent) => {
+            current.percent = percent;
+            renderUpload();
+          },
+          current.abort.signal,
+        ),
+      true,
+    );
+    // The reason is on screen; the next file must not wipe it away.
+    if (!sent) uploadQueue.length = 0;
+  }
+  upload = null;
+  render();
+}
+poolUploadButton.addEventListener('click', () => uploadFiles.click());
+uploadFiles.addEventListener('change', () => {
+  const files = [...(uploadFiles.files ?? [])];
+  // So that the same file can be chosen again.
+  uploadFiles.value = '';
+  void uploadAll(files);
+});
+uploadCancel.addEventListener('click', () => upload?.abort.abort());
+
+function renderUpload(): void {
+  uploadBox.hidden = upload === null;
+  if (upload === null) return;
+  uploadBar.value = upload.percent;
+  setText(uploadText, t('uploading', { name: upload.name, percent: upload.percent }));
+}
+
+function renderPool(current: PlayerState): void {
+  poolEmpty.hidden = current.pool.length > 0;
+  poolFilesButton.disabled = poolStreamsButton.disabled = picking;
+  poolUploadButton.hidden = backend.isDesktop || !current.allowUpload;
+  renderUpload();
+  pool.render(current.pool, current.slots, getLanguage());
+}
+
+if (backend.isDesktop) {
+  backend.onFilesDropped((inside) => poolPanel.classList.toggle('drop', inside), addToPool);
+} else {
+  const hasFiles = (event: DragEvent): boolean => event.dataTransfer?.types.includes('Files') === true;
+  window.addEventListener('dragover', (event) => {
+    if (!hasFiles(event)) return;
+    // Otherwise the browser would open the file in place of this page.
+    event.preventDefault();
+    poolPanel.classList.toggle('drop', mayUpload());
+  });
+  window.addEventListener('dragleave', (event) => {
+    if (event.relatedTarget === null) poolPanel.classList.remove('drop');
+  });
+  window.addEventListener('drop', (event) => {
+    poolPanel.classList.remove('drop');
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    if (mayUpload()) {
+      void uploadAll(event.dataTransfer?.files ?? []);
+    } else {
+      actionError = t('uploadNotAllowed');
+      render();
+    }
+  });
 }
 
 // ---- Timeline geometry ----
@@ -898,6 +1102,7 @@ interface SlotView {
   refreshDevicesButton: HTMLButtonElement;
   fileName: HTMLElement;
   streamTag: HTMLElement;
+  poolSelect: HTMLSelectElement;
   chooseFileButton: HTMLButtonElement;
   chooseStreamButton: HTMLButtonElement;
   nameInput: HTMLInputElement;
@@ -1191,6 +1396,7 @@ function buildSlot(index: SlotIndex): SlotView {
     refreshDevicesButton: $<HTMLButtonElement>('.refresh-devices', header),
     fileName: $('.slot-file', header),
     streamTag: $('.slot-stream', header),
+    poolSelect: $<HTMLSelectElement>('.pool-select', header),
     chooseFileButton,
     chooseStreamButton,
     nameInput,
@@ -1255,6 +1461,10 @@ function buildSlot(index: SlotIndex): SlotView {
     const slot = state?.slots[index];
     const current = slot?.isStream ? (slot.path ?? '') : '';
     void ask(() => streamDialog.askOne(t('streamAddressFor', { name: outputLabel(index) }), current)).then((address) => loadInto(index, address));
+  });
+  view.poolSelect.addEventListener('change', () => {
+    const pick = parseChoice(view.poolSelect.value);
+    if (pick !== null) void assignPick(pick, index);
   });
   clearFileButton.addEventListener('click', () => void run(() => backend.clearSlot(index)));
 
@@ -1433,6 +1643,11 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
   setText(view.fileName, sourceLabel(slot));
   view.fileName.title = slot.path ?? '';
   view.streamTag.hidden = !(slot.path !== null && slot.isStream);
+  const choice = currentChoice(current.pool, slot);
+  const choices = poolChoices(current.pool, trackLabel);
+  view.poolSelect.hidden = choices.length === 0;
+  syncSelect(view.poolSelect, choice === '' ? [{ value: '', label: t('poolChoose') }, ...choices] : choices, choice, force);
+  view.poolSelect.disabled = busy;
   view.chooseFileButton.disabled = busy;
   view.chooseStreamButton.disabled = busy;
   syncWaveform(view, slot);
@@ -1481,12 +1696,12 @@ const WAVE_MARGIN_PX = 300;
 const WAVE_STEP_PX = 150;
 
 /**
- * Files have a waveform per audio track; streams and empty outputs have none,
+ * Files and fetched videos have a waveform per audio track; other streams and empty outputs have none,
  * and nothing has one while waveforms are switched off in the settings.
  */
 function waveKeyOf(slot: SlotState): string | null {
   if (state?.showWaveform !== true) return null;
-  return slot.path !== null && !slot.isStream && slot.track !== null ? `${slot.track}\n${slot.path}` : null;
+  return slot.path !== null && (!slot.isStream || slot.fetched) && slot.track !== null ? `${slot.track}\n${slot.path}` : null;
 }
 
 /** Asks for the waveform of what the output plays now, until it is there. */
@@ -1827,18 +2042,25 @@ let pictureTilesSignature = '';
 /**
  * The picture windows as tiles, each with a button that closes it, and one
  * tile that opens another. Offered while the picture is in a window of its
- * own, and kept for as long as further windows are open.
+ * own, and kept for as long as further windows are open. Tells whether they
+ * stand in the picture's box, in the place of its note.
  */
-function renderPictureTiles(current: PlayerState | null): void {
+function renderPictureTiles(current: PlayerState | null): boolean {
   const main = mainSlot(current);
-  const film = current !== null && current.showVideo && main?.hasVideo === true && !main.isStream;
+  const film = current !== null && current.showVideo && main?.hasVideo === true;
+  // Any other stream would be fetched once more per window, and not arrive at the same moment.
+  const possible = film && (!main.isStream || main.fetched);
   const shown =
     backend.isDesktop && current !== null && (current.pictures.length > 0 || (film && (pictureDetached || !pictureEmbedded)));
   pictureTiles.hidden = !shown;
-  if (!shown) return;
+  if (!shown) return false;
+  // The app lays the picture over the box, so with it there they go below.
+  const inside = pictureDetached || !pictureEmbedded;
+  const place = inside ? pictureBox : picturePanel;
+  if (pictureTiles.parentElement !== place) place.append(pictureTiles);
   const ids = current.pictures.map((picture) => picture.id);
-  const signature = JSON.stringify([getLanguage(), pictureDetached, ids, film, sourcesBusy()]);
-  if (signature === pictureTilesSignature) return;
+  const signature = JSON.stringify([getLanguage(), pictureDetached, ids, film, possible, sourcesBusy()]);
+  if (signature === pictureTilesSignature) return inside;
   pictureTilesSignature = signature;
   const tile = (label: string, closeLabel: string, close: () => void): HTMLElement => {
     const box = document.createElement('div');
@@ -1857,9 +2079,9 @@ function renderPictureTiles(current: PlayerState | null): void {
   };
   const tilesNow: HTMLElement[] = [];
   if (pictureDetached) {
-    tilesNow.push(
-      tile(t('pictureWindow', { n: 1 }), t('mainPictureBack'), () => void backend.setPictureDetached(false).catch(reportError)),
-    );
+    const main = tile(t('pictureWindow', { n: 1 }), t('mainPictureBack'), () => void backend.setPictureDetached(false).catch(reportError));
+    main.title = t('pictureElsewhere');
+    tilesNow.push(main);
   }
   for (const id of ids) {
     tilesNow.push(
@@ -1869,8 +2091,8 @@ function renderPictureTiles(current: PlayerState | null): void {
   const add = document.createElement('button');
   add.type = 'button';
   add.className = 'picture-tile add';
-  add.title = t('addPictureHint');
-  add.disabled = !film || ids.length >= MAX_PICTURES || sourcesBusy();
+  add.title = t(film && !possible ? 'addPictureNoStream' : 'addPictureHint');
+  add.disabled = !possible || ids.length >= MAX_PICTURES || sourcesBusy();
   const plus = document.createElement('span');
   plus.className = 'plus';
   plus.setAttribute('aria-hidden', 'true');
@@ -1881,10 +2103,28 @@ function renderPictureTiles(current: PlayerState | null): void {
   add.addEventListener('click', () => void run(backend.addPicture, true));
   tilesNow.push(add);
   pictureTiles.replaceChildren(...tilesNow);
+  return inside;
 }
 
 /** As many further picture windows as the app opens: `MAX_PICTURES` in `player.rs`. */
 const MAX_PICTURES = 4;
+
+/** How far a video is that the app fetches. */
+function renderDownload(current: PlayerState | null): void {
+  const download = current?.download ?? null;
+  downloadBox.hidden = download === null;
+  if (download === null) return;
+  const { percent, waiting } = download;
+  if (percent === null) downloadBar.removeAttribute('value');
+  else downloadBar.value = percent;
+  setText(
+    downloadText,
+    percent !== null ? t('downloadRunning', { percent }) : t(waiting ? 'downloadAsking' : 'downloadRunningNoSize'),
+  );
+  // Once it plays there is nothing to give up; clearing the outputs ends it.
+  downloadCancel.hidden = !waiting;
+}
+downloadCancel.addEventListener('click', () => void run(backend.cancelDownload));
 
 /** The three ways to open something, and what is loaded. */
 function renderSource(current: PlayerState | null): void {
@@ -1895,15 +2135,17 @@ function renderSource(current: PlayerState | null): void {
   // The preview always carries the title. Its picture is there from the
   // start, not only once a film is loaded, unless it is switched off.
   const browserView = browserPicture?.update(current) ?? 'none';
-  renderPictureTiles(current);
-  pictureBox.hidden = backend.isDesktop ? !(pictureEmbedded && current !== null && current.showVideo) : browserView === 'none';
+  const tilesInside = renderPictureTiles(current);
+  pictureBox.hidden = backend.isDesktop ? !tilesInside && !(pictureEmbedded && current !== null && current.showVideo) : browserView === 'none';
+  pictureNote.hidden = tilesInside;
+  renderDownload(current);
   pictureBox.classList.toggle('detached', browserView === 'unplayable' || browserView === 'fetching' || browserView === 'failed');
-  detachButton.hidden = !backend.isDesktop || pictureBox.hidden;
+  detachButton.hidden = !pictureEmbedded || pictureBox.hidden;
   setAttr(detachButton, 'aria-pressed', String(pictureDetached));
   const detachLabel = pictureDetached ? t('attachPicture') : t('detachPicture');
   setAttr(detachButton, 'aria-label', detachLabel);
   setAttr(detachButton, 'title', detachLabel);
-  if (backend.isDesktop) pictureBox.classList.toggle('detached', pictureDetached);
+  if (backend.isDesktop) pictureBox.classList.toggle('detached', pictureDetached || tilesInside);
   const master = mainSlot(current);
   // Without a source the browser has nothing to say or show.
   picturePanel.hidden = !backend.isDesktop && progress === null && master?.path == null;
@@ -1917,6 +2159,10 @@ function renderSource(current: PlayerState | null): void {
   if (current !== null && !showWaveformPending) showWaveformInput.checked = current.showWaveform;
   allowListeningInput.disabled = current === null;
   allowPictureInput.disabled = current === null;
+  allowUploadInput.disabled = current === null;
+  if (current !== null && !allowUploadPending) allowUploadInput.checked = current.allowUpload;
+  allowControlInput.disabled = current === null;
+  if (current !== null && !allowControlPending) allowControlInput.checked = current.allowControl;
   if (current !== null && !allowPicturePending) allowPictureInput.checked = current.allowPicture;
   if (current !== null && !allowListeningPending) allowListeningInput.checked = current.allowListening;
   languageInput.disabled = current === null;
@@ -1954,6 +2200,8 @@ function render(force = false): void {
   // Hidden lanes have no width to measure; they are laid out when they show again.
   if (shownView === 'playback') renderTimeline(current);
   renderTransport(current);
+  renderPool(current);
+  renderControl(current);
 }
 
 // ---- Source, outputs, devices ----
@@ -2098,6 +2346,28 @@ allowPictureInput.addEventListener('change', () => {
   allowPicturePending = true;
   void run(() => backend.setAllowPicture(allow)).finally(() => {
     allowPicturePending = false;
+    render();
+  });
+});
+
+/** As `showVideoPending`, for the permission to upload from the browser. */
+let allowUploadPending = false;
+allowUploadInput.addEventListener('change', () => {
+  const allow = allowUploadInput.checked;
+  allowUploadPending = true;
+  void run(() => backend.setAllowUpload(allow)).finally(() => {
+    allowUploadPending = false;
+    render();
+  });
+});
+
+/** As `showVideoPending`, for the permission to steer from the browser. */
+let allowControlPending = false;
+allowControlInput.addEventListener('change', () => {
+  const allow = allowControlInput.checked;
+  allowControlPending = true;
+  void run(() => backend.setAllowControl(allow)).finally(() => {
+    allowControlPending = false;
     render();
   });
 });
@@ -2278,6 +2548,10 @@ if (backend.isDesktop) {
   languageSetting.hidden = false;
   remoteSetting.hidden = false;
   toolsSetting.hidden = false;
+  $('#log-setting').hidden = false;
+  const note = (what: unknown): void => void backend.logFromWindow(errorMessage(what)).catch(() => undefined);
+  window.addEventListener('error', (event) => note(`${event.message} (${event.filename}:${event.lineno})`));
+  window.addEventListener('unhandledrejection', (event) => note(event.reason));
   updatesBox.hidden = false;
   renderTools();
   void changeTools(null, backend.getTools);
@@ -2390,6 +2664,8 @@ if (backend.isDesktop) {
 
 // ---- Views: playback and settings ----
 
+const logView = backend.isDesktop ? createLogView($('#log-setting')) : null;
+
 /** Scroll position of the timeline while it is hidden behind the settings. */
 let hiddenScrollLeft = 0;
 
@@ -2408,6 +2684,7 @@ function showView(next: typeof shownView): void {
   shownView = next;
   playbackView.hidden = next !== 'playback';
   settingsView.hidden = next !== 'settings';
+  logView?.setVisible(next === 'settings');
   settingsBack.hidden = next !== 'settings';
   // The settings are not about playback: no transport bar there.
   transportBar.hidden = next !== 'playback';

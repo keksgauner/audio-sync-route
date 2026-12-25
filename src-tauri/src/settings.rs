@@ -39,6 +39,10 @@ pub struct Settings {
     pub allow_listening: bool,
     /// Whether browsers on the remote control may show the film's picture.
     pub allow_picture: bool,
+    /// Whether browsers on the remote control may steer playback.
+    pub allow_control: bool,
+    /// Whether browsers on the remote control may send files to this machine.
+    pub allow_upload: bool,
     /// Whether the app asks at its start if a newer version is out.
     pub check_updates: bool,
 }
@@ -62,6 +66,9 @@ impl Default for Settings {
             // Sound leaves the machine only once that was asked for.
             allow_listening: false,
             allow_picture: false,
+            allow_control: true,
+            // Files from elsewhere fill the disk.
+            allow_upload: false,
             check_updates: true,
         }
     }

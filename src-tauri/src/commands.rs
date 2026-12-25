@@ -11,6 +11,7 @@ use crate::error::{AppError, Result};
 use crate::files::{self, DirListing};
 use crate::http::{Endpoint, Remote, RemoteInfo};
 use crate::lang::Lang;
+use crate::log;
 use crate::login::Login;
 use crate::mpv::protocol::OutputDevice;
 use crate::picture;
@@ -190,6 +191,112 @@ pub async fn set_allow_picture(
     let state = blocking(&player, move |p| p.set_allow_picture(allow)).await?;
     remember(&app, |settings| settings.allow_picture = allow)?;
     Ok(state)
+}
+
+/// Allows or forbids browsers on the remote control to steer playback. Only
+/// from the window: the computer has the last word.
+#[tauri::command]
+pub async fn set_allow_control(
+    app: AppHandle,
+    player: Shared<'_>,
+    allow: bool,
+) -> Result<PlayerState> {
+    let state = blocking(&player, move |p| p.set_allow_control(allow)).await?;
+    remember(&app, |settings| settings.allow_control = allow)?;
+    Ok(state)
+}
+
+/// Allows or forbids browsers on the remote control to send files.
+#[tauri::command]
+pub async fn set_allow_upload(
+    app: AppHandle,
+    player: Shared<'_>,
+    allow: bool,
+) -> Result<PlayerState> {
+    let state = blocking(&player, move |p| p.set_allow_upload(allow)).await?;
+    remember(&app, |settings| settings.allow_upload = allow)?;
+    Ok(state)
+}
+
+/// Adds files and stream addresses to the pool.
+#[tauri::command]
+pub async fn add_to_pool(player: Shared<'_>, sources: Vec<String>) -> Result<PlayerState> {
+    blocking(&player, move |p| p.add_to_pool(&sources)).await
+}
+
+#[tauri::command]
+pub async fn remove_from_pool(player: Shared<'_>, item: u32) -> Result<PlayerState> {
+    blocking(&player, move |p| p.remove_from_pool(item)).await
+}
+
+/// Lets an output play an entry of the pool.
+#[tauri::command]
+pub async fn assign_from_pool(
+    player: Shared<'_>,
+    slot: usize,
+    item: u32,
+    track: Option<i64>,
+) -> Result<PlayerState> {
+    blocking(&player, move |p| p.assign(slot, item, track)).await
+}
+
+/// Gives up opening a video that is still being fetched.
+#[tauri::command]
+pub fn cancel_download(player: Shared<'_>) -> PlayerState {
+    player.cancel_download();
+    player.state()
+}
+
+/// The log's entries after the one with the number `after`.
+#[tauri::command]
+pub fn get_log(after: u64) -> Vec<log::Entry> {
+    log::since(after)
+}
+
+/// Something went wrong in the window itself.
+#[tauri::command]
+pub fn log_from_window(text: String) {
+    log::error("window", text);
+}
+
+/// Writes the log to the file the user chose, with what is known about the
+/// app and what the players report right now. Gives the path written.
+#[tauri::command]
+pub async fn export_log(app: AppHandle, player: Shared<'_>, path: String) -> Result<String> {
+    let dir = tools_dir(&app);
+    let version = app.package_info().version.to_string();
+    blocking(&player, move |p| {
+        let tools = tools::look(dir.as_deref());
+        let or_missing = |tool: tools::Tool| tool.version.unwrap_or("missing".to_string());
+        let mut head = vec![
+            format!("Video Audio Sync Route {version}"),
+            format!(
+                "System: {} {}",
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            ),
+            format!(
+                "Desktop: {} {}, picture in the window: {}, detached: {}",
+                std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
+                std::env::var("XDG_SESSION_TYPE").unwrap_or_default(),
+                picture::embedded(),
+                picture::detached()
+            ),
+            format!("mpv: {}", or_missing(tools.mpv)),
+            format!("yt-dlp: {}", or_missing(tools.ytdlp)),
+        ];
+        head.extend(p.diagnostics());
+        let path = Path::new(&path);
+        let path = if path.extension().is_some() {
+            path.to_path_buf()
+        } else {
+            path.with_extension("txt")
+        };
+        std::fs::write(&path, log::export(&head.join("\n")))
+            .map_err(|error| AppError::SaveFailed(error.to_string()))?;
+        Ok(path.display().to_string())
+    })
+    .await
 }
 
 /// Sets the language of the interface, in the window and on the remote control.

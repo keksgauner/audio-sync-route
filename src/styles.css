@@ -294,10 +294,11 @@ summary.menu-button[aria-disabled="true"] { opacity: 0.55; cursor: default; }
   overflow: hidden;
 }
 /* The picture is in its own window: only the note is left here. */
-.picture.detached { aspect-ratio: auto; padding: 14px 0; }
+.picture.detached { aspect-ratio: auto; max-height: none; padding: 14px 0; }
 #detach-picture { width: 32px; height: 32px; }
 /* One tile per picture window, and a dashed one that opens another. */
 .picture-tiles { display: flex; flex-wrap: wrap; gap: 10px; }
+.picture > .picture-tiles { justify-content: center; padding: 0 14px; }
 .picture-tile {
   position: relative;
   display: grid;
@@ -321,6 +322,43 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 .picture-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .picture-note { margin: 0; padding: 0 16px; color: #9aa3b2; font-size: 0.9rem; text-align: center; }
 
+
+/* A video on its way into the app. */
+.download { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.download .hint { margin: 0; font-variant-numeric: tabular-nums; }
+.download progress { flex: 1 1 8em; accent-color: var(--accent); }
+
+/* The pool: one block per file or address, its tracks as chips to drag. */
+.pool { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.pool.drop { outline: 2px dashed var(--accent); outline-offset: -4px; }
+.pool-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pool-bar h2 { margin-right: auto; }
+.pool-bar button { padding: 3px 10px; font-size: 0.87rem; }
+.pool > .hint { margin: 0; }
+.pool-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 8px; max-height: 16rem; overflow-y: auto; }
+.pool-list:empty { display: none; }
+.pool-item { min-width: 0; display: grid; align-content: start; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); font-size: 0.87rem; }
+.pool-item.failed { border-color: var(--alert); }
+.pool-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pool-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.pool-time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pool-remove { flex: none; width: 26px; height: 26px; padding: 0; line-height: 1; }
+.pool-grip { flex: none; width: 24px; text-align: center; color: var(--muted); }
+.pool-tracks { display: flex; flex-wrap: wrap; gap: 6px; }
+.pool-track { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 1px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); }
+.pool-track .badge { width: 18px; height: 18px; font-size: 0.75rem; }
+.draggable { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.draggable:hover { border-color: var(--accent); }
+.draggable.dragging { cursor: grabbing; opacity: 0.5; }
+.pool-ghost { position: fixed; top: 0; left: 0; z-index: 50; max-width: 20rem; padding: 4px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 999px; background: var(--accent); color: var(--accent-text); font-size: 0.87rem; box-shadow: var(--shadow); pointer-events: none; }
+/* The output a track would go to. */
+.pool-target { box-shadow: inset 0 0 0 2px var(--accent); }
+.pool-select { width: 100%; }
+
+/* In the browser: whether this device steers the playback. */
+.control-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; color: var(--muted); font-size: 0.9rem; }
+/* Out of reach while it does not. */
+[inert] { opacity: 0.6; }
 
 /* Small label behind a name: "Stream", "Live". */
 .tag {
@@ -758,6 +796,25 @@ summary:hover::before { border-color: var(--accent); }
   color: var(--accent);
   overflow-wrap: anywhere;
 }
+.log-list {
+  width: 100%;
+  height: 16rem;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  font-size: 0.82rem;
+}
+.log-list li { display: flex; gap: 8px; padding: 1px 0; }
+.log-list time, .log-area { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.log-area { min-width: 5.5em; }
+.log-text { min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.log-warning .log-text { color: light-dark(#8a4b00, #fbbf24); }
+.log-error .log-text { color: var(--alert); }
+.log-list.problems-only .log-info { display: none; }
 .about { display: flex; align-items: center; gap: 12px; }
 .about-name { font-weight: 600; font-size: 1.05rem; }
 
@@ -962,7 +1019,15 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
 .listen-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .listen > summary { display: flex; align-items: center; gap: 8px; }
 .listen-title { display: inline; margin: 0; font-size: 0.95rem; font-weight: 600; }
-.listen-brief { margin-left: auto; color: var(--ok); font-size: 0.9rem; }
+.listen-brief { margin-left: auto; color: var(--muted); }
+/* One sign at a time: linked, connecting, not linked, or linked without sound. */
+.link-sign { display: inline-grid; place-items: center; width: 20px; height: 20px; }
+.link-sign > * { display: none; }
+[data-link="off"] .sign-off, [data-link="linked"] .sign-linked, [data-link="problem"] .sign-problem { display: block; }
+[data-link="connecting"] .sign-connecting { display: inline-block; }
+[data-link="linked"] .listen-brief { color: var(--ok); }
+[data-link="problem"] .listen-brief { color: var(--alert); }
+.listen-toggle { display: inline-flex; align-items: center; gap: 6px; }
 .listen-row { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; }
 .listen-row label { color: var(--muted); }
 /* Names of devices can be very long; they must not widen the box. */
