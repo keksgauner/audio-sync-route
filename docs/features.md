@@ -107,7 +107,15 @@ a file, it says so, and the sound can still be linked.
 
 - Language: German or English, for the app and the remote control.
 - Picture on or off, waveforms on or off.
-- Remote control with the settings above.
+- Remote control with the settings above. For HTTPS the certificate is made by the app,
+  or comes from your own PEM files (certificate and key), for example from Let's Encrypt.
+- Programs: whether mpv and yt-dlp are there, and in which version. If mpv is missing,
+  the app says so at the top of the window. "Download" fetches the newest yt-dlp into
+  the app's data folder, later "Update" renews it; on Windows the same goes for mpv.
+  On Linux mpv comes from the package manager.
+- About: the version, and whether a newer one is out. The app asks GitHub at its start,
+  which can be switched off, and on "Look now". It installs nothing itself: the notice
+  leads to the download page.
 - What a setting does is explained behind the "i" next to it.
 
 ## REST interface
@@ -117,6 +125,6 @@ Everything above can also be done by scripts: the remote control is a
 
 ## Systems
 
-- Windows 10 and 11, on Intel/AMD (x64) and ARM64. mpv and yt-dlp come with the installer.
+- Windows 10 and 11, on Intel/AMD (x64) and ARM64. mpv is fetched by the app on request.
 - Linux on Intel/AMD (x64) and ARM64, as `.deb`, `.rpm` and AppImage. It needs the `mpv`
-  package; `yt-dlp` is optional.
+  package; `yt-dlp` is optional and can be fetched by the app.

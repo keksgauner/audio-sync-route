@@ -56,7 +56,7 @@ import {
   type Layout,
   type TimeRange,
 } from './timeline.ts';
-import type { OutputDevice, PlayerState, RemoteInfo, SlotState } from './types.ts';
+import type { AppInfo, OutputDevice, PlayerState, RemoteInfo, SlotState, Tools, Update } from './types.ts';
 import { columnHeights, decodePeaks, visiblePart } from './waveform.ts';
 
 const POLL_MS = 250;
@@ -303,6 +303,44 @@ const loginPassword = $<HTMLInputElement>('#login-password');
 const loginPlain = $('#login-plain');
 /** The login was ticked, but there is no password yet: it applies once one is saved. */
 let loginWanted = false;
+const certificateBox = $('#certificate');
+const certificateSource = $<HTMLSelectElement>('#certificate-source');
+const certificateForm = $<HTMLFormElement>('#certificate-form');
+const certificateFile = $<HTMLInputElement>('#certificate-file');
+const keyFile = $<HTMLInputElement>('#key-file');
+/** "Own files" is chosen but not saved yet. */
+let ownFilesWanted = false;
+/** The files last shown in the fields, so that typing is not overwritten. */
+let certificateSignature: string | null = null;
+
+const toolsSetting = $('#tools-setting');
+const mpvStatus = $('#mpv-status');
+const mpvMissing = $('#mpv-missing');
+const fetchMpvButton = $<HTMLButtonElement>('#fetch-mpv');
+const ytdlpStatus = $('#ytdlp-status');
+const ytdlpMissing = $('#ytdlp-missing');
+const fetchYtdlpButton = $<HTMLButtonElement>('#fetch-ytdlp');
+const removeYtdlpButton = $<HTMLButtonElement>('#remove-ytdlp');
+const toolsError = $('#tools-error');
+/** Null until the programs have been looked for. */
+let tools: Tools | null = null;
+/** Which program is being fetched right now. */
+let fetching: 'mpv' | 'ytdlp' | null = null;
+
+const appVersion = $('#app-version');
+const updatesBox = $('#updates');
+const checkUpdatesInput = $<HTMLInputElement>('#check-updates');
+const checkUpdateButton = $<HTMLButtonElement>('#check-update');
+const updateStatus = $('#update-status');
+const openUpdateButton = $<HTMLButtonElement>('#open-update');
+const updateNotice = $('#update-notice');
+const updateNoticeText = $('#update-notice-text');
+let appInfo: AppInfo | null = null;
+let update: Update | null = null;
+let updateLooking = false;
+let updateError = '';
+/** The notice at the top was closed; the settings still tell the news. */
+let updateNoticeClosed = false;
 const playButton = $<HTMLButtonElement>('#play');
 const stopButton = $<HTMLButtonElement>('#stop');
 const positionInput = $<HTMLInputElement>('#position');
@@ -1333,6 +1371,7 @@ let bannerSignature = '';
 function renderBanner(): void {
   renderConnection();
   const candidates = [
+    tools !== null && tools.mpv.version === null ? t('mpvMissingBanner') : null,
     actionError,
     sourceNotice,
     state?.notice ?? null,
@@ -1625,6 +1664,18 @@ function renderRemote(): void {
   }
   remoteHttps.disabled = remoteLogin.disabled = remote === null;
   remoteHttps.checked = remote?.https ?? false;
+  const ownFiles = ownFilesWanted || !!remote?.certificateFile;
+  certificateBox.hidden = !remoteHttps.checked;
+  certificateSource.value = ownFiles ? 'files' : 'generated';
+  certificateForm.hidden = !ownFiles;
+  keyFile.placeholder = t('keyInCertificate');
+  const filesSignature = `${remote?.certificateFile ?? ''}\n${remote?.keyFile ?? ''}`;
+  // Only what was saved anew goes into the fields; what is being typed stays.
+  if (remote?.certificateFile && filesSignature !== certificateSignature) {
+    certificateSignature = filesSignature;
+    certificateFile.value = remote.certificateFile;
+    keyFile.value = remote.keyFile ?? '';
+  }
   const login = remote?.login ?? false;
   remoteLogin.checked = login || loginWanted;
   loginForm.hidden = !remoteLogin.checked;
@@ -1659,6 +1710,79 @@ function renderRemote(): void {
     );
   }
   setText(remoteError, remote?.error ?? '');
+}
+
+function renderTools(): void {
+  const status = (name: 'mpv' | 'ytdlp', fetched: boolean): string => {
+    if (fetching === name) return t('toolFetching');
+    if (tools === null) return t('toolLooking');
+    const version = tools[name].version;
+    if (version === null) return t('toolMissing');
+    return t(fetched ? 'toolVersionFetched' : 'toolVersion', { version });
+  };
+  setText(mpvStatus, status('mpv', tools?.mpvFetched ?? false));
+  setText(ytdlpStatus, status('ytdlp', tools?.ytdlpFetched ?? false));
+  const busy = fetching !== null;
+  const noMpv = tools !== null && tools.mpv.version === null;
+  mpvMissing.hidden = !noMpv;
+  if (noMpv) setText(mpvMissing, t(tools?.mpvFetchable ? 'mpvMissingFetch' : 'mpvMissingInstall'));
+  // A fetched program is offered anew, one from elsewhere is left to whoever installed it.
+  fetchMpvButton.hidden = !(tools?.mpvFetchable && (noMpv || tools.mpvFetched));
+  setText(fetchMpvButton, t(tools?.mpvFetched ? 'update' : 'download'));
+  ytdlpMissing.hidden = !(tools !== null && tools.ytdlp.version === null);
+  fetchYtdlpButton.hidden = !tools?.ytdlpFetchable;
+  setText(fetchYtdlpButton, t(tools?.ytdlpFetched ? 'update' : 'download'));
+  removeYtdlpButton.hidden = !tools?.ytdlpFetched;
+  fetchMpvButton.disabled = fetchYtdlpButton.disabled = removeYtdlpButton.disabled = busy;
+  renderBanner();
+}
+
+async function changeTools(name: 'mpv' | 'ytdlp' | null, request: () => Promise<Tools>): Promise<void> {
+  fetching = name;
+  setText(toolsError, '');
+  renderTools();
+  try {
+    tools = await request();
+  } catch (error) {
+    setText(toolsError, errorMessage(error));
+  }
+  fetching = null;
+  renderTools();
+}
+
+function renderUpdate(): void {
+  if (appInfo !== null) {
+    setText(appVersion, t('appVersion', { version: appInfo.version }));
+    checkUpdatesInput.checked = appInfo.checkUpdates;
+  }
+  const newer = update?.newer ?? false;
+  checkUpdateButton.disabled = updateLooking;
+  openUpdateButton.hidden = !newer;
+  let text = updateError;
+  if (updateLooking) text = t('updateLooking');
+  else if (update !== null) text = t(newer ? 'updateThere' : 'updateNone', { version: update.latest });
+  setText(updateStatus, text);
+  updateNotice.hidden = !newer || updateNoticeClosed;
+  if (newer && update !== null) setText(updateNoticeText, t('updateThere', { version: update.latest }));
+}
+
+/** Asks for the newest version. `quiet`: at the start, where no connection is nothing to report. */
+async function lookForUpdate(quiet: boolean): Promise<void> {
+  updateLooking = true;
+  updateError = '';
+  renderUpdate();
+  try {
+    update = await backend.checkUpdate();
+    updateNoticeClosed = false;
+  } catch (error) {
+    if (!quiet) updateError = errorMessage(error);
+  }
+  updateLooking = false;
+  renderUpdate();
+}
+
+function openUpdate(): void {
+  void backend.openProject(update?.url ?? null).catch(reportError);
 }
 
 let pictureTilesSignature = '';
@@ -1914,6 +2038,8 @@ function applyLanguage(next: Language): void {
   remoteAddressSignature = '';
   remoteUrlSignature = '';
   renderRemote();
+  renderTools();
+  renderUpdate();
 }
 
 /** As `showVideoPending`, for the language. */
@@ -2039,7 +2165,7 @@ async function updateRemote(request: () => Promise<RemoteInfo>): Promise<void> {
   } catch (error) {
     // What applied before still applies; only the message is new.
     if (remote !== null) remote = { ...remote, error: errorMessage(error) };
-    else remote = { enabled: false, address: '', port: 0, https: false, login: false, user: '', hasPassword: false, addresses: [], urls: [], error: errorMessage(error) };
+    else remote = { enabled: false, address: '', port: 0, https: false, login: false, user: '', hasPassword: false, certificateFile: null, keyFile: null, addresses: [], urls: [], error: errorMessage(error) };
   }
   renderRemote();
   // The outputs offer "Nur für Remote" only while the remote control is on.
@@ -2114,6 +2240,61 @@ if (backend.isDesktop) {
   });
   languageSetting.hidden = false;
   remoteSetting.hidden = false;
+  toolsSetting.hidden = false;
+  updatesBox.hidden = false;
+  renderTools();
+  void changeTools(null, backend.getTools);
+  fetchMpvButton.addEventListener('click', () => void changeTools('mpv', backend.fetchMpv));
+  fetchYtdlpButton.addEventListener('click', () => void changeTools('ytdlp', backend.fetchYtdlp));
+  removeYtdlpButton.addEventListener('click', () => void changeTools(null, backend.removeYtdlp));
+  void backend.getAppInfo().then((info) => {
+    appInfo = info;
+    renderUpdate();
+    if (info.checkUpdates) void lookForUpdate(true);
+  }, reportError);
+  checkUpdatesInput.addEventListener('change', () => {
+    void backend.setCheckUpdates(checkUpdatesInput.checked).then((info) => {
+      appInfo = info;
+      renderUpdate();
+    }, reportError);
+  });
+  checkUpdateButton.addEventListener('click', () => void lookForUpdate(false));
+  openUpdateButton.addEventListener('click', openUpdate);
+  $('#update-notice-open').addEventListener('click', openUpdate);
+  $('#update-notice-close').addEventListener('click', () => {
+    updateNoticeClosed = true;
+    renderUpdate();
+  });
+  $('#open-project').addEventListener('click', () => void backend.openProject().catch(reportError));
+  certificateSource.addEventListener('change', () => {
+    ownFilesWanted = certificateSource.value === 'files';
+    if (ownFilesWanted) {
+      renderRemote();
+      certificateFile.focus();
+    } else if (remote?.certificateFile) {
+      certificateSignature = null;
+      void updateRemote(() => backend.setRemoteCertificate(null, null));
+    } else {
+      renderRemote();
+    }
+  });
+  certificateForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const [certificate, key] = [certificateFile.value.trim(), keyFile.value.trim()];
+    void updateRemote(async () => {
+      const info = await backend.setRemoteCertificate(certificate, key || null);
+      // Refused files stay in the fields to be corrected.
+      ownFilesWanted = info.certificateFile === null;
+      return info;
+    });
+  });
+  const pickInto = (field: HTMLInputElement, title: () => string): void => {
+    void backend.pickCertificate(title()).then((path) => {
+      if (path !== null) field.value = path;
+    }, reportError);
+  };
+  $('#pick-certificate').addEventListener('click', () => pickInto(certificateFile, () => t('pickCertificateTitle')));
+  $('#pick-key').addEventListener('click', () => pickInto(keyFile, () => t('pickKeyTitle')));
   // The picture only exists on the machine the app runs on.
   pictureSetting.hidden = false;
   waveformSetting.hidden = false;

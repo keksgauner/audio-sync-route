@@ -20,7 +20,15 @@ export interface PictureWindow { id: number; driftMs: number | null }
 export interface PlayerState { slots: SlotState[]; master: number; volume: number; playing: boolean; position: number; duration: number; live: boolean; showVideo: boolean; showWaveform: boolean; language: Language; allowListening: boolean; allowPicture: boolean; pictures: PictureWindow[]; notice: string | null }
 export interface DirEntry { name: string; path: string; isDir: boolean }
 export interface DirListing { path: string; parent: string | null; entries: DirEntry[] }
-export interface RemoteInfo { enabled: boolean; address: string; port: number; https: boolean; login: boolean; user: string; hasPassword: boolean; addresses: string[]; urls: string[]; error: string | null }
+export interface RemoteInfo { enabled: boolean; address: string; port: number; https: boolean; login: boolean; user: string; hasPassword: boolean; certificateFile: string | null; keyFile: string | null; addresses: string[]; urls: string[]; error: string | null }
+/** A program the app relies on. `version` is null if it is missing or does not start. */
+export interface Tool { version: string | null }
+/** Desktop only. `…Fetched`: the one in use is the one the app fetched. `…Fetchable`: the app can fetch one here. */
+export interface Tools { mpv: Tool; ytdlp: Tool; ytdlpFetched: boolean; ytdlpFetchable: boolean; mpvFetched: boolean; mpvFetchable: boolean }
+/** Desktop only. What the settings show about the app itself. */
+export interface AppInfo { version: string; checkUpdates: boolean; project: string }
+/** Desktop only. The newest released version, seen from the one running. */
+export interface Update { current: string; latest: string; newer: boolean; url: string }
 /**
  * The waveform of what an output plays. `none`: there is none (a stream, nothing
  * loaded). `pending`: being worked out, ask again. `ready`: `peaks` is base64 of

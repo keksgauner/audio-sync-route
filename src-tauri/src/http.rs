@@ -24,7 +24,7 @@ use crate::files;
 use crate::lang::Lang;
 use crate::login::{self, Gate, Login};
 use crate::player::Player;
-use crate::tls::{Front, Identity};
+use crate::tls::{FileError, Front, Identity, Source};
 
 pub const DEFAULT_PORT: u16 = 7420;
 /// Lower ports need special rights on Linux.
@@ -740,6 +740,10 @@ pub struct RemoteInfo {
     pub user: String,
     /// Whether a password is set.
     pub has_password: bool,
+    /// The user's own certificate for HTTPS; without one the app issues its own.
+    pub certificate_file: Option<String>,
+    /// The key to it, if it has a file of its own.
+    pub key_file: Option<String>,
     /// This machine's addresses in its networks, to choose from.
     pub addresses: Vec<String>,
     /// Addresses under which other devices reach the remote control.
@@ -793,6 +797,7 @@ type Opened = (Server, Option<Front>);
 fn open(
     endpoint: Endpoint,
     certificate_dir: &Path,
+    certificate: &Source,
 ) -> Result<Opened, Box<dyn std::error::Error + Send + Sync>> {
     let listener = bind(endpoint.socket())?;
     if !endpoint.https {
@@ -802,7 +807,7 @@ fn open(
     if !endpoint.address.is_unspecified() {
         names.push(endpoint.address.to_string());
     }
-    let identity = Identity::load(certificate_dir, &names)?;
+    let identity = Identity::of(certificate, certificate_dir, &names)?;
     let inner = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     let inner_address = inner.local_addr()?;
     let server = Server::from_listener(inner, None)?;
@@ -816,8 +821,10 @@ pub struct Remote {
     assets: Assets,
     endpoint: Mutex<Endpoint>,
     gate: Arc<Mutex<Gate>>,
-    /// Where the certificate is kept.
+    /// Where the app's own certificate is kept.
     certificate_dir: PathBuf,
+    /// Whose certificate HTTPS uses.
+    certificate: Mutex<Source>,
     running: Mutex<Option<Running>>,
     error: Mutex<Option<String>>,
 }
@@ -834,6 +841,7 @@ impl Remote {
             endpoint: Mutex::new(endpoint),
             gate: Arc::new(Mutex::new(Gate::new(login))),
             certificate_dir: std::env::temp_dir(),
+            certificate: Mutex::new(Source::Generated),
             running: Mutex::new(None),
             error: Mutex::new(None),
         }
@@ -843,17 +851,30 @@ impl Remote {
         self.certificate_dir = dir;
     }
 
+    /// The user's own certificate for HTTPS, at the start of the app.
+    pub fn use_certificate(&mut self, source: Source) {
+        self.certificate = Mutex::new(source);
+    }
+
     fn start(&self, endpoint: Endpoint) -> Result<Running, String> {
+        let certificate = lock(&self.certificate).clone();
+        let language = self.player.language();
         let (server, front) =
-            open(endpoint, &self.certificate_dir).map_err(|e| match self.player.language() {
-                Lang::De => format!(
-                    "Die Fernbedienung konnte unter {} nicht gestartet werden: {e}",
-                    endpoint.socket()
-                ),
-                Lang::En => format!(
-                    "The remote control could not be started at {}: {e}",
-                    endpoint.socket()
-                ),
+            open(endpoint, &self.certificate_dir, &certificate).map_err(|error| {
+                // A message of the app's own comes in the user's language.
+                let why = error
+                    .downcast_ref::<FileError>()
+                    .map_or_else(|| error.to_string(), |file| file.message(language));
+                match language {
+                    Lang::De => format!(
+                        "Die Fernbedienung konnte unter {} nicht gestartet werden: {why}",
+                        endpoint.socket()
+                    ),
+                    Lang::En => format!(
+                        "The remote control could not be started at {}: {why}",
+                        endpoint.socket()
+                    ),
+                }
             })?;
         let server = Arc::new(server);
         let stop = Arc::new(AtomicBool::new(false));
@@ -945,6 +966,42 @@ impl Remote {
         self.set_endpoint(endpoint.with_https(https))
     }
 
+    /// Chooses whose certificate HTTPS uses. Files that cannot be used are
+    /// refused and the choice stays as it was.
+    pub fn set_certificate(&self, next: Source) -> RemoteInfo {
+        {
+            let mut running = lock(&self.running);
+            let mut error = lock(&self.error);
+            *error = None;
+            let language = self.player.language();
+            let checked = match &next {
+                Source::Generated => Ok(()),
+                Source::Files { certificate, key } => {
+                    Identity::from_files(certificate, key.as_deref()).map(drop)
+                }
+            };
+            match checked {
+                Err(refused) => *error = Some(refused.message(language)),
+                Ok(()) => {
+                    let endpoint = *lock(&self.endpoint);
+                    let previous = std::mem::replace(&mut *lock(&self.certificate), next);
+                    if running.is_some() && endpoint.https {
+                        Self::stop(&mut running);
+                        match self.start(endpoint) {
+                            Ok(started) => *running = Some(started),
+                            Err(message) => {
+                                *lock(&self.certificate) = previous;
+                                *error = Some(message);
+                                *running = self.start(endpoint).ok();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self.info()
+    }
+
     pub fn login(&self) -> Login {
         lock(&self.gate).login().clone()
     }
@@ -959,7 +1016,16 @@ impl Remote {
         let login = self.login();
         let enabled = lock(&self.running).is_some();
         let endpoint = *lock(&self.endpoint);
+        let (certificate_file, key_file) = match &*lock(&self.certificate) {
+            Source::Generated => (None, None),
+            Source::Files { certificate, key } => (
+                Some(certificate.display().to_string()),
+                key.as_ref().map(|key| key.display().to_string()),
+            ),
+        };
         RemoteInfo {
+            certificate_file,
+            key_file,
             enabled,
             address: endpoint.address.to_string(),
             port: endpoint.port,
@@ -995,6 +1061,7 @@ mod tests {
             binary: "mpv-das-es-nicht-gibt".into(),
             extra_args: Vec::new(),
             video_window: None,
+            ytdl: None,
         })
         .unwrap()
     }
@@ -1109,6 +1176,134 @@ mod tests {
         let mut plain = std::net::TcpStream::connect(endpoint.socket()).unwrap();
         assert!(talk(&mut plain, &format!("{ASK}\r\n")).starts_with("HTTP/1.1 200"));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn https_takes_a_certificate_from_the_users_files() {
+        use rcgen::{CertificateParams, KeyPair};
+
+        let dir =
+            std::env::temp_dir().join(format!("audio-sync-route-ownfiles-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let key = KeyPair::generate().unwrap();
+        let certificate = CertificateParams::new(vec!["127.0.0.1".to_string()])
+            .unwrap()
+            .self_signed(&key)
+            .unwrap();
+        let (certificate_file, key_file) = (dir.join("own.crt"), dir.join("own.key"));
+        std::fs::write(&certificate_file, certificate.pem()).unwrap();
+        std::fs::write(&key_file, key.serialize_pem()).unwrap();
+        let both_file = dir.join("both.pem");
+        std::fs::write(&both_file, certificate.pem() + &key.serialize_pem()).unwrap();
+        let other_key = dir.join("other.key");
+        std::fs::write(&other_key, KeyPair::generate().unwrap().serialize_pem()).unwrap();
+
+        let endpoint = endpoint().with_https(true);
+        let mut remote = Remote::new(Arc::new(player()), assets(), endpoint, Login::default());
+        remote.set_certificate_dir(dir.clone());
+        remote.set_enabled(true);
+        let files = |certificate: &Path, key: Option<&Path>| Source::Files {
+            certificate: certificate.to_path_buf(),
+            key: key.map(Path::to_path_buf),
+        };
+
+        let info = remote.set_certificate(files(&certificate_file, Some(&key_file)));
+        assert!(info.enabled && info.error.is_none(), "{info:?}");
+        assert_eq!(
+            info.certificate_file,
+            Some(certificate_file.display().to_string())
+        );
+        let served = served_certificate(endpoint.socket());
+        assert_eq!(served.as_slice(), certificate.der().as_ref());
+
+        // One file with both in it.
+        let info = remote.set_certificate(files(&both_file, None));
+        assert!(info.enabled && info.error.is_none(), "{info:?}");
+        assert_eq!(info.key_file, None);
+
+        // What cannot be used is refused, and the old choice stays.
+        for (certificate, key) in [
+            (certificate_file.as_path(), Some(other_key.as_path())),
+            (key_file.as_path(), Some(key_file.as_path())),
+            (certificate_file.as_path(), None),
+            (dir.join("missing.crt").as_path(), None),
+        ] {
+            let info = remote.set_certificate(files(certificate, key));
+            assert!(info.error.is_some(), "{certificate:?} {key:?}");
+            assert!(info.enabled, "{info:?}");
+            assert_eq!(info.certificate_file, Some(both_file.display().to_string()));
+        }
+
+        let info = remote.set_certificate(Source::Generated);
+        assert!(info.enabled && info.certificate_file.is_none(), "{info:?}");
+        assert_ne!(
+            served_certificate(endpoint.socket()).as_slice(),
+            certificate.der().as_ref()
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The certificate the server at `address` shows, whoever issued it.
+    fn served_certificate(address: std::net::SocketAddr) -> Vec<u8> {
+        use tokio_rustls::rustls::client::danger::{
+            HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier,
+        };
+        use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+        use tokio_rustls::rustls::{
+            ClientConfig, ClientConnection, DigitallySignedStruct, Error, SignatureScheme,
+            StreamOwned,
+        };
+
+        #[derive(Debug)]
+        struct Anyone;
+        impl ServerCertVerifier for Anyone {
+            fn verify_server_cert(
+                &self,
+                _: &CertificateDer<'_>,
+                _: &[CertificateDer<'_>],
+                _: &ServerName<'_>,
+                _: &[u8],
+                _: UnixTime,
+            ) -> Result<ServerCertVerified, Error> {
+                Ok(ServerCertVerified::assertion())
+            }
+            fn verify_tls12_signature(
+                &self,
+                _: &[u8],
+                _: &CertificateDer<'_>,
+                _: &DigitallySignedStruct,
+            ) -> Result<HandshakeSignatureValid, Error> {
+                Ok(HandshakeSignatureValid::assertion())
+            }
+            fn verify_tls13_signature(
+                &self,
+                _: &[u8],
+                _: &CertificateDer<'_>,
+                _: &DigitallySignedStruct,
+            ) -> Result<HandshakeSignatureValid, Error> {
+                Ok(HandshakeSignatureValid::assertion())
+            }
+            fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+                crate::tls::provider()
+                    .signature_verification_algorithms
+                    .supported_schemes()
+            }
+        }
+
+        let config = ClientConfig::builder_with_provider(Arc::new(crate::tls::provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(Anyone))
+            .with_no_client_auth();
+        let client =
+            ClientConnection::new(Arc::new(config), ServerName::try_from("127.0.0.1").unwrap())
+                .unwrap();
+        let stream = std::net::TcpStream::connect(address).unwrap();
+        let mut stream = StreamOwned::new(client, stream);
+        let answer = talk(&mut stream, &format!("{ASK}\r\n"));
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+        stream.conn.peer_certificates().unwrap()[0].to_vec()
     }
 
     #[test]

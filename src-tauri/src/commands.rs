@@ -16,6 +16,9 @@ use crate::picture;
 use crate::player::{Player, PlayerState};
 use crate::settings::Settings;
 use crate::setup::Setup;
+use crate::tls;
+use crate::tools::{self, Tools};
+use crate::updates::{self, Update};
 use crate::waveform::WaveformState;
 
 type Shared<'a> = State<'a, Arc<Player>>;
@@ -238,6 +241,119 @@ pub async fn remove_picture(player: Shared<'_>, id: u32) -> Result<PlayerState> 
     blocking(&player, move |p| p.remove_picture(id)).await
 }
 
+/// The folder for programs the app fetched itself.
+fn tools_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_data_dir().ok().map(|dir| dir.join("tools"))
+}
+
+/// Starting and fetching programs takes a while; the window must not wait.
+async fn off_the_window<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|error| AppError::Internal(error.to_string()))?
+}
+
+/// Which of the programs the app relies on are there. Only in the window:
+/// installing programs is nothing for a remote control.
+#[tauri::command]
+pub async fn tools(app: AppHandle) -> Result<Tools> {
+    let dir = tools_dir(&app);
+    off_the_window(move || Ok(tools::look(dir.as_deref()))).await
+}
+
+/// Fetches the newest yt-dlp; outputs loaded from now on use it.
+#[tauri::command]
+pub async fn fetch_ytdlp(app: AppHandle, player: Shared<'_>) -> Result<Tools> {
+    let dir = tools_dir(&app).ok_or_else(|| AppError::Internal("no data folder".to_string()))?;
+    let player = Arc::clone(&player);
+    off_the_window(move || {
+        let fetched = tools::fetch_ytdl(&dir)?;
+        player.set_ytdl(Some(fetched));
+        Ok(tools::look(Some(&dir)))
+    })
+    .await
+}
+
+/// Fetches mpv (Windows only); sources loaded from now on are played with it.
+#[tauri::command]
+pub async fn fetch_mpv(app: AppHandle, player: Shared<'_>) -> Result<Tools> {
+    let dir = tools_dir(&app).ok_or_else(|| AppError::Internal("no data folder".to_string()))?;
+    let player = Arc::clone(&player);
+    off_the_window(move || {
+        let fetched = tools::fetch_mpv(&dir)?;
+        player.set_binary(fetched);
+        player.set_ytdl(tools::ytdl_in_use(Some(&dir), &player.binary()));
+        Ok(tools::look(Some(&dir)))
+    })
+    .await
+}
+
+/// What the window shows about the app itself.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    pub version: String,
+    /// Whether the app asks at its start if a newer version is out.
+    pub check_updates: bool,
+    /// The project's page.
+    pub project: String,
+}
+
+fn settings_of(app: &AppHandle) -> Settings {
+    app.path()
+        .app_config_dir()
+        .map(|dir| Settings::load(&dir))
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn app_info(app: AppHandle) -> AppInfo {
+    AppInfo {
+        version: app.package_info().version.to_string(),
+        check_updates: settings_of(&app).check_updates,
+        project: updates::PROJECT.to_string(),
+    }
+}
+
+/// Asks whether a newer version has been released. Nothing is installed.
+#[tauri::command]
+pub async fn check_update(app: AppHandle) -> Result<Update> {
+    let current = app.package_info().version.to_string();
+    off_the_window(move || updates::check(&current)).await
+}
+
+/// Whether the app asks at its start if a newer version is out.
+#[tauri::command]
+pub fn set_check_updates(app: AppHandle, check: bool) -> Result<AppInfo> {
+    remember(&app, |settings| settings.check_updates = check)?;
+    Ok(app_info(app))
+}
+
+/// Opens the project's page, or the page of a release there, in the browser.
+#[tauri::command]
+pub async fn open_project(url: Option<String>) -> Result<()> {
+    let url = url
+        .filter(|url| url.starts_with(updates::PROJECT))
+        .unwrap_or_else(|| updates::PROJECT.to_string());
+    tauri_plugin_opener::open_url(&url, None::<&str>)
+        .map_err(|error| AppError::OpenFailed(error.to_string()))
+}
+
+/// Removes the yt-dlp the app fetched.
+#[tauri::command]
+pub async fn remove_ytdlp(app: AppHandle, player: Shared<'_>) -> Result<Tools> {
+    let dir = tools_dir(&app).ok_or_else(|| AppError::Internal("no data folder".to_string()))?;
+    let player = Arc::clone(&player);
+    off_the_window(move || {
+        tools::remove_ytdl(&dir)?;
+        player.set_ytdl(tools::ytdl_in_use(Some(&dir), &player.binary()));
+        Ok(tools::look(Some(&dir)))
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn reset(player: Shared<'_>) -> Result<PlayerState> {
     blocking(&player, |p| p.reset()).await
@@ -337,6 +453,31 @@ pub async fn set_remote_https(
 ) -> Result<RemoteInfo> {
     let info = remote.set_https(https);
     remember(&app, |settings| settings.remote_https = info.https)?;
+    Ok(info)
+}
+
+/// Chooses the certificate for HTTPS: the user's own PEM files, or without
+/// `certificate` the one the app issues for itself. Remembers what applies.
+#[tauri::command]
+pub async fn set_remote_certificate(
+    app: AppHandle,
+    remote: State<'_, Arc<Remote>>,
+    certificate: Option<String>,
+    key: Option<String>,
+) -> Result<RemoteInfo> {
+    let given = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
+    let source = match given(certificate) {
+        Some(certificate) => tls::Source::Files {
+            certificate: certificate.trim().into(),
+            key: given(key).map(|key| key.trim().into()),
+        },
+        None => tls::Source::Generated,
+    };
+    let info = remote.set_certificate(source);
+    remember(&app, |settings| {
+        settings.remote_certificate_file = info.certificate_file.clone();
+        settings.remote_key_file = info.key_file.clone();
+    })?;
     Ok(info)
 }
 

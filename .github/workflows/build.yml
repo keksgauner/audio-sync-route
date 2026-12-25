@@ -12,14 +12,6 @@ on:
 permissions:
   contents: write
 
-env:
-  # The mpv that the Windows installers include: a release of
-  # shinchiro/mpv-winbuild-cmake. Its archives are pinned by checksum below.
-  MPV_RELEASE: '20261210'
-  MPV_BUILD: 20261210-git-afd386480c
-  # yt-dlp, which mpv uses for pages of video sites. Pinned the same way.
-  YTDLP_RELEASE: '2026.12.12'
-
 jobs:
   release:
     if: startsWith(github.ref, 'refs/tags/')
@@ -65,16 +57,8 @@ jobs:
             name: linux-arm64
           - os: windows-latest
             name: windows-x64
-            mpv_arch: x86_64
-            mpv_sha256: f91b579ecbbf620c7dcd4de100e5a79589fb5ea224e9d2e95c78c792d5eea63a
-            ytdlp_file: yt-dlp.exe
-            ytdlp_sha256: 4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6
           - os: windows-11-arm
             name: windows-arm64
-            mpv_arch: aarch64
-            mpv_sha256: 203edeadd55bc82ccf2ef4cd64ce9030d80d2811eb1b7ca50386e5951db70ddd
-            ytdlp_file: yt-dlp_arm64.exe
-            ytdlp_sha256: 3d672ebda85418e572033f6239c9f93f1c93b0db4f85460a84e62333e3e2a229
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -84,38 +68,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-
-      # The Windows installers bring mpv and yt-dlp along, in the folder `mpv` next to the app.
-      - name: Fetch mpv and yt-dlp (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          file="mpv-${{ matrix.mpv_arch }}-$MPV_BUILD.7z"
-          curl -fsSL --retry 5 --retry-all-errors -o "$file" "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/$MPV_RELEASE/$file"
-          echo "${{ matrix.mpv_sha256 }}  $file" | sha256sum -c -
-          7z x "$file" -osrc-tauri/mpv mpv.exe
-          curl -fsSL --retry 5 --retry-all-errors -o src-tauri/mpv/yt-dlp.exe "https://github.com/yt-dlp/yt-dlp/releases/download/$YTDLP_RELEASE/${{ matrix.ytdlp_file }}"
-          echo "${{ matrix.ytdlp_sha256 }}  src-tauri/mpv/yt-dlp.exe" | sha256sum -c -
-          # Kept in the repository: fetching it failed on the ARM runner.
-          cp src-tauri/licenses/mpv-LICENSE.GPL src-tauri/mpv/LICENSE.GPL
-          cat > src-tauri/mpv/README.txt <<EOF
-          mpv.exe in this folder is the media player mpv (https://mpv.io), which
-          Video Audio Sync Route starts as a separate program to play sound and picture.
-
-          It is the unchanged build "$file" from
-          https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/$MPV_RELEASE
-          and contains FFmpeg and further libraries.
-
-          mpv is free software under the GNU General Public License, version 2 or
-          later; see LICENSE.GPL. Its source code: https://github.com/mpv-player/mpv
-          The scripts this build was made with, which name the sources of all
-          libraries: https://github.com/shinchiro/mpv-winbuild-cmake
-
-          yt-dlp.exe is the unchanged yt-dlp $YTDLP_RELEASE (https://github.com/yt-dlp/yt-dlp),
-          which mpv starts to play pages of video sites. It is released into the
-          public domain (The Unlicense); the licenses of what it contains are listed at
-          https://github.com/yt-dlp/yt-dlp/blob/master/THIRD_PARTY_LICENSES.txt
-          EOF
 
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -131,7 +83,7 @@ jobs:
 
       - name: Build the app
         shell: bash
-        run: pnpm tauri build ${{ runner.os == 'Windows' && '--config src-tauri/tauri.mpv.conf.json' || '' }}
+        run: pnpm tauri build
 
       - name: Attach the installers to the release
         if: startsWith(github.ref, 'refs/tags/')

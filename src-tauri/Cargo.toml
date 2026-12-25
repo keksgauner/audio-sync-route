@@ -1,6 +1,6 @@
 [package]
 name = "audio-sync-route"
-version = "1.1.0"
+version = "1.2.0"
 description = "Zwei Tonspuren gleichzeitig auf getrennten Ausgabegeräten wiedergeben"
 authors = ["keksgauner"]
 edition = "2024"
@@ -31,6 +31,11 @@ tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring
 rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pem"] }
 argon2 = "0.6.0"
 base64 = "0.23.1"
+# Fetching yt-dlp for the user: a small HTTPS client and the checksum of the download.
+ureq = { version = "2", default-features = false, features = ["tls"] }
+sha2 = "0.11"
+# Unpacking the mpv that the app fetches on Windows.
+sevenz-rust2 = { version = "0.30", default-features = false }
 
 # The picture area inside the window is a native GTK widget. Tauri uses the
 # same crates on Linux, so nothing new is pulled in.

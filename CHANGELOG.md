@@ -3,6 +3,26 @@
 Changes per version, from the user's point of view. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.0] - 2026-12-25
+
+### Added
+
+- A section "Programs" in the settings: it shows whether mpv and yt-dlp are there and
+  in which version. "Download" fetches the newest yt-dlp, "Update" renews it later; on
+  Windows the same goes for mpv.
+- A notice at the top of the window while mpv is missing.
+- HTTPS for the remote control with your own certificate: choose "From my own files" and
+  name the certificate and the key (PEM), for example from Let's Encrypt. The
+  certificate made by the app stays the default.
+- A notice when a newer version is out, with a button to the download page. The app
+  asks GitHub at its start, which can be switched off under "About" in the settings,
+  and installs nothing by itself. "About" also shows the version and leads to the project.
+
+### Changed
+
+- The Windows installers no longer contain mpv and yt-dlp. After installing, press
+  "Download" in the settings under "Programs"; the app then always gets the current ones.
+
 ## [1.1.0] - 2026-12-25
 
 The app is now called Video Audio Sync Route. Your settings stay. On Windows the new

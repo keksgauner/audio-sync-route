@@ -32,9 +32,12 @@ Download the installer for your system from [Releases](../../releases).
 
 The app plays through [mpv](https://mpv.io):
 
-- Windows: mpv and yt-dlp come with the installer. Nothing else to do.
+- Windows: the app says at its first start that mpv is missing. Press "Download" in the
+  settings under "Programs" and the app fetches it.
 - Linux, `.deb` and `.rpm`: the package installs mpv with it.
 - Linux, `.AppImage`: install the `mpv` package of your distribution yourself.
+
+mpv is not part of the installers. If it is missing, the app says so.
 
 There are no 32-bit builds. The `.msi` files hold the same as the setup `.exe` and are
 meant for administrators.
@@ -83,8 +86,8 @@ A stream with a picture shows it like a film, live streams included. If it offer
 several languages, they appear as audio tracks.
 
 **Video sites** — the address of a page, for example a YouTube video, through
-[yt-dlp](https://github.com/yt-dlp/yt-dlp). On Windows it comes with the installer; on
-Linux install the `yt-dlp` package. Every output loads the video for itself, and all
+[yt-dlp](https://github.com/yt-dlp/yt-dlp). It is not part of the app: the settings show
+under "Programs" whether it is there, and "Download" fetches the newest one. Every output loads the video for itself, and all
 stay in sync. Sites change often: if a page stops working, a newer yt-dlp usually helps.
 
 **Not possible** — copy-protected streams (DRM), as the large paid services use them.

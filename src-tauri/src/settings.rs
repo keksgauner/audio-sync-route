@@ -20,6 +20,10 @@ pub struct Settings {
     pub remote_port: u16,
     /// Whether the remote control is encrypted, with a certificate of the app's own.
     pub remote_https: bool,
+    /// The user's own certificate for HTTPS, a PEM file; without one the app issues its own.
+    pub remote_certificate_file: Option<String>,
+    /// The key to it, if it is not in the certificate's file.
+    pub remote_key_file: Option<String>,
     /// Whether the remote control asks for the name and password below.
     pub remote_login: bool,
     pub remote_user: String,
@@ -35,6 +39,8 @@ pub struct Settings {
     pub allow_listening: bool,
     /// Whether browsers on the remote control may show the film's picture.
     pub allow_picture: bool,
+    /// Whether the app asks at its start if a newer version is out.
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -45,6 +51,8 @@ impl Default for Settings {
             remote_address: "0.0.0.0".to_string(),
             remote_port: 7420,
             remote_https: false,
+            remote_certificate_file: None,
+            remote_key_file: None,
             remote_login: false,
             remote_user: String::new(),
             remote_password_hash: String::new(),
@@ -54,6 +62,7 @@ impl Default for Settings {
             // Sound leaves the machine only once that was asked for.
             allow_listening: false,
             allow_picture: false,
+            check_updates: true,
         }
     }
 }

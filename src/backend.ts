@@ -5,7 +5,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { commandError, getLanguage, t, type Language } from './i18n.ts';
-import type { Clock, DirListing, ListenState, OutputDevice, PlayerState, RemoteInfo, WaveformState } from './types.ts';
+import type { AppInfo, Clock, DirListing, ListenState, OutputDevice, PlayerState, RemoteInfo, Tools, Update, WaveformState } from './types.ts';
 
 /** Position of an output in `PlayerState.slots`. */
 export type SlotIndex = number;
@@ -367,6 +367,64 @@ export async function pickFile(): Promise<string | null> {
 export async function pickFiles(): Promise<string[] | null> {
   const chosen = await pick(true);
   return chosen === null || chosen.length === 0 ? null : chosen;
+}
+
+/** Desktop only. Lets the user choose a certificate or key file. Resolves with its path, or null if cancelled. */
+export async function pickCertificate(title: string): Promise<string | null> {
+  try {
+    const filters = [
+      { name: 'PEM (*.pem, *.crt, *.cer, *.key)', extensions: ['pem', 'crt', 'cer', 'key'] },
+      { name: t('allFiles'), extensions: ['*'] },
+    ];
+    return await open({ title, multiple: false, directory: false, filters });
+  } catch (error) {
+    throw dialogError(error);
+  }
+}
+
+/** Desktop only. The certificate for HTTPS: the user's own PEM files, or with `certificate` null the app's own. */
+export function setRemoteCertificate(certificate: string | null, key: string | null): Promise<RemoteInfo> {
+  return invokeCommand('set_remote_certificate', { certificate, key });
+}
+
+/** Desktop only. Which of the programs the app relies on are there. */
+export function getTools(): Promise<Tools> {
+  return invokeCommand('tools');
+}
+
+/** Desktop only. Fetches the newest yt-dlp into the app's data folder. */
+export function fetchYtdlp(): Promise<Tools> {
+  return invokeCommand('fetch_ytdlp');
+}
+
+/** Desktop only. Removes the yt-dlp the app fetched. */
+export function removeYtdlp(): Promise<Tools> {
+  return invokeCommand('remove_ytdlp');
+}
+
+/** Desktop only, Windows only. Fetches mpv into the app's data folder. */
+export function fetchMpv(): Promise<Tools> {
+  return invokeCommand('fetch_mpv');
+}
+
+/** Desktop only. */
+export function getAppInfo(): Promise<AppInfo> {
+  return invokeCommand('app_info');
+}
+
+/** Desktop only. Asks whether a newer version has been released. */
+export function checkUpdate(): Promise<Update> {
+  return invokeCommand('check_update');
+}
+
+/** Desktop only. Whether the app asks at its start if a newer version is out. */
+export function setCheckUpdates(check: boolean): Promise<AppInfo> {
+  return invokeCommand('set_check_updates', { check });
+}
+
+/** Desktop only. Opens the project's page in the browser, or with `url` the page of a release there. */
+export function openProject(url: string | null = null): Promise<void> {
+  return invokeCommand('open_project', { url });
 }
 
 /** Desktop only. Switches the encryption of the remote control on or off. */

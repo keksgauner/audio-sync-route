@@ -107,6 +107,18 @@ main {
   min-width: 0;
 }
 
+.notice {
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.notice > span { flex: 1 1 6em; }
+
 .banner {
   border: 1px solid var(--alert);
   border-radius: 10px;
@@ -700,6 +712,17 @@ summary:hover::before { border-color: var(--accent); }
 .endpoint select { margin-right: 10px; max-width: 100%; }
 #remote-port { width: 10ch; }
 #login-form input { width: 12em; padding: 6px 12px; margin-right: 10px; }
+/* The user's own certificate: a label, the path and a button per line. */
+.files { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-top: 8px; }
+.files label { color: var(--muted); }
+.files input { padding: 6px 12px; min-width: 0; }
+.files button[type="submit"] { grid-column: 2 / -1; justify-self: start; }
+#certificate { margin: 6px 0 4px 28px; }
+.tool { flex-wrap: wrap; }
+.tool-name { font-weight: 600; min-width: 4.5em; }
+.tool-status { color: var(--muted); }
+.hint.warn { color: var(--alert); }
+#updates { display: grid; gap: 8px; margin-top: 10px; }
 .urls { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; }
 .urls a {
   font-family: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace;

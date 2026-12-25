@@ -16,6 +16,8 @@ pub mod setup;
 pub mod source;
 pub mod sync;
 pub mod tls;
+pub mod tools;
+pub mod updates;
 pub mod waveform;
 
 use std::sync::Arc;
@@ -70,6 +72,14 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::seek,
             commands::skip,
             commands::reset,
+            commands::tools,
+            commands::fetch_ytdlp,
+            commands::fetch_mpv,
+            commands::app_info,
+            commands::check_update,
+            commands::set_check_updates,
+            commands::open_project,
+            commands::remove_ytdlp,
             commands::add_picture,
             commands::remove_picture,
             commands::set_general_volume,
@@ -82,6 +92,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::set_remote,
             commands::set_remote_endpoint,
             commands::set_remote_https,
+            commands::set_remote_certificate,
             commands::set_remote_login,
             commands::open_remote,
         ])
@@ -110,9 +121,21 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             if let Ok(dir) = app.path().app_config_dir() {
                 remote.set_certificate_dir(dir);
             }
+            if let Some(certificate) = settings.remote_certificate_file {
+                remote.use_certificate(tls::Source::Files {
+                    certificate: certificate.into(),
+                    key: settings.remote_key_file.map(Into::into),
+                });
+            }
             let remote = Arc::new(remote);
             if settings.remote_enabled {
                 remote.set_enabled(true);
+            }
+            if let Ok(dir) = app.path().app_data_dir() {
+                // What the app fetched itself wins over any other.
+                let dir = dir.join("tools");
+                player.set_binary(tools::mpv_in_use(Some(&dir)));
+                player.set_ytdl(tools::ytdl_in_use(Some(&dir), &player.binary()));
             }
             if let Ok(dir) = app.path().app_cache_dir() {
                 player.set_cache_dir(dir.join("waveforms"));

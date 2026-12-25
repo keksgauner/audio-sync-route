@@ -90,6 +90,11 @@
 
     <main>
       <div id="banner" class="banner" role="alert" hidden></div>
+      <div id="update-notice" class="notice" role="status" hidden>
+        <span id="update-notice-text"></span>
+        <button id="update-notice-open" type="button" data-i18n="updateOpen">Zur Download-Seite</button>
+        <button id="update-notice-close" class="icon-button" type="button" aria-label="Hinweis schließen" title="Hinweis schließen" data-i18n-label="closeNotice" data-i18n-title="closeNotice">×</button>
+      </div>
 
       <div id="view-playback" class="view">
         <!-- The preview: what the main output plays as its title, below it the film's picture. -->
@@ -222,6 +227,26 @@
               <button class="info" type="button" aria-expanded="false" aria-controls="info-https" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
             </div>
             <p id="info-https" class="hint" data-i18n="remoteHttpsHint" hidden>Die App stellt sich das Zertifikat selbst aus. Jeder Browser warnt deshalb beim ersten Öffnen; die Warnung einmal bestätigen. Mit HTTPS lässt sich im Browser auch der Ausgang wählen, wenn er das kann.</p>
+            <div id="certificate" hidden>
+              <div class="endpoint">
+                <label for="certificate-source" data-i18n="certificate">Zertifikat</label>
+                <select id="certificate-source">
+                  <option value="generated" data-i18n="certificateGenerated">Von der App erstellt</option>
+                  <option value="files" data-i18n="certificateFiles">Aus eigenen Dateien</option>
+                </select>
+                <button class="info" type="button" aria-expanded="false" aria-controls="info-certificate" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+              </div>
+              <p id="info-certificate" class="hint" data-i18n="certificateHint" hidden>Eigene Dateien im PEM-Format, zum Beispiel von einer eigenen Zertifizierungsstelle oder von Let’s Encrypt (fullchain.pem und privkey.pem). Die Zertifikatsdatei darf die ganze Kette enthalten. Steht der Schlüssel in derselben Datei, bleibt das zweite Feld leer. Ein Schlüssel mit Passwort wird nicht unterstützt.</p>
+              <form id="certificate-form" class="files" hidden>
+                <label for="certificate-file" data-i18n="certificateFile">Zertifikat</label>
+                <input id="certificate-file" type="text" autocomplete="off" spellcheck="false" required />
+                <button id="pick-certificate" type="button" data-i18n="choose">Wählen …</button>
+                <label for="key-file" data-i18n="keyFile">Schlüssel</label>
+                <input id="key-file" type="text" autocomplete="off" spellcheck="false" />
+                <button id="pick-key" type="button" data-i18n="choose">Wählen …</button>
+                <button type="submit" data-i18n="save">Speichern</button>
+              </form>
+            </div>
             <div class="setting-row">
               <label class="check"><input id="remote-login" type="checkbox" disabled /> <span data-i18n="remoteLogin">Anmeldung verlangen</span></label>
               <button class="info" type="button" aria-expanded="false" aria-controls="info-login" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
@@ -256,6 +281,28 @@
           </div>
         </section>
 
+        <section id="tools-setting" class="panel setting" aria-labelledby="tools-title" hidden>
+          <h3 id="tools-title" data-i18n="toolsTitle">Programme</h3>
+          <div class="setting-row tool">
+            <span class="tool-name">mpv</span>
+            <span id="mpv-status" class="tool-status"></span>
+            <button id="fetch-mpv" type="button" hidden></button>
+            <button class="info" type="button" aria-expanded="false" aria-controls="info-mpv" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+          </div>
+          <p id="info-mpv" class="hint" data-i18n="mpvHint" hidden>mpv spielt Ton und Bild; ohne mpv läuft nichts. Unter Linux kommt es aus der Paketverwaltung, die Pakete der App verlangen es von selbst. Unter Windows lädt die App es auf Knopfdruck von github.com/shinchiro/mpv-winbuild-cmake in ihren Datenordner.</p>
+          <p id="mpv-missing" class="hint warn" hidden></p>
+          <div class="setting-row tool">
+            <span class="tool-name">yt-dlp</span>
+            <span id="ytdlp-status" class="tool-status"></span>
+            <button id="fetch-ytdlp" type="button" hidden></button>
+            <button id="remove-ytdlp" type="button" data-i18n="remove" hidden>Entfernen</button>
+            <button class="info" type="button" aria-expanded="false" aria-controls="info-ytdlp" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+          </div>
+          <p id="info-ytdlp" class="hint" data-i18n="ytdlpHint" hidden>Nur nötig für Seiten von Videoportalen wie YouTube. Die Portale ändern sich oft; hilft eine Adresse nicht mehr, yt-dlp aktualisieren. Die App lädt die neueste Fassung von github.com/yt-dlp/yt-dlp in ihren Datenordner; sie gilt dann vor einer anderen, die installiert ist.</p>
+          <p id="ytdlp-missing" class="hint" data-i18n="ytdlpMissing" hidden>Ohne yt-dlp lassen sich Seiten von Videoportalen nicht öffnen. Dateien und direkte Streams gehen trotzdem.</p>
+          <p id="tools-error" class="error-text" role="alert"></p>
+        </section>
+
         <section class="panel setting" aria-labelledby="about-title">
           <h3 id="about-title" data-i18n="aboutTitle">Über</h3>
           <div class="about">
@@ -263,6 +310,20 @@
             <div>
               <p class="about-name">Video Audio Sync Route</p>
               <p class="hint" data-i18n="aboutText">Spielt mehrere Tonspuren gleichzeitig, jede auf einem eigenen Ausgabegerät.</p>
+              <p id="app-version" class="hint"></p>
+            </div>
+          </div>
+          <div id="updates" hidden>
+            <div class="setting-row">
+              <label class="check"><input id="check-updates" type="checkbox" /> <span data-i18n="checkUpdates">Beim Start nach einer neuen Version suchen</span></label>
+              <button class="info" type="button" aria-expanded="false" aria-controls="info-updates" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+            </div>
+            <p id="info-updates" class="hint" data-i18n="checkUpdatesHint" hidden>Die App fragt bei GitHub nach der neuesten Version und zeigt einen Hinweis, wenn es eine gibt. Installiert wird nichts von selbst: Der Hinweis führt zur Download-Seite.</p>
+            <div class="endpoint">
+              <button id="check-update" type="button" data-i18n="checkNow">Jetzt suchen</button>
+              <button id="open-project" type="button" data-i18n="openProject">Projekt auf GitHub</button>
+              <span id="update-status" class="hint" role="status"></span>
+              <button id="open-update" type="button" data-i18n="updateOpen" hidden>Zur Download-Seite</button>
             </div>
           </div>
         </section>

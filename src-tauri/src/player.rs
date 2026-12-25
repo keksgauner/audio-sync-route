@@ -113,6 +113,9 @@ pub struct MpvOptions {
     /// A window of the app that the main output draws the picture into.
     /// Without one mpv opens a window of its own.
     pub video_window: Option<u64>,
+    /// The yt-dlp mpv uses for pages of video sites. Without one, the one
+    /// that came with mpv, else whatever mpv finds on the PATH.
+    pub ytdl: Option<PathBuf>,
 }
 
 impl Default for MpvOptions {
@@ -121,6 +124,7 @@ impl Default for MpvOptions {
             binary: locate_binary(),
             extra_args: Vec::new(),
             video_window: None,
+            ytdl: None,
         }
     }
 }
@@ -587,6 +591,12 @@ impl Inner {
             // Give up on a dead address before the user does.
             args.push("--network-timeout=15".to_string());
         }
+        if let Some(ytdl) = &self.options.ytdl {
+            args.push(format!(
+                "--script-opts-append=ytdl_hook-ytdl_path={}",
+                ytdl.display()
+            ));
+        }
         args.extend(self.options.extra_args.iter().cloned());
         args
     }
@@ -1049,7 +1059,7 @@ pub struct Player {
     stop: Arc<AtomicBool>,
     /// The mpv executable, kept here so that asking for a waveform never
     /// waits for a source that is still loading.
-    binary: PathBuf,
+    binary: Mutex<PathBuf>,
     waveforms: Waveforms,
     listening: Listening,
     /// Shared with `Inner`, so that noting a browser never waits for a source that loads.
@@ -1088,12 +1098,10 @@ fn lock(inner: &Mutex<Inner>) -> MutexGuard<'_, Inner> {
 
 impl Player {
     pub fn new(mut options: MpvOptions) -> Result<Self> {
+        // Without one of its own, the yt-dlp that came with mpv is used.
         let binary = options.binary.clone();
-        if let Some(ytdl) = crate::mpv::process::locate_ytdl(&binary) {
-            options.extra_args.push(format!(
-                "--script-opts-append=ytdl_hook-ytdl_path={}",
-                ytdl.display()
-            ));
+        if options.ytdl.is_none() {
+            options.ytdl = crate::mpv::process::locate_ytdl(&binary);
         }
         let slots = fresh_slots();
         let links = Arc::new(Mutex::new(Links::default()));
@@ -1137,7 +1145,7 @@ impl Player {
             inner,
             snapshot,
             stop,
-            binary,
+            binary: Mutex::new(binary),
             waveforms: Waveforms::default(),
             listening: Listening::default(),
             links,
@@ -1537,6 +1545,26 @@ impl Player {
         })
     }
 
+    /// The yt-dlp mpv is to use for pages of video sites, from the next
+    /// source loaded on. `None` leaves mpv to look on the PATH.
+    pub fn set_ytdl(&self, ytdl: Option<PathBuf>) {
+        lock(&self.inner).options.ytdl = ytdl;
+    }
+
+    /// Another mpv executable, for everything loaded from now on.
+    pub fn set_binary(&self, binary: PathBuf) {
+        lock(&self.inner).options.binary = binary.clone();
+        *self.binary.lock().unwrap_or_else(PoisonError::into_inner) = binary;
+    }
+
+    /// The mpv executable in use.
+    pub fn binary(&self) -> PathBuf {
+        self.binary
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     /// Back to how the app starts: nothing loaded, two outputs with their
     /// first settings, full general volume. The app's settings stay.
     pub fn reset(&self) -> Result<PlayerState> {
@@ -1787,7 +1815,7 @@ impl Player {
         else {
             return Ok(ListenState::None);
         };
-        Ok(self.listening.get(&self.binary, Path::new(path), track))
+        Ok(self.listening.get(&self.binary(), Path::new(path), track))
     }
 
     /// Opens a file `listen` named. `None` if there is none or listening is not allowed.
@@ -1811,7 +1839,7 @@ impl Player {
         else {
             return Ok(WaveformState::None);
         };
-        Ok(self.waveforms.get(&self.binary, Path::new(path), track))
+        Ok(self.waveforms.get(&self.binary(), Path::new(path), track))
     }
 
     pub fn shutdown(&self) {

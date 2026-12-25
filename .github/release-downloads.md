@@ -9,10 +9,12 @@
 | Fedora, openSUSE | `.x86_64.rpm`, on ARM `.aarch64.rpm` |
 | Any other Linux | `.AppImage` (`amd64` for Intel or AMD, `aarch64` for ARM) |
 
-- **Windows:** the player mpv and yt-dlp are included. Windows may warn about an unknown publisher,
-  because the installer is not signed: choose "More info", then "Run anyway".
+- **Windows:** Windows may warn about an unknown publisher, because the installer is not
+  signed: choose "More info", then "Run anyway". The player mpv is not included: the app
+  fetches it when you press "Download" in the settings under "Programs".
 - **Linux, `.deb` and `.rpm`:** mpv is installed with the package.
 - **Linux, `.AppImage`:** install the `mpv` package of your distribution first.
+- yt-dlp, for pages of video sites, is optional: the same place in the settings fetches it.
 - The `.msi` files hold the same as the setup `.exe` and are meant for administrators.
 - There are no 32-bit builds.
 

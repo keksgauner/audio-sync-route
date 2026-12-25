@@ -814,6 +814,7 @@ fn missing_mpv_is_reported_as_such() {
         binary: PathBuf::from("mpv-das-es-nicht-gibt"),
         extra_args: Vec::new(),
         video_window: None,
+        ytdl: None,
     })
     .unwrap();
     assert!(matches!(player.devices(), Err(AppError::MpvNotFound)));

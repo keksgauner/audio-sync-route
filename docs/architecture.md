@@ -53,7 +53,9 @@ Interface (src/, TypeScript)           same interface in the browser
 | `commands.rs` | Tauri commands, a thin layer. |
 | `http.rs` | REST API and serving the interface to the network. |
 | `login.rs` | The optional login for the remote control. |
-| `tls.rs` | HTTPS for the remote control: certificate and encryption. |
+| `tls.rs` | HTTPS for the remote control: certificate (the app's own or the user's files) and encryption. |
+| `tools.rs` | Whether mpv and yt-dlp are there; fetches yt-dlp, and on Windows mpv, into the data folder. |
+| `updates.rs` | Asks GitHub whether a newer version is released. Installs nothing. |
 | `files.rs` | Folder listings for the remote control. |
 | `settings.rs` | Persistent settings. |
 | `waveform.rs` | Waveforms for the clips: computing them, keeping them in memory, storing them in the cache. |
@@ -127,9 +129,37 @@ Both are off at the start and are set only in the window of the app.
 - The app issues the certificate itself and keeps it, so that browsers do not warn anew
   every time. There is a new one before it expires (after a good two years) or when the
   computer gets an address that is not in it.
+- Instead, the user can name PEM files of their own (`tls::Source::Files`): the
+  certificate, which may hold the whole chain, and the key, in its own file or in the
+  same one. They are read at every start of the server and checked before the choice is
+  taken over; files that cannot be used are refused and the choice stays as it was.
+  Keys with a password are not supported.
 - **Login:** HTTP Basic with a name and a password. Only a
   hash (Argon2) is stored. Because the hash is deliberately expensive, `login.rs` remembers the last
   accepted login in memory.
+
+## Programs the app relies on
+
+`tools.rs` starts `mpv --version` and `yt-dlp --version` to tell what is there; the
+window shows a notice while mpv is missing. What the app fetches lies in `tools` in
+its data folder and wins over a program next to the app or on the `PATH`:
+
+- **yt-dlp:** the file for the system from the newest release of yt-dlp/yt-dlp, checked
+  against the release's `SHA2-256SUMS`. mpv gets its place as `ytdl_hook-ytdl_path`.
+- **mpv, Windows only:** the plain build for x64 or ARM64 from the newest release of
+  shinchiro/mpv-winbuild-cmake, checked against the SHA-256 GitHub lists for the file,
+  then `mpv.exe` is taken out of the 7z archive. On Linux there is no such build to
+  fetch; mpv comes from the package manager.
+
+The checksums come from the same place as the files, so they catch a broken download,
+not a release that was tampered with. A new program applies to what is loaded from then
+on. Fetching is offered in the app's window only: `tools`, `fetch_ytdlp`, `fetch_mpv`
+and `remove_ytdlp` are commands without REST routes, because installing programs on the
+computer is nothing for a remote control.
+
+`updates.rs` asks GitHub's API for the newest published release and compares the
+version numbers. It only tells; the notice opens the release's page in the browser
+(`open_project`, which opens nothing but pages of the project). Also window only.
 
 ## Waveform in the clips
 
@@ -225,11 +255,8 @@ GitHub Actions builds the installers (`.github/workflows/build.yml`):
   draft release whose text is that section plus `.github/release-downloads.md`; without
   the section it fails. The installers are then attached to the draft.
 - **Systems:** Linux and Windows, each for x64 and ARM64, on GitHub's own runners.
-- **mpv and yt-dlp for Windows:** the build downloads a pinned mpv
-  (shinchiro/mpv-winbuild-cmake) and a pinned yt-dlp, checks their SHA-256 and packs them
-  into the folder `mpv` next to the app (`src-tauri/tauri.mpv.conf.json`), with mpv's
-  licence and a note on the sources. `locate_binary` looks there first. To update them,
-  change the versions and checksums at the top of the workflow.
+- **mpv and yt-dlp:** neither is part of an installer. The Linux packages name mpv as
+  a dependency and recommend yt-dlp.
 - **Name of the packages:** the app was called Audio Sync Route up to 1.0.0. The binary
   and the identifier keep that name, so settings stay where they are; the Linux packages
   declare that they replace `audio-sync-route`.
@@ -245,10 +272,10 @@ GitHub Actions builds the installers (`.github/workflows/build.yml`):
   mpv (0.34) by up to a quarter of a second. The output corrects this through the
   speed; that then takes one to two seconds.
 - mpv must be present. The Linux packages (`.deb`, `.rpm`) require it as a
-  dependency and recommend yt-dlp; the Windows installers bring both along; with the
+  dependency and recommend yt-dlp; on Windows the app fetches mpv on request; with the
   AppImage mpv has to be installed by the user.
-- On Windows the control of mpv and the bundled mpv have so far only been built, not
-  tried out.
+- On Windows the control of mpv and fetching mpv have so far only been built, not
+  tried out. Unpacking the Windows build of mpv is covered by a test that runs on Linux.
 - The detached picture window with its controls exists on Linux only. On Windows the
   picture is mpv's own window; further picture windows work there the same way.
 - yt-dlp ages quickly: when a video site changes, an older yt-dlp stops working with it.
