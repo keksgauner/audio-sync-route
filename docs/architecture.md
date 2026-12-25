@@ -55,7 +55,7 @@ Interface (src/, TypeScript)           same interface in the browser
 | `login.rs` | The optional login for the remote control. |
 | `tls.rs` | HTTPS for the remote control: certificate (the app's own or the user's files) and encryption. |
 | `tools.rs` | Whether mpv and yt-dlp are there; fetches yt-dlp, and on Windows mpv, into the data folder. |
-| `updates.rs` | Asks GitHub whether a newer version is released. Installs nothing. |
+| `updates.rs` | Asks GitHub whether a newer version is released, and installs it on request. |
 | `files.rs` | Folder listings for the remote control. |
 | `settings.rs` | Persistent settings. |
 | `waveform.rs` | Waveforms for the clips: computing them, keeping them in memory, storing them in the cache. |
@@ -160,8 +160,25 @@ and `remove_ytdlp` are commands without REST routes, because installing programs
 computer is nothing for a remote control.
 
 `updates.rs` asks GitHub's API for the newest published release and compares the
-version numbers. It only tells; the notice opens the release's page in the browser
-(`open_project`, which opens nothing but pages of the project). Also window only.
+version numbers. `open_project` opens the release's page in the browser, and nothing but
+pages of the project.
+
+On "Install and restart" `install_update` lets tauri-plugin-updater do the rest: it reads
+`latest.json` of the newest release, fetches the file for the kind of installation the app
+came from, checks its signature and installs it. A package (`deb`, `rpm`) asks for the
+password through the system, an AppImage replaces its own file, on Windows the installer
+takes over. An app that came from none of these, such as one built by hand, only offers the
+download page (`installable`). All of this is window only as well.
+
+The signature is the project's own (minisign), not one of Windows or a distribution. The
+public key is in `tauri.conf.json`, the private one is the GitHub secret
+`TAURI_SIGNING_PRIVATE_KEY`. The signature also covers the version
+(`requireSignedVersion`), so an old installer cannot pass for a new one. **If the private
+key is lost, installed apps can never be updated again by themselves**, because they accept
+no other. Only the builds on GitHub sign (`tauri.release.conf.json`); building the app
+yourself needs no key. The last job of `build.yml` writes `latest.json` with
+`.github/latest-json.mjs` once all installers are there. Apps see it when the draft is
+published.
 
 ## Waveform in the clips
 

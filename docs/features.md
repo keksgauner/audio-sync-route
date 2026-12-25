@@ -119,8 +119,10 @@ a file, it says so, and the sound can still be linked.
   the app's data folder, later "Update" renews it; on Windows the same goes for mpv.
   On Linux mpv comes from the package manager.
 - About: the version, and whether a newer one is out. The app asks GitHub at its start,
-  which can be switched off, and on "Look now". It installs nothing itself: the notice
-  leads to the download page.
+  which can be switched off, and on "Look now". "Install and
+  restart" fetches the new version, checks its signature and installs it; nothing is
+  installed without that. Linux packages ask for the password. The notice also leads to
+  the download page.
 - What a setting does is explained behind the "i" next to it.
 
 ## REST interface

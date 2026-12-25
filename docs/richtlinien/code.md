@@ -48,4 +48,5 @@
 - Ein Commit enthält eine zusammenhängende Änderung.
 - Release: Version in `package.json`, `src-tauri/Cargo.toml` und
   `src-tauri/tauri.conf.json` anheben, den Abschnitt der Version in `CHANGELOG.md`
-  schreiben, dann Tag `vX.Y.Z` pushen.
+  schreiben, dann Tag `vX.Y.Z` pushen. Den Entwurf erst veröffentlichen, wenn alle Builds
+  durch sind und `latest.json` daran hängt; ab dann bieten installierte Apps das Update an.

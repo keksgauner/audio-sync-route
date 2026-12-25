@@ -56,6 +56,10 @@ pub enum AppError {
     Download(String),
     #[error("Die heruntergeladene Datei ist beschädigt. Bitte noch einmal versuchen.")]
     BadDownload,
+    #[error("Die neue Version ließ sich nicht installieren: {0}")]
+    UpdateFailed(String),
+    #[error("Es gibt keine neuere Version.")]
+    NoUpdate,
     #[error("Für dieses System gibt es kein fertiges yt-dlp zum Herunterladen.")]
     NoDownload,
     #[error(
@@ -137,6 +141,8 @@ impl AppError {
             Self::BadDownload => {
                 "The downloaded file is damaged. Please try again.".to_string()
             }
+            Self::UpdateFailed(why) => format!("The new version could not be installed: {why}"),
+            Self::NoUpdate => "There is no newer version.".to_string(),
             Self::NoDownload => {
                 "There is no ready-made yt-dlp to download for this system.".to_string()
             }

@@ -36,6 +36,7 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 sha2 = "0.11"
 # Unpacking the mpv that the app fetches on Windows.
 sevenz-rust2 = { version = "0.30", default-features = false }
+tauri-plugin-updater = "2"
 
 # The picture area inside the window is a native GTK widget. Tauri uses the
 # same crates on Linux, so nothing new is pulled in.

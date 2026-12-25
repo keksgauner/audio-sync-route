@@ -19,7 +19,10 @@ Die Gliederung des Backends beschreibt `docs/architecture.md`.
 - Build-Ergebnisse (`dist/`, `src-tauri/target/`) und `node_modules/`.
 - mpv für Windows (`src-tauri/mpv/`). Der Build lädt es für die Installer herunter.
 - Audio- und Filmdateien. Tests erzeugen ihre Testdateien selbst (per ffmpeg).
-- Zugangsdaten, Schlüssel, Signier-Zertifikate. Die liegen als GitHub-Secrets vor.
+- Zugangsdaten, Schlüssel, Signier-Zertifikate. Die liegen als GitHub-Secrets vor. Der
+  private Schlüssel für Updates (`TAURI_SIGNING_PRIVATE_KEY`) gehört zusätzlich in eine
+  Sicherung außerhalb von GitHub: Geht er verloren, nimmt keine installierte App mehr
+  Updates an. Nur der öffentliche steht in `tauri.conf.json`.
 - Persönliche Editor-Einstellungen.
 
 ## Daten der App auf dem Rechner des Anwenders

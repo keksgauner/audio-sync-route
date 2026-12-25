@@ -4,6 +4,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
 use crate::error::{AppError, Result};
@@ -322,6 +323,22 @@ pub fn app_info(app: AppHandle) -> AppInfo {
 pub async fn check_update(app: AppHandle) -> Result<Update> {
     let current = app.package_info().version.to_string();
     off_the_window(move || updates::check(&current)).await
+}
+
+/// Installs the newest version and starts it. `progress` gets the percentage
+/// downloaded. Only comes back if something went wrong.
+#[tauri::command]
+pub async fn install_update(app: AppHandle, progress: Channel<u8>) -> Result<()> {
+    let ending = app.clone();
+    updates::install(
+        &app,
+        // The window only misses a step of the display.
+        move |percent| drop(progress.send(percent)),
+        move || crate::shut_down(&ending),
+    )
+    .await?;
+    app.request_restart();
+    Ok(())
 }
 
 /// Whether the app asks at its start if a newer version is out.

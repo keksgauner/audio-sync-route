@@ -2,7 +2,7 @@
 // `invoke`; in a browser on the local network it uses the REST API that the
 // application serves on the same origin.
 
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { commandError, getLanguage, t, type Language } from './i18n.ts';
 import type { AppInfo, BrowserPictureState, Clock, DirListing, ListenState, OutputDevice, PlayerState, RemoteInfo, Tools, Update, WaveformState } from './types.ts';
@@ -415,6 +415,13 @@ export function getAppInfo(): Promise<AppInfo> {
 /** Desktop only. Asks whether a newer version has been released. */
 export function checkUpdate(): Promise<Update> {
   return invokeCommand('check_update');
+}
+
+/** Desktop only. Installs the newest version and restarts the app; only comes back if that failed. `progress`: percent downloaded. */
+export function installUpdate(progress: (percent: number) => void): Promise<void> {
+  const channel = new Channel<number>();
+  channel.onmessage = progress;
+  return invokeCommand('install_update', { progress: channel });
 }
 
 /** Desktop only. Whether the app asks at its start if a newer version is out. */

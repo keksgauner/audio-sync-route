@@ -92,6 +92,7 @@
       <div id="banner" class="banner" role="alert" hidden></div>
       <div id="update-notice" class="notice" role="status" hidden>
         <span id="update-notice-text"></span>
+        <button id="update-notice-install" type="button" data-i18n="updateInstall" hidden>Installieren und neu starten</button>
         <button id="update-notice-open" type="button" data-i18n="updateOpen">Zur Download-Seite</button>
         <button id="update-notice-close" class="icon-button" type="button" aria-label="Hinweis schließen" title="Hinweis schließen" data-i18n-label="closeNotice" data-i18n-title="closeNotice">×</button>
       </div>
@@ -353,11 +354,12 @@
               <label class="check"><input id="check-updates" type="checkbox" /> <span data-i18n="checkUpdates">Beim Start nach einer neuen Version suchen</span></label>
               <button class="info" type="button" aria-expanded="false" aria-controls="info-updates" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
             </div>
-            <p id="info-updates" class="hint" data-i18n="checkUpdatesHint" hidden>Die App fragt bei GitHub nach der neuesten Version und zeigt einen Hinweis, wenn es eine gibt. Installiert wird nichts von selbst: Der Hinweis führt zur Download-Seite.</p>
+            <p id="info-updates" class="hint" data-i18n="checkUpdatesHint" hidden>Die App fragt bei GitHub nach der neuesten Version und zeigt einen Hinweis, wenn es eine gibt. Installiert wird erst auf Knopfdruck. Die App startet danach neu; was geladen ist, vorher speichern.</p>
             <div class="endpoint">
               <button id="check-update" type="button" data-i18n="checkNow">Jetzt suchen</button>
               <button id="open-project" type="button" data-i18n="openProject">Projekt auf GitHub</button>
               <span id="update-status" class="hint" role="status"></span>
+              <button id="install-update" type="button" data-i18n="updateInstall" hidden>Installieren und neu starten</button>
               <button id="open-update" type="button" data-i18n="updateOpen" hidden>Zur Download-Seite</button>
             </div>
           </div>

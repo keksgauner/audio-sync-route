@@ -3,6 +3,15 @@
 Changes per version, from the user's point of view. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- The app can install new versions itself: "Install and restart" in the notice and under
+  "About". It checks the project's signature first and installs nothing without being
+  asked. On Linux packages ask for your password. This works for updates after this
+  version; get this one from the download page once more.
+
 ## [1.2.1] - 2026-12-25
 
 ### Added

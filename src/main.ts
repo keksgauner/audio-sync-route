@@ -335,12 +335,16 @@ const checkUpdatesInput = $<HTMLInputElement>('#check-updates');
 const checkUpdateButton = $<HTMLButtonElement>('#check-update');
 const updateStatus = $('#update-status');
 const openUpdateButton = $<HTMLButtonElement>('#open-update');
+const installUpdateButton = $<HTMLButtonElement>('#install-update');
+const noticeInstallButton = $<HTMLButtonElement>('#update-notice-install');
 const updateNotice = $('#update-notice');
 const updateNoticeText = $('#update-notice-text');
 let appInfo: AppInfo | null = null;
 let update: Update | null = null;
 let updateLooking = false;
 let updateError = '';
+/** Percent of the new version downloaded; null while none is being installed. */
+let updateProgress: number | null = null;
 /** The notice at the top was closed; the settings still tell the news. */
 let updateNoticeClosed = false;
 const playButton = $<HTMLButtonElement>('#play');
@@ -1758,15 +1762,26 @@ function renderUpdate(): void {
     checkUpdatesInput.checked = appInfo.checkUpdates;
   }
   const newer = update?.newer ?? false;
-  checkUpdateButton.disabled = updateLooking;
+  const installing = updateProgress !== null;
+  checkUpdateButton.disabled = updateLooking || installing;
   openUpdateButton.hidden = !newer;
+  for (const button of [installUpdateButton, noticeInstallButton]) {
+    button.hidden = !(newer && update?.installable === true);
+    button.disabled = installing;
+  }
   let text = updateError;
   if (updateLooking) text = t('updateLooking');
   // Ahead of the newest release, as before a release is published, the running version is the newest.
   else if (update !== null) text = newer ? t('updateThere', { version: update.latest }) : t('updateNone', { version: update.current });
+  let news = newer && update !== null ? t('updateThere', { version: update.latest }) : '';
+  if (updateProgress !== null && update !== null) {
+    news = updateProgress < 100 ? t('updateLoading', { version: update.latest, percent: updateProgress }) : t('updateInstalling', { version: update.latest });
+    text = news;
+  }
   setText(updateStatus, text);
   updateNotice.hidden = !newer || updateNoticeClosed;
-  if (newer && update !== null) setText(updateNoticeText, t('updateThere', { version: update.latest }));
+  // A failure is told where the button was pressed, too.
+  setText(updateNoticeText, updateError !== '' ? updateError : news);
 }
 
 /** Asks for the newest version. `quiet`: at the start, where no connection is nothing to report. */
@@ -1782,6 +1797,25 @@ async function lookForUpdate(quiet: boolean): Promise<void> {
   }
   updateLooking = false;
   renderUpdate();
+}
+
+async function installUpdate(): Promise<void> {
+  if (updateProgress !== null) return;
+  updateError = '';
+  updateProgress = 0;
+  renderUpdate();
+  try {
+    // The app restarts; what follows only happens if it does not.
+    await backend.installUpdate((percent) => {
+      if (updateProgress === null) return;
+      updateProgress = percent;
+      renderUpdate();
+    });
+  } catch (error) {
+    updateError = errorMessage(error);
+    updateProgress = null;
+    renderUpdate();
+  }
 }
 
 function openUpdate(): void {
@@ -2263,6 +2297,7 @@ if (backend.isDesktop) {
   });
   checkUpdateButton.addEventListener('click', () => void lookForUpdate(false));
   openUpdateButton.addEventListener('click', openUpdate);
+  for (const button of [installUpdateButton, noticeInstallButton]) button.addEventListener('click', () => void installUpdate());
   $('#update-notice-open').addEventListener('click', openUpdate);
   $('#update-notice-close').addEventListener('click', () => {
     updateNoticeClosed = true;

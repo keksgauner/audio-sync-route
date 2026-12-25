@@ -29,6 +29,12 @@ use login::Login;
 use player::{MpvOptions, Player};
 use settings::Settings;
 
+/// Frees the network port and ends every mpv, before the app itself ends.
+pub(crate) fn shut_down(app: &tauri::AppHandle) {
+    app.state::<Arc<Remote>>().set_enabled(false);
+    app.state::<Arc<Player>>().shutdown();
+}
+
 fn start() -> Result<(), Box<dyn std::error::Error>> {
     let player = Arc::new(Player::new(MpvOptions::default())?);
     // mpv runs as separate processes; they must not outlive the app, also when
@@ -40,6 +46,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     })?;
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Arc::clone(&player))
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
@@ -77,6 +84,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::fetch_mpv,
             commands::app_info,
             commands::check_update,
+            commands::install_update,
             commands::set_check_updates,
             commands::open_project,
             commands::remove_ytdlp,
@@ -161,8 +169,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
         .build(tauri::generate_context!())?;
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
-            handle.state::<Arc<Remote>>().set_enabled(false);
-            handle.state::<Arc<Player>>().shutdown();
+            shut_down(handle);
         }
     });
     Ok(())

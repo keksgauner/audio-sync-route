@@ -1,9 +1,12 @@
-//! Tells whether a newer version of the app has been released. Nothing is
-//! installed: the user is shown the news and a link to the project.
+//! Tells whether a newer version of the app has been released, and installs it
+//! when the user says so. The release is asked for at GitHub; the installer
+//! comes from there too and must carry the project's signature.
 
 use std::time::Duration;
 
 use serde::Serialize;
+use tauri::AppHandle;
+use tauri_plugin_updater::UpdaterExt;
 
 use crate::error::{AppError, Result};
 
@@ -22,6 +25,9 @@ pub struct Update {
     /// The newest one released.
     pub latest: String,
     pub newer: bool,
+    /// The app can install it by itself: it came from one of the project's
+    /// installers, so it is known which one to fetch.
+    pub installable: bool,
     /// The page of that release.
     pub url: String,
 }
@@ -66,6 +72,7 @@ fn read(current: &str, answer: &str) -> Option<Update> {
         current: current.to_string(),
         latest: latest.trim_start_matches(['v', 'V']).to_string(),
         newer: is_newer(current, latest),
+        installable: tauri::utils::platform::bundle_type().is_some(),
         url,
     })
 }
@@ -86,6 +93,54 @@ pub fn check(current: &str) -> Result<Update> {
     read(current, &answer).ok_or(AppError::BadDownload)
 }
 
+/// How much of the installer is there, 0 to 100. 100 while the length is not known.
+fn percent(received: u64, total: Option<u64>) -> u8 {
+    match total {
+        Some(total) if total > 0 => (received.min(total) * 100 / total) as u8,
+        _ => 100,
+    }
+}
+
+/// Fetches the newest version, checks its signature and installs it. On
+/// Windows the app ends here, after `before_exit`, and its installer starts
+/// the new one; on Linux the caller has to start it.
+pub async fn install(
+    app: &AppHandle,
+    progress: impl Fn(u8) + Send,
+    before_exit: impl Fn() + Send + Sync + 'static,
+) -> Result<()> {
+    let failed = |error: tauri_plugin_updater::Error| AppError::UpdateFailed(error.to_string());
+    let update = app
+        .updater_builder()
+        .on_before_exit(before_exit)
+        .build()
+        .map_err(failed)?
+        .check()
+        .await
+        .map_err(failed)?
+        .ok_or(AppError::NoUpdate)?;
+    let (mut received, mut shown) = (0, None);
+    let installer = update
+        .download(
+            |chunk, total| {
+                received += chunk as u64;
+                let now = percent(received, total);
+                if shown != Some(now) {
+                    shown = Some(now);
+                    progress(now);
+                }
+            },
+            || {},
+        )
+        .await
+        .map_err(failed)?;
+    // Waits for the system's question for the password with a package.
+    tauri::async_runtime::spawn_blocking(move || update.install(installer))
+        .await
+        .map_err(|error| AppError::Internal(error.to_string()))?
+        .map_err(failed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,6 +158,15 @@ mod tests {
         assert!(!is_newer("1.2.0", "nightly"));
         assert!(!is_newer("1.2.0", "1.2.3.4"));
         assert!(!is_newer("", "1.0.0"));
+    }
+
+    #[test]
+    fn progress_stays_between_0_and_100() {
+        assert_eq!(percent(0, Some(200)), 0);
+        assert_eq!(percent(99, Some(200)), 49);
+        assert_eq!(percent(300, Some(200)), 100);
+        assert_eq!(percent(5, None), 100);
+        assert_eq!(percent(5, Some(0)), 100);
     }
 
     #[test]
