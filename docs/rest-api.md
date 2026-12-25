@@ -42,12 +42,12 @@ im Browser ausgehen. Skripte und `curl` sind davon nicht betroffen.
 | GET | `/api/devices` | – | Ausgabegeräte auflisten |
 | POST | `/api/devices/test` | `{"name": "auto", "melody": 0}` | Testmelodie auf einem Gerät; `melody` (0 bis 7, freiwillig) wählt eine von acht, üblich ist die Nummer der Ausgabe. 422, wenn sich das Gerät nicht öffnen lässt |
 | GET | `/api/slots/{n}/waveform` | – | Wellenform dessen, was die Ausgabe spielt (siehe unten) |
-| GET | `/api/clock` | – | Wiedergabeposition in diesem Augenblick: `{"playing": true, "position": 12.34}`. Der Zustand nennt nur die Position der letzten Messung |
+| GET | `/api/clock` | – | Wiedergabeposition in diesem Augenblick: `{"playing": true, "position": 12.34}`. Der Zustand nennt nur die Position der letzten Messung. Mit `?slot=1&browser=kennung` zählt der Aufrufer für vier Sekunden als gekoppelt |
 | GET | `/api/slots/{n}/listen` | – | Ton dessen, was die Ausgabe spielt, als Datei für einen Browser (siehe „Mithören“) |
 | GET | `/api/listen/{datei}` | – | Die Tondatei (WAV). Versteht `Range`, damit der Browser springen kann |
 | PUT | `/api/slots/{n}/file` | `{"path": "/pfad/film.mkv"}` | Datei oder Stream in eine Ausgabe laden; `path` ist ein Pfad oder eine Stream-Adresse (`https://…`) |
 | DELETE | `/api/slots/{n}/file` | – | Ausgabe leeren |
-| PATCH | `/api/slots/{n}` | beliebig aus `track`, `device`, `volume`, `muted`, `offsetMs`, `name` | Tonspur, Gerät, Lautstärke (0 bis 100), Stumm, Versatz in Millisekunden, Name (höchstens 40 Zeichen; leer gibt der Ausgabe ihre Nummer zurück) |
+| PATCH | `/api/slots/{n}` | beliebig aus `track`, `device`, `volume`, `muted`, `remoteOnly`, `offsetMs`, `name` | Tonspur, Gerät, Lautstärke (0 bis 100), Stumm, nur für Remote, Versatz in Millisekunden, Name (höchstens 40 Zeichen; leer gibt der Ausgabe ihre Nummer zurück) |
 | POST | `/api/slots` | – oder `{"empty": true}` | Ausgabe hinzufügen; sie übernimmt die Quelle der Haupttonspur mit einer noch freien Tonspur, mit `empty` bleibt sie leer |
 | POST | `/api/slots/{n}/move` | `{"to": 1}` | Ausgabe an eine andere Stelle setzen; die dazwischen rücken auf. Die Haupttonspur bleibt Haupttonspur, wohin sie auch rückt |
 | PUT | `/api/master` | `{"slot": 1}` | Ausgabe zur Haupttonspur machen. Der Versatz aller Ausgaben wird auf sie umgerechnet, sodass alles so klingt wie zuvor |
@@ -110,6 +110,8 @@ Die Datei beginnt am Anfang der Quelle. Die Stelle, die gerade zu hören sein so
       "device": "auto",
       "volume": 100,
       "muted": false,
+      "remoteOnly": false,
+      "linked": 0,
       "hasVideo": true,
       "duration": 6312.4,
       "offsetMs": 0,
@@ -139,6 +141,9 @@ Die Datei beginnt am Anfang der Quelle. Die Stelle, die gerade zu hören sein so
   mit 422 abgelehnt.
 - `live`: Die Haupttonspur spielt einen Live-Stream. Er hat kein festes Ende, `duration`
   wächst mit.
+- `remoteOnly`: Die Ausgabe ist nur in gekoppelten Browsern zu hören; `device` bleibt für
+  später gemerkt.
+- `linked`: Wie viele Browser gerade an die Ausgabe gekoppelt sind.
 - `offsetMs`: Versatz der Ausgabe gegenüber der Haupttonspur.
 - `driftMs`: gemessene Abweichung der Ausgabe von ihrem Soll, `null` solange sie nicht
   spielt und immer bei der Haupttonspur.

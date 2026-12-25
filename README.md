@@ -57,8 +57,8 @@ chosen at the top of the settings (“Sprache / Language”).
   remote control open can link to an output and play its sound itself, for example on
   headphones. It keeps itself in step with the film; a delay per device evens out late
   headphones, and it has its own volume. Muting the output or changing its volume in the app applies
-  to the linked browsers too. Set the output to "No sound on the computer"
-  ("Kein Ton am Rechner") if only the browser should play it. Works with files, not with streams.
+  to the linked browsers too. Tick "Remote only" ("Nur für Remote") under
+  "More" if only the browser should play it; the output shows how many are linked. Works with files, not with streams.
 - Remote control: if you switch it on in the settings, the app can be operated from a
   phone or another computer on the same network, in the browser. Address and port can
   be chosen. There is no login, so it is off until you switch it on.

@@ -296,7 +296,14 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
     match (request.method, segments) {
         ("GET", ["state"]) => to_json(player.state()),
         ("GET", ["devices"]) => to_json(player.devices()?),
-        ("GET", ["clock"]) => to_json(player.clock()),
+        ("GET", ["clock"]) => {
+            // A linked browser names itself and its output.
+            let slot = query_value(query, "slot").and_then(|slot| slot.parse().ok());
+            if let (Some(slot), Some(browser)) = (slot, query_value(query, "browser")) {
+                player.link(slot, &browser);
+            }
+            to_json(player.clock())
+        }
         ("GET", ["slots", slot, "listen"]) => to_json(player.listen(slot_index(slot)?)?),
         ("GET", ["slots", slot, "waveform"]) => to_json(player.waveform(slot_index(slot)?)?),
         ("POST", ["devices", "test"]) => {
@@ -354,6 +361,9 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
             }
             if body.get("muted").is_some() {
                 player.set_muted(slot, flag(&body, "muted")?)?;
+            }
+            if body.get("remoteOnly").is_some() {
+                player.set_remote_only(slot, flag(&body, "remoteOnly")?)?;
             }
             to_json(player.state())
         }
@@ -976,6 +986,33 @@ mod tests {
             (status, &clock),
             (200, &json!({ "playing": false, "position": 0.0 }))
         );
+    }
+
+    #[test]
+    fn a_linked_browser_is_counted_at_its_output_if_allowed() {
+        let player = player();
+        let linked = || player.pause().unwrap().slots[1].linked;
+        call(&player, "GET", "/api/clock?slot=1&browser=abc", "");
+        assert_eq!(linked(), 0);
+        player.set_allow_listening(true).unwrap();
+        call(&player, "GET", "/api/clock?slot=1&browser=abc", "");
+        call(&player, "GET", "/api/clock?slot=1&browser=abc", "");
+        call(&player, "GET", "/api/clock", "");
+        assert_eq!(linked(), 1);
+    }
+
+    #[test]
+    fn remote_only_keeps_the_device_for_later() {
+        let player = player();
+        let path = "/api/slots/1";
+        call(&player, "PATCH", path, r#"{"device":"pipewire/x"}"#);
+        let (status, state) = call(&player, "PATCH", path, r#"{"remoteOnly":true}"#);
+        assert_eq!(
+            (status, &state["slots"][1]["remoteOnly"]),
+            (200, &json!(true))
+        );
+        assert_eq!(state["slots"][1]["device"], "pipewire/x");
+        assert_eq!(state["slots"][0]["remoteOnly"], false);
     }
 
     #[test]

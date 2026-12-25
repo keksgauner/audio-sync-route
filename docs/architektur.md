@@ -57,6 +57,7 @@ Oberfläche (src/, TypeScript)          gleiche Oberfläche im Browser
 | `setup.rs` | Projektdatei: der Aufbau der Ausgaben, gespeichert in eine Datei und daraus geladen (die zwei Knöpfe neben „Öffnen“). |
 | `error.rs` | Fehlertyp mit den Meldungen für den Anwender, deutsch und englisch. |
 | `lang.rs` | Die Sprache der Oberfläche: `de` oder `en`. |
+| `links.rs` | Welche Browser gerade an welche Ausgabe gekoppelt sind. |
 | `listen.rs` | Ton für Browser, die mithören: die Tonspur als WAV-Datei schreiben und bereithalten. |
 
 ## Sprache
@@ -102,6 +103,10 @@ sich nicht selbst erlauben, weil sie keine Anmeldung hat.
   Systemstandard, damit ein geöffneter Film zu hören ist.
 - Das Gerät ist an die Ausgabe gekoppelt: Stumm, Lautstärke, Versatz und Tonspur der
   Ausgabe gelten auch dort. Die eigene Lautstärke des Geräts kommt noch dazu.
+- „Nur für Remote“ unter „Mehr“ schaltet den Ton einer Ausgabe am Rechner ab und behält ihr
+  Gerät für später (`remote_only`). Der Schalter ist da, solange die Fernbedienung an ist.
+- Ein gekoppelter Browser nennt bei jeder Frage nach der Uhr seine Ausgabe. `links.rs`
+  zählt daraus, wie viele gekoppelt sind; wer vier Sekunden nicht fragt, zählt nicht mehr.
 - Eigene Lautstärke, Verzögerung und Ausgang gelten nur für das Gerät, das mithört; der Browser
   merkt sie sich. Den Ausgang lassen Browser nur auf sicheren Seiten wählen (`https` oder
   `localhost`), über die Netzwerkadresse der Fernbedienung also nicht. Dort wird er am

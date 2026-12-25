@@ -843,6 +843,10 @@ interface SlotView {
   /** Hidden on the main output: it sets the clock, the others are placed against it. */
   startInput: HTMLInputElement;
   driftText: HTMLElement;
+  /** How many browsers are linked to the output; hidden while there are none. */
+  linkedTag: HTMLElement;
+  remoteOnlyRow: HTMLElement;
+  remoteOnlyInput: HTMLInputElement;
   clip: HTMLElement;
   clipLock: SVGElement;
   /** The waveform behind the clip's label. */
@@ -1128,6 +1132,9 @@ function buildSlot(index: SlotIndex): SlotView {
     volumeInUse: trackSliderUse(volume),
     startInput,
     driftText: $('.drift', header),
+    linkedTag: $('.linked', header),
+    remoteOnlyRow: $('.remote-only', header),
+    remoteOnlyInput: $<HTMLInputElement>('.remote-only input', header),
     clip,
     clipLock: $<SVGElement>('.clip-lock', clip),
     wave: $<HTMLCanvasElement>('.clip-wave', clip),
@@ -1162,6 +1169,11 @@ function buildSlot(index: SlotIndex): SlotView {
   });
 
   testButton.addEventListener('click', () => void playTestTone(view));
+  view.remoteOnlyInput.addEventListener('change', () => {
+    clearTestStatus(view);
+    const remoteOnly = view.remoteOnlyInput.checked;
+    void run(() => backend.setRemoteOnly(index, remoteOnly));
+  });
   view.refreshDevicesButton.addEventListener('click', () => void refreshDevices());
   chooseFileButton.addEventListener('click', () => {
     void ask(backend.pickFile).then((path) => loadInto(index, path));
@@ -1321,10 +1333,18 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
   }
 
   const inUse = current.slots.map((other) => other.device);
-  syncSelect(view.deviceSelect, deviceOptions(devices, inUse, slot.device), slot.device, force);
-  view.deviceSelect.disabled = false;
+  if (slot.remoteOnly) syncSelect(view.deviceSelect, [{ value: slot.device, label: t('remoteOnly') }], slot.device, true);
+  else syncSelect(view.deviceSelect, deviceOptions(devices, inUse, slot.device), slot.device, force);
+  view.deviceSelect.disabled = slot.remoteOnly;
+  // A browser that shows this page is the remote control; the window asks whether it is on.
+  const remoteOn = !backend.isDesktop || remote?.enabled === true;
+  view.remoteOnlyRow.hidden = !remoteOn && !slot.remoteOnly;
+  // A poll must not flip the box back while the change is on its way.
+  if (pendingCommands === 0) view.remoteOnlyInput.checked = slot.remoteOnly;
+  view.linkedTag.hidden = slot.linked === 0;
+  setText(view.linkedTag, t('linked', { count: slot.linked }));
   // Without a device there is nothing to test.
-  view.testButton.disabled = view.testing || slot.device === NO_DEVICE;
+  view.testButton.disabled = view.testing || slot.remoteOnly || slot.device === NO_DEVICE;
   view.refreshDevicesButton.disabled = refreshingDevices;
 
   const busy = sourcesBusy();
@@ -1833,6 +1853,8 @@ async function updateRemote(request: () => Promise<RemoteInfo>): Promise<void> {
     else remote = { enabled: false, address: '', port: 0, addresses: [], urls: [], error: errorMessage(error) };
   }
   renderRemote();
+  // The outputs offer "Nur für Remote" only while the remote control is on.
+  render();
 }
 
 // ---- Saving the outputs to a file and loading them from one (desktop only) ----

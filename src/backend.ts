@@ -119,6 +119,11 @@ export function setMuted(slot: SlotIndex, muted: boolean): Promise<PlayerState> 
   return call('set_muted', { slot, muted }, { method: 'PATCH', path: `/api/slots/${slot}`, body: { muted } });
 }
 
+/** Heard in linked browsers only; the output's device is kept for later. */
+export function setRemoteOnly(slot: SlotIndex, remoteOnly: boolean): Promise<PlayerState> {
+  return call('set_remote_only', { slot, remoteOnly }, { method: 'PATCH', path: `/api/slots/${slot}`, body: { remoteOnly } });
+}
+
 /** Positive: this output plays later than output 0. Negative: earlier. */
 export function setOffset(slot: SlotIndex, offsetMs: number): Promise<PlayerState> {
   return call('set_offset', { slot, offsetMs }, { method: 'PATCH', path: `/api/slots/${slot}`, body: { offsetMs } });
@@ -170,9 +175,12 @@ export function setAllowListening(allow: boolean): Promise<PlayerState> {
   return invokeCommand('set_allow_listening', { allow });
 }
 
-/** Browser only: the app's playback position right now, to play along with. */
-export function getClock(): Promise<Clock> {
-  return request({ method: 'GET', path: '/api/clock' });
+/**
+ * Browser only: the app's playback position right now, to play along with.
+ * Naming the output and this browser lets the app count who is linked.
+ */
+export function getClock(slot: SlotIndex, browser: string): Promise<Clock> {
+  return request({ method: 'GET', path: `/api/clock?slot=${slot}&browser=${encodeURIComponent(browser)}` });
 }
 
 /** Browser only: the sound of what an output plays, as a file. Written in the background. */

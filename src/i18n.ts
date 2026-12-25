@@ -91,6 +91,13 @@ export const TEXTS = {
   noDevice: ['Kein Ton am Rechner', 'No sound on the computer'],
   systemDefault: ['Systemstandard', 'System default'],
   deviceUnavailable: ['{name} (nicht verfügbar)', '{name} (not available)'],
+  remoteOnly: ['Nur für Remote', 'Remote only'],
+  remoteOnlyHint: [
+    'Kein Ton am Rechner, nur in gekoppelten Browsern. Das Gerät bleibt gemerkt.',
+    'No sound on the computer, only in linked browsers. The device is remembered.',
+  ],
+  linked: ['{count} gekoppelt', '{count} linked'],
+  linkedHint: ['So viele Browser sind an diese Ausgabe gekoppelt.', 'This many browsers are linked to this output.'],
   refreshDevices: ['Geräte neu einlesen', 'Reload the devices'],
   start: ['Start', 'Start'],
   startAt: ['Start {value}', 'Start {value}'],

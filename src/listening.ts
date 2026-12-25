@@ -91,6 +91,8 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
   const status = required<HTMLElement>(panel, '#listen-status');
   const audio = required<HTMLAudioElement>(panel, '#listen-audio');
 
+  /** Tells this page from other browsers. No `randomUUID`: that needs a secure page. */
+  const browserId = Math.random().toString(36).slice(2);
   let state: PlayerState | null = null;
   let on = false;
   /** The output listened to; null until the first state says which there are. */
@@ -150,11 +152,11 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
   }
 
   async function readClock(): Promise<void> {
-    if (clockBusy) return;
+    if (clockBusy || chosen === null) return;
     clockBusy = true;
     const sentAt = performance.now();
     try {
-      const clock = await backend.getClock();
+      const clock = await backend.getClock(chosen, browserId);
       samples = addSample(samples, { sentAt, receivedAt: performance.now(), ...clock });
     } catch {
       // The next reading tries again; until then the clock runs on as estimated.

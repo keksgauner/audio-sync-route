@@ -6,8 +6,9 @@ import type { Language } from './i18n.ts';
 export interface AudioTrack { id: number; lang: string | null; title: string | null; codec: string | null; channels: number | null }
 export interface OutputDevice { name: string; description: string; preferred: boolean }
 /** `path` is a file path or a stream address; `fileName` is the short name to show for either. */
+/** `remoteOnly`: heard in linked browsers only, `device` is kept for later; `linked`: how many browsers are linked now. */
 /** `name`: what the user called the output; without one it is "Ausgabe n" ("Output n"). */
-export interface SlotState { name: string | null; path: string | null; fileName: string | null; isStream: boolean; tracks: AudioTrack[]; track: number | null; device: string; volume: number; muted: boolean; hasVideo: boolean; duration: number | null; offsetMs: number; driftMs: number | null }
+export interface SlotState { name: string | null; path: string | null; fileName: string | null; isStream: boolean; tracks: AudioTrack[]; track: number | null; device: string; volume: number; muted: boolean; remoteOnly: boolean; linked: number; hasVideo: boolean; duration: number | null; offsetMs: number; driftMs: number | null }
 /**
  * `master`: place of the main output in `slots`; it sets the clock and shows the picture.
  * `live`: the main output plays a live stream without a fixed end; `duration` keeps growing then.

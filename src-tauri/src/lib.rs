@@ -3,6 +3,7 @@ pub mod error;
 pub mod files;
 pub mod http;
 pub mod lang;
+mod links;
 pub mod listen;
 pub mod mpv;
 pub mod picture;
@@ -43,6 +44,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::set_device,
             commands::set_volume,
             commands::set_muted,
+            commands::set_remote_only,
             commands::set_offset,
             commands::add_slot,
             commands::remove_slot,

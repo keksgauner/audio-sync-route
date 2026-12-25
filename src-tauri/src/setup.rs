@@ -25,6 +25,8 @@ pub struct OutputSetup {
     /// 0..=100
     pub volume: f64,
     pub muted: bool,
+    /// Heard in linked browsers only; `device` is kept for later.
+    pub remote_only: bool,
     pub offset_ms: f64,
     /// A file's path or a stream's address. The file itself is not copied.
     pub source: Option<String>,
@@ -38,6 +40,7 @@ impl Default for OutputSetup {
             device: AUTO_DEVICE.to_string(),
             volume: 100.0,
             muted: false,
+            remote_only: false,
             offset_ms: 0.0,
             source: None,
             track: None,
@@ -188,6 +191,7 @@ mod tests {
                     device: "pipewire/headset".to_string(),
                     volume: 60.0,
                     muted: true,
+                    remote_only: true,
                     offset_ms: -120.0,
                     source: Some("/filme/film.mkv".to_string()),
                     track: Some(2),

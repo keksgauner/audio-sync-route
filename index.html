@@ -268,6 +268,7 @@
             <span class="badge" aria-hidden="true"></span>
             <input class="slot-name" type="text" maxlength="40" aria-label="Name der Ausgabe" title="Name der Ausgabe" data-i18n-label="outputName" data-i18n-title="outputName" spellcheck="false" autocomplete="off" />
           </div>
+          <span class="tag linked" title="So viele Browser sind an diese Ausgabe gekoppelt." data-i18n-title="linkedHint" hidden></span>
         </div>
 
         <div class="th-selects">
@@ -312,6 +313,10 @@
                   <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 1 0 2.2-5.1M4.5 4.5v3.8h3.8" /></svg>
                 </button>
               </div>
+              <!-- Only while the remote control is on, or to switch it off again. -->
+              <label class="check remote-only" title="Kein Ton am Rechner, nur in gekoppelten Browsern. Das Gerät bleibt gemerkt." data-i18n-title="remoteOnlyHint" hidden>
+                <input type="checkbox" /> <span data-i18n="remoteOnly">Nur für Remote</span>
+              </label>
               <p class="slot-source">
                 <span class="file-name slot-file" data-i18n="noSource">Keine Quelle geladen</span>
                 <span class="tag slot-stream" hidden>Stream</span>

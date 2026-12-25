@@ -638,6 +638,10 @@ fn an_output_without_a_device_keeps_step_silently() {
         sleep(Duration::from_millis(50));
     }
     assert!(in_step(&player.state()), "{:?}", player.diagnostics());
+    // Switched while it plays, the output goes on.
+    let state = player.set_remote_only(MASTER, true).unwrap();
+    assert!(state.slots[MASTER].remote_only);
+    assert!(player.set_remote_only(MASTER, false).unwrap().playing);
     let _ = std::fs::remove_file(path);
 }
 

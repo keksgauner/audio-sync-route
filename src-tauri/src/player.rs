@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 
 use crate::error::{AppError, Result};
 use crate::lang::Lang;
+use crate::links::Links;
 use crate::listen::{ListenState, Listening};
 use crate::mpv::process::{Mpv, locate_binary};
 use crate::mpv::protocol::{
@@ -133,6 +134,8 @@ struct Slot {
     /// 0..=100
     volume: f64,
     muted: bool,
+    /// Heard in linked browsers only; `device` waits until this is off again.
+    remote_only: bool,
     mpv: Option<Mpv>,
     tracks: Vec<AudioTrack>,
     has_video: bool,
@@ -167,6 +170,7 @@ impl Slot {
             device: NO_DEVICE.to_string(),
             volume: 100.0,
             muted: false,
+            remote_only: false,
             mpv: None,
             tracks: Vec::new(),
             has_video: false,
@@ -191,6 +195,15 @@ impl Slot {
         self.live = false;
         self.speed = 1.0;
         self.drift_ms = None;
+    }
+
+    /// What mpv plays on right now.
+    fn mpv_device(&self) -> &str {
+        mpv_device(if self.remote_only {
+            NO_DEVICE
+        } else {
+            &self.device
+        })
     }
 
     fn is_stream(&self) -> bool {
@@ -244,6 +257,8 @@ impl Slot {
             device: self.device.clone(),
             volume: self.volume,
             muted: self.muted,
+            remote_only: self.remote_only,
+            linked: 0,
             has_video: self.has_video,
             duration: self.duration,
             offset_ms: self.offset_ms,
@@ -267,6 +282,10 @@ pub struct SlotState {
     pub device: String,
     pub volume: f64,
     pub muted: bool,
+    /// Heard in linked browsers only, whatever `device` says.
+    pub remote_only: bool,
+    /// How many browsers are linked to this output right now.
+    pub linked: usize,
     pub has_video: bool,
     pub duration: Option<f64>,
     /// Delay relative to the main output in ms; negative plays earlier.
@@ -313,6 +332,7 @@ pub struct PlayerState {
 }
 
 struct Inner {
+    links: Arc<Mutex<Links>>,
     options: MpvOptions,
     slots: Vec<Slot>,
     /// Place of the main output in `slots`.
@@ -487,7 +507,7 @@ impl Inner {
         let slot = &self.slots[index];
         let video = index == self.master && self.show_video;
         let mut args = vec![
-            format!("--audio-device={}", mpv_device(&slot.device)),
+            format!("--audio-device={}", slot.mpv_device()),
             format!("--volume={}", slot.volume),
             format!("--mute={}", if slot.muted { "yes" } else { "no" }),
             format!("--vid={}", if video { "auto" } else { "no" }),
@@ -837,8 +857,19 @@ impl Inner {
     }
 
     fn state(&self) -> PlayerState {
+        let links = self.links.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = Instant::now();
+        let slots = self
+            .slots
+            .iter()
+            .enumerate()
+            .map(|(index, slot)| SlotState {
+                linked: links.count(index, now),
+                ..slot.state()
+            })
+            .collect();
         PlayerState {
-            slots: self.slots.iter().map(Slot::state).collect(),
+            slots,
             master: self.master,
             playing: self.playing,
             position: self.position,
@@ -865,6 +896,8 @@ pub struct Player {
     binary: PathBuf,
     waveforms: Waveforms,
     listening: Listening,
+    /// Shared with `Inner`, so that noting a browser never waits for a source that loads.
+    links: Arc<Mutex<Links>>,
 }
 
 fn publish(snapshot: &Mutex<PlayerState>, state: PlayerState) {
@@ -882,7 +915,9 @@ impl Player {
         let mut slots: Vec<Slot> = (0..MIN_SLOTS).map(|_| Slot::new()).collect();
         // A film opened right after the start is heard, in one language.
         slots[MASTER].device = AUTO_DEVICE.to_string();
+        let links = Arc::new(Mutex::new(Links::default()));
         let inner = Arc::new(Mutex::new(Inner {
+            links: Arc::clone(&links),
             options,
             slots,
             master: MASTER,
@@ -919,6 +954,7 @@ impl Player {
             binary,
             waveforms: Waveforms::default(),
             listening: Listening::default(),
+            links,
         })
     }
 
@@ -987,12 +1023,42 @@ impl Player {
         self.with(|inner| {
             inner.check_slot(slot)?;
             let slot = &mut inner.slots[slot];
-            if let Some(mpv) = slot.mpv.as_mut() {
+            if !slot.remote_only
+                && let Some(mpv) = slot.mpv.as_mut()
+            {
                 mpv.set("audio-device", mpv_device(device))?;
             }
             slot.device = device.to_string();
             Ok(())
         })
+    }
+
+    /// Heard in linked browsers only. The device is kept and used again once
+    /// this is switched off.
+    pub fn set_remote_only(&self, slot: usize, remote_only: bool) -> Result<PlayerState> {
+        self.with(|inner| {
+            inner.check_slot(slot)?;
+            let slot = &mut inner.slots[slot];
+            let before = std::mem::replace(&mut slot.remote_only, remote_only);
+            let device = slot.mpv_device().to_string();
+            if let Some(mpv) = slot.mpv.as_mut()
+                && let Err(error) = mpv.set("audio-device", device)
+            {
+                slot.remote_only = before;
+                return Err(error);
+            }
+            Ok(())
+        })
+    }
+
+    /// Notes that a browser is linked to an output, as long as that is allowed.
+    pub fn link(&self, slot: usize, browser: &str) {
+        if self.state().allow_listening {
+            self.links
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .seen(browser, slot, Instant::now());
+        }
     }
 
     /// `volume` is 0..=100.
@@ -1154,6 +1220,7 @@ impl Player {
                     device: slot.device.clone(),
                     volume: slot.volume,
                     muted: slot.muted,
+                    remote_only: slot.remote_only,
                     offset_ms: slot.offset_ms,
                     source: slot.source.as_ref().map(Source::text),
                     track: slot.track,
@@ -1192,6 +1259,7 @@ impl Player {
                         slot.volume = saved.volume.clamp(0.0, 100.0);
                     }
                     slot.muted = saved.muted;
+                    slot.remote_only = saved.remote_only;
                     if saved.offset_ms.is_finite() && index != master {
                         slot.offset_ms = saved.offset_ms.clamp(-MAX_OFFSET_MS, MAX_OFFSET_MS);
                     }

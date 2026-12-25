@@ -75,6 +75,15 @@ pub async fn set_muted(player: Shared<'_>, slot: usize, muted: bool) -> Result<P
 }
 
 #[tauri::command]
+pub async fn set_remote_only(
+    player: Shared<'_>,
+    slot: usize,
+    remote_only: bool,
+) -> Result<PlayerState> {
+    blocking(&player, move |p| p.set_remote_only(slot, remote_only)).await
+}
+
+#[tauri::command]
 pub async fn set_offset(player: Shared<'_>, slot: usize, offset_ms: f64) -> Result<PlayerState> {
     blocking(&player, move |p| p.set_offset(slot, offset_ms)).await
 }
