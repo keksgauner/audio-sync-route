@@ -11,9 +11,13 @@ export interface OutputDevice { name: string; description: string; preferred: bo
 export interface SlotState { name: string | null; path: string | null; fileName: string | null; isStream: boolean; tracks: AudioTrack[]; track: number | null; device: string; volume: number; muted: boolean; remoteOnly: boolean; linked: number; hasVideo: boolean; duration: number | null; offsetMs: number; driftMs: number | null }
 /**
  * `master`: place of the main output in `slots`; it sets the clock and shows the picture.
+ * `volume`: the general volume, 0 to 100, on top of each output's own.
  * `live`: the main output plays a live stream without a fixed end; `duration` keeps growing then.
  */
-export interface PlayerState { slots: SlotState[]; master: number; playing: boolean; position: number; duration: number; live: boolean; showVideo: boolean; showWaveform: boolean; language: Language; allowListening: boolean; notice: string | null }
+/** A further window with the film's picture; `driftMs` is how far it is from the film. */
+export interface PictureWindow { id: number; driftMs: number | null }
+
+export interface PlayerState { slots: SlotState[]; master: number; volume: number; playing: boolean; position: number; duration: number; live: boolean; showVideo: boolean; showWaveform: boolean; language: Language; allowListening: boolean; allowPicture: boolean; pictures: PictureWindow[]; notice: string | null }
 export interface DirEntry { name: string; path: string; isDir: boolean }
 export interface DirListing { path: string; parent: string | null; entries: DirEntry[] }
 export interface RemoteInfo { enabled: boolean; address: string; port: number; https: boolean; login: boolean; user: string; hasPassword: boolean; addresses: string[]; urls: string[]; error: string | null }

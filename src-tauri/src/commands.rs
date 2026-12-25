@@ -175,6 +175,19 @@ pub async fn set_allow_listening(
     Ok(state)
 }
 
+/// Allows or forbids browsers on the remote control to show the film's
+/// picture. Only from the window, like `set_allow_listening`.
+#[tauri::command]
+pub async fn set_allow_picture(
+    app: AppHandle,
+    player: Shared<'_>,
+    allow: bool,
+) -> Result<PlayerState> {
+    let state = blocking(&player, move |p| p.set_allow_picture(allow)).await?;
+    remember(&app, |settings| settings.allow_picture = allow)?;
+    Ok(state)
+}
+
 /// Sets the language of the interface, in the window and on the remote control.
 #[tauri::command]
 pub async fn set_language(
@@ -216,6 +229,31 @@ pub async fn seek(player: Shared<'_>, seconds: f64) -> Result<PlayerState> {
 }
 
 #[tauri::command]
+pub async fn add_picture(player: Shared<'_>) -> Result<PlayerState> {
+    blocking(&player, |p| p.add_picture()).await
+}
+
+#[tauri::command]
+pub async fn remove_picture(player: Shared<'_>, id: u32) -> Result<PlayerState> {
+    blocking(&player, move |p| p.remove_picture(id)).await
+}
+
+#[tauri::command]
+pub async fn reset(player: Shared<'_>) -> Result<PlayerState> {
+    blocking(&player, |p| p.reset()).await
+}
+
+#[tauri::command]
+pub async fn skip(player: Shared<'_>, seconds: f64) -> Result<PlayerState> {
+    blocking(&player, move |p| p.skip(seconds)).await
+}
+
+#[tauri::command]
+pub async fn set_general_volume(player: Shared<'_>, volume: f64) -> Result<PlayerState> {
+    blocking(&player, move |p| p.set_general_volume(volume)).await
+}
+
+#[tauri::command]
 pub async fn list_dir(path: Option<String>) -> Result<DirListing> {
     files::list_dir(path.as_deref().map(std::path::Path::new))
 }
@@ -224,6 +262,18 @@ pub async fn list_dir(path: Option<String>) -> Result<DirListing> {
 #[tauri::command]
 pub fn picture_embedded() -> bool {
     picture::embedded()
+}
+
+/// Whether the picture is in a window of its own right now.
+#[tauri::command]
+pub fn picture_detached() -> bool {
+    picture::detached()
+}
+
+/// Moves the picture into a window of its own, for a projector, or back.
+#[tauri::command]
+pub fn set_picture_detached(app: AppHandle, detached: bool) {
+    picture::set_detached(&app, detached);
 }
 
 /// Lays the picture over this part of the web UI; an empty place hides it.

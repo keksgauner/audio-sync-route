@@ -1,0 +1,50 @@
+# Changelog
+
+Changes per version, from the user's point of view. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [1.1.0] - 2026-12-25
+
+The app is now called Video Audio Sync Route. Your settings stay. On Windows the new
+version installs next to Audio Sync Route 1.0.0: remove the old one in "Apps".
+
+### Added
+
+- English as a second language of the interface. Choose it at the top of the settings.
+- The picture in a window of its own, for a projector or a second screen, with its own
+  controls and keys (Linux). While it is detached, a plus tile opens further picture
+  windows for more projectors; each can be closed in the app.
+- Linking: a browser on the remote control can link to an output and play its sound
+  itself, for example a phone with headphones. It keeps in step with the film and has
+  its own volume and delay. Muting the output or changing its volume in the app applies
+  to the linked browsers too. Each output shows how many browsers are linked.
+- The film's picture in the browser on the remote control, kept in step, if allowed in
+  the settings.
+- "Remote only" per output: no sound on the computer, only in linked browsers.
+- "No sound on the computer" as a device. New outputs start with it, so nothing plays
+  on a device you did not choose. Output 1 still starts on the system default.
+- Optional login (user name and password) and optional HTTPS for the remote control.
+- Buttons to jump 10 seconds back and ahead, and one volume for all outputs together.
+- "Reset" puts everything back as at the start.
+- Installers for ARM64, for Linux and Windows.
+- The Windows installers now include mpv and yt-dlp. Nothing has to be downloaded
+  separately, and addresses of video sites such as YouTube can be opened as a stream.
+
+### Changed
+
+- New outputs start at 60 % volume, so that one can be made louder than the others.
+- Saving, loading and resetting the outputs share one menu next to "Open".
+- The "Open" menu says that it replaces what is loaded.
+- Volume, mute and test melody of an output share one line. The start offset moved
+  under "More".
+- A single file opened with "Separate files" fills one free output and leaves the
+  others as they are.
+- The browser shows a lost connection at the top, with how long it has lasted, and the
+  page no longer jumps.
+- In the browser, "Link this device" folds out, the settings only show "About", and why
+  no output device can be chosen is told behind an "i".
+- What a setting does is shown when you press the "i" next to it.
+
+## [1.0.0] - 2026-12-25
+
+First version under the name Audio Sync Route (now Video Audio Sync Route), with waveforms in the clips.

@@ -12,11 +12,12 @@ src-tauri/           Rust-Backend
   capabilities/      Tauri-Berechtigungen
 ```
 
-Die Gliederung des Backends beschreibt `docs/architektur.md`.
+Die Gliederung des Backends beschreibt `docs/architecture.md`.
 
 ## Was nicht ins Repository gehört
 
 - Build-Ergebnisse (`dist/`, `src-tauri/target/`) und `node_modules/`.
+- mpv für Windows (`src-tauri/mpv/`). Der Build lädt es für die Installer herunter.
 - Audio- und Filmdateien. Tests erzeugen ihre Testdateien selbst (per ffmpeg).
 - Zugangsdaten, Schlüssel, Signier-Zertifikate. Die liegen als GitHub-Secrets vor.
 - Persönliche Editor-Einstellungen.
@@ -30,6 +31,7 @@ Pfade werden nie fest eingetragen, sondern über die Pfad-Schnittstelle von Taur
 | Einstellungen (`settings.json`) | `~/.config/de.keksgauner.audiosyncroute/` | `%APPDATA%\de.keksgauner.audiosyncroute\` |
 | Zertifikat der Fernbedienung samt Schlüssel (`remote-certificate.json`) | wie Einstellungen | wie Einstellungen |
 | Cache (z. B. berechnete Wellenformen) | `~/.cache/de.keksgauner.audiosyncroute/` | `%LOCALAPPDATA%\de.keksgauner.audiosyncroute\` |
+| Daten der Web-Ansicht (z. B. gemerkte Zoomstufe) | `~/.local/share/de.keksgauner.audiosyncroute/` | `%LOCALAPPDATA%\de.keksgauner.audiosyncroute\` |
 | Protokolle | im Datenverzeichnis unter `logs/` | im Datenverzeichnis unter `logs\` |
 
 - Der Cache darf jederzeit gelöscht werden; die App baut ihn neu auf. Wellenformen

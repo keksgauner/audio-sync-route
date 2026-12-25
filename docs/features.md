@@ -1,0 +1,122 @@
+# Features
+
+Everything Video Audio Sync Route can do, briefly. How it works inside is described in
+[architecture.md](architecture.md).
+
+## Opening
+
+| What | How |
+| --- | --- |
+| A film with several audio tracks | "Open" → "Open film". Each output gets a different language. |
+| Several audio files | "Open" → "Separate files", one per output. A single file goes to a free output. |
+| A stream | "Open" → "Open stream": `http`, `https`, `rtsp`, `rtmp`, `srt`, `udp`, `rtp`, `mms`. |
+| A page of a video site | "Open stream" with the page's address, through yt-dlp. |
+| A source for one output alone | "More" at that output. |
+
+Opening at the top replaces what is loaded in the outputs. Files can be anything mpv
+reads, for example `mkv`, `mp4`, `mov`, `avi`, `webm`, `mp3`, `flac`, `wav`, `ac3`, `dts`.
+Copy-protected streams (DRM) cannot be played.
+
+## Outputs
+
+- Two to eight outputs. The bar at the left edge adds one (plus), moves it (handle),
+  makes it the main track (tick) or removes it (minus).
+- Each output has a name, an audio track, a device, a volume, mute and a test melody.
+  The melody differs per output; the button lights up green if the device plays, red if
+  it cannot be opened.
+- Devices: every sound device of the computer, the system default, or "No sound on the
+  computer". Output 1 starts on the system default, the others without sound.
+- Volumes start at 60 %, so that one output can be made louder than the others.
+- The main track sets the clock and shows the picture. The others follow it and are
+  corrected all the time; each shows how far it currently is from its place.
+- Start offset per output, under "More" or by dragging the clip on the timeline: for a
+  device that sounds early or late, as Bluetooth headphones do.
+- "Remote only" under "More": the output is silent at the computer and heard only in
+  browsers linked to it.
+
+## Playback
+
+- Play, pause, stop, a position slider, and buttons that jump 10 seconds back or ahead.
+- One general volume for all outputs together, on top of each output's own.
+- A timeline with one clip per output, a zoom bar, and optional waveforms in the clips
+  that help to line tracks up.
+- Live streams are marked "Live" and have no fixed end.
+
+## Picture
+
+- The film's picture is shown in the app, above the outputs (Linux).
+- The button at the top left of the preview moves it into a window of its own. With a
+  second screen or projector attached it opens there in full screen. Its controls
+  (play, jump, position, volume, full screen) appear when the mouse moves. Keys: space,
+  left and right, up and down, F or F11, Esc.
+- While the picture is in its own window, the app shows a tile per picture window and a
+  tile with a plus: it opens another window with the same picture, for one more
+  projector. Up to four more are possible, for films from files. Each is closed with
+  the cross on its tile.
+- On Windows the picture always has a window of its own.
+- The picture can be switched off in the settings.
+
+## Saving and resetting
+
+The menu next to "Open":
+
+- **Save outputs**: writes outputs, devices, volumes, offsets and sources to a file
+  ending in `.asproj`. The film and audio files themselves are not copied.
+- **Load outputs**: reads such a file and replaces the current outputs.
+- **Reset**: removes everything loaded and puts the outputs back as at the start. The
+  settings stay. It asks once before it does so.
+
+## Remote control in the browser
+
+Off until switched on in the settings. Then a phone or another computer on the same
+network opens the address shown there and gets the same interface as the app.
+
+| Setting | What it does |
+| --- | --- |
+| Address and port | Where the remote control can be reached: this computer only, one network, or all. |
+| Login | The browser asks for a user name and a password. Only a hash of the password is stored. |
+| Encrypted (HTTPS) | Encrypts the connection with a certificate of the app's own; every browser warns once. |
+| Allow linking in the browser | A browser may link to an output and play its sound itself. |
+| Allow the picture in the browser | A browser may show the film's picture. |
+
+Without a login, whoever reaches the address can control playback, and with the two
+permissions also hear and watch. Use it only in networks you trust.
+
+### Linking a browser to an output
+
+Under "Link this device" a browser picks an output and plays its sound itself, for
+example a phone with headphones.
+
+- It keeps in step with the film by itself.
+- Its own volume, on top of the output's. Muting the output or changing its volume in
+  the app applies to linked browsers too.
+- A delay for the device, for headphones that sound late.
+- The browser's own output device can be chosen where the browser allows it, which
+  needs HTTPS.
+- The output in the app shows how many browsers are linked.
+- Works with files, not with streams.
+
+### Picture in the browser
+
+With the permission switched on, the remote control shows the film's picture and keeps
+it in step. A double-click fills the screen. It works with files the browser itself can
+play, mostly `mp4`, `webm` and many `mkv`; not with streams. If the browser cannot show
+a file, it says so, and the sound can still be linked.
+
+## Settings
+
+- Language: German or English, for the app and the remote control.
+- Picture on or off, waveforms on or off.
+- Remote control with the settings above.
+- What a setting does is explained behind the "i" next to it.
+
+## REST interface
+
+Everything above can also be done by scripts: the remote control is a
+[REST interface](rest-api.md), and the page in the browser uses nothing else.
+
+## Systems
+
+- Windows 10 and 11, on Intel/AMD (x64) and ARM64. mpv and yt-dlp come with the installer.
+- Linux on Intel/AMD (x64) and ARM64, as `.deb`, `.rpm` and AppImage. It needs the `mpv`
+  package; `yt-dlp` is optional.

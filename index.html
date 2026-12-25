@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="stylesheet" href="/src/styles.css" />
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
-    <title>Audio Sync Route</title>
+    <title>Video Audio Sync Route</title>
     <script type="module" src="/src/main.ts" defer></script>
   </head>
   <body>
@@ -13,7 +13,7 @@
       <button id="settings-back" class="icon-button" type="button" aria-label="Zurück" title="Zurück" data-i18n-label="back" data-i18n-title="back" hidden>
         <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5l-7 7 7 7M4.5 12H20" /></svg>
       </button>
-      <h1><img class="logo" src="/logo.svg" alt="" width="28" height="28" /><span class="app-name">Audio Sync Route</span></h1>
+      <h1><img class="logo" src="/logo.svg" alt="" width="28" height="28" /><span class="app-name">Video Audio Sync Route</span></h1>
       <!-- In the header, so that nothing below moves when it comes and goes. -->
       <span id="connection" class="connection" role="status" hidden>
         <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M8.5 15.5a5 5 0 0 1 7 0M5 12a10 10 0 0 1 4.2-2.5M14 9.3a10 10 0 0 1 5 2.7M2 8.5a15 15 0 0 1 4.4-2.8M10.5 4.6A15 15 0 0 1 22 8.5M12 19.5h.01" /></svg>
@@ -28,6 +28,7 @@
             <svg class="icon icon-small icon-line caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
           </summary>
           <div class="ways">
+          <p class="hint ways-note" data-i18n="openReplaces">Ersetzt, was in den Ausgaben geladen ist. Für eine einzelne Ausgabe: „Mehr“ an der Ausgabe.</p>
           <div class="way">
             <button id="open-film" class="way-button" type="button" aria-describedby="open-film-hint" disabled>
               <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7.5 5v14M16.5 5v14M3 9.7h4.5M3 14.3h4.5M16.5 9.7H21M16.5 14.3H21" /></svg>
@@ -51,13 +52,36 @@
           </div>
           </div>
         </details>
-        <!-- Desktop only: the file lies on the machine the app runs on. -->
-        <button id="save-setup" class="icon-button" type="button" aria-label="Ausgaben in eine Datei speichern" title="Ausgaben in eine Datei speichern" data-i18n-label="saveSetup" data-i18n-title="saveSetup" hidden disabled>
-          <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h10.5l3.5 3.5v11.5H5zM8.5 4.5v4.8h6V4.5M8 19.5v-6h8v6" /></svg>
-        </button>
-        <button id="load-setup" class="icon-button" type="button" aria-label="Ausgaben aus einer Datei laden" title="Ausgaben aus einer Datei laden" data-i18n-label="loadSetup" data-i18n-title="loadSetup" hidden disabled>
-          <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h7.5l4 4v13H6.5zM14 3.5v4h4M12.2 17.5v-6M9.7 13.8l2.5-2.5 2.5 2.5" /></svg>
-        </button>
+        <details id="setup-menu" class="open-menu">
+          <summary id="setup-summary" class="icon-button menu-button" aria-disabled="true" aria-label="Ausgaben speichern, laden oder zurücksetzen" title="Ausgaben speichern, laden oder zurücksetzen" data-i18n-label="setupMenu" data-i18n-title="setupMenu">
+            <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h10.5l3.5 3.5v11.5H5zM8.5 4.5v4.8h6V4.5M8 19.5v-6h8v6" /></svg>
+            <svg class="icon icon-small icon-line caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+          </summary>
+          <div class="ways">
+          <!-- Desktop only: the file lies on the machine the app runs on. -->
+          <div class="way" data-desktop hidden>
+            <button id="save-setup" class="way-button" type="button" aria-describedby="save-setup-hint" disabled>
+              <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h10.5l3.5 3.5v11.5H5zM8.5 4.5v4.8h6V4.5M8 19.5v-6h8v6" /></svg>
+              <span data-i18n="saveSetup">Ausgaben speichern</span>
+            </button>
+            <p id="save-setup-hint" class="hint" data-i18n="saveSetupHint">Schreibt Ausgaben, Geräte und Quellen in eine Datei.</p>
+          </div>
+          <div class="way" data-desktop hidden>
+            <button id="load-setup" class="way-button" type="button" aria-describedby="load-setup-hint" disabled>
+              <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h7.5l4 4v13H6.5zM14 3.5v4h4M12.2 17.5v-6M9.7 13.8l2.5-2.5 2.5 2.5" /></svg>
+              <span data-i18n="loadSetup">Ausgaben laden</span>
+            </button>
+            <p id="load-setup-hint" class="hint" data-i18n="loadSetupHint">Liest sie aus einer Datei und ersetzt die jetzigen.</p>
+          </div>
+          <div class="way">
+            <button id="reset-all" class="way-button danger" type="button" aria-describedby="reset-all-hint" disabled>
+              <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.3-5.4M4.5 4.5v4.2h4.2" /></svg>
+              <span id="reset-all-label" data-i18n="resetAll">Zurücksetzen</span>
+            </button>
+            <p id="reset-all-hint" class="hint" data-i18n="resetAllHint">Entfernt alles Geladene und stellt die Ausgaben wie beim Start her. Die Einstellungen bleiben.</p>
+          </div>
+          </div>
+        </details>
       </div>
       <button id="settings-toggle" class="icon-button toggle" type="button" aria-pressed="false" aria-controls="view-settings" aria-label="Einstellungen" title="Einstellungen" data-i18n-label="settings" data-i18n-title="settings">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M10.1 5.16l.38-2.74h3.04l.38 2.74 1.6.66 2.2-1.67 2.15 2.15-1.67 2.2.66 1.6 2.74.38v3.04l-2.74.38-.66 1.6 1.67 2.2-2.15 2.15-2.2-1.67-1.6.66-.38 2.74h-3.04l-.38-2.74-1.6-.66-2.2 1.67-2.15-2.15 1.67-2.2-.66-1.6-2.74-.38v-3.04l2.74-.38.66-1.6-1.67-2.2L6.3 4.15l2.2 1.67zM12 8.7a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z" /></svg>
@@ -71,19 +95,28 @@
         <!-- The preview: what the main output plays as its title, below it the film's picture. -->
         <section id="picture-panel" class="panel preview" aria-labelledby="source-name">
           <h2 class="loaded">
+            <!-- Above the picture, not on it: the picture covers everything below it. -->
+            <button id="detach-picture" class="icon-button toggle" type="button" aria-pressed="false" hidden>
+              <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5a1.5 1.5 0 0 0-1.5 1.5v12A1.5 1.5 0 0 0 5 20h12a1.5 1.5 0 0 0 1.5-1.5V14M14 4h6v6M20 4l-9 9" /></svg>
+            </button>
             <span id="source-busy" class="spinner" aria-hidden="true" hidden></span>
             <span id="source-name" class="file-name" role="status" data-i18n="noSource">Keine Quelle geladen</span>
             <span id="source-stream" class="tag" hidden>Stream</span>
             <span id="source-live" class="tag live" hidden>Live</span>
           </h2>
           <div id="picture" class="picture" hidden>
+            <!-- Browser only: the app itself lays mpv's picture over this box. -->
+            <video id="picture-video" class="picture-video" muted playsinline hidden></video>
             <p id="picture-note" class="picture-note"></p>
           </div>
+          <!-- The picture windows that are open, and a tile to open one more. Below the picture, which covers its own box. -->
+          <div id="picture-tiles" class="picture-tiles" hidden></div>
         </section>
 
         <!-- Browser remote only, and only if allowed at the computer: this device plays what an output plays. -->
-        <section id="listen-panel" class="panel listen" aria-labelledby="listen-title" hidden>
-          <h2 id="listen-title" class="listen-title" data-i18n="listenTitle">Dieses Gerät koppeln</h2>
+        <section id="listen-panel" class="panel" aria-labelledby="listen-title" hidden>
+          <details id="listen-fold" class="listen">
+          <summary><h2 id="listen-title" class="listen-title" data-i18n="listenTitle">Dieses Gerät koppeln</h2><span id="listen-brief" class="listen-brief"></span></summary>
           <div class="listen-row">
             <button id="listen-toggle" class="toggle" type="button" aria-pressed="false" data-i18n="listenToggle">Koppeln</button>
             <label for="listen-output" data-i18n="listenOutput">an</label>
@@ -94,6 +127,7 @@
           <div class="listen-row">
             <label for="listen-sink" data-i18n="listenSink">Ausgang</label>
             <select id="listen-sink"></select>
+            <button id="listen-sink-info" class="info" type="button" aria-expanded="false" aria-controls="listen-sink-note" aria-label="Warum lässt sich hier nichts umstellen?" title="Warum lässt sich hier nichts umstellen?" data-i18n-label="listenSinkWhy" data-i18n-title="listenSinkWhy" hidden>i</button>
             <button id="listen-sinks" type="button" data-i18n="listenSinks" hidden>Ausgänge anzeigen</button>
             <label for="listen-volume" data-i18n="volume">Lautstärke</label>
             <span class="listen-volume"><input id="listen-volume" type="range" min="0" max="100" step="1" value="100" /> <output id="listen-volume-out" for="listen-volume">100 %</output></span>
@@ -101,6 +135,7 @@
           <p id="listen-sink-note" class="hint" hidden></p>
           <p id="listen-status" class="listen-status" role="status"></p>
           <audio id="listen-audio" preload="auto"></audio>
+          </details>
         </section>
 
         <section class="panel timeline" aria-label="Zeitleiste" data-i18n-label="timeline">
@@ -212,6 +247,11 @@
               <button class="info" type="button" aria-expanded="false" aria-controls="info-allowlistening" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
             </div>
             <p id="info-allowlistening" class="hint" data-i18n="allowListeningHint" hidden>Ein Handy oder Laptop an der Fernbedienung kann sich dann an eine Ausgabe koppeln und ihren Ton selbst abspielen, zum Beispiel über Kopfhörer. Wer die Adresse erreicht, kann mithören. Geht mit Dateien, nicht mit Streams.</p>
+            <div class="setting-row">
+              <label class="check"><input id="allow-picture" type="checkbox" disabled /> <span data-i18n="allowPicture">Bild im Browser erlauben</span></label>
+              <button class="info" type="button" aria-expanded="false" aria-controls="info-allowpicture" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+            </div>
+            <p id="info-allowpicture" class="hint" data-i18n="allowPictureHint" hidden>Die Fernbedienung im Browser zeigt dann das Bild des Films und hält es im Takt. Wer die Adresse erreicht, kann den Film sehen. Geht mit Dateien, die der Browser abspielen kann (meist mp4, webm und viele mkv), nicht mit Streams.</p>
             <p id="remote-error" class="error-text" role="status"></p>
           </div>
         </section>
@@ -221,7 +261,7 @@
           <div class="about">
             <img src="/logo.svg" alt="" width="48" height="48" />
             <div>
-              <p class="about-name">Audio Sync Route</p>
+              <p class="about-name">Video Audio Sync Route</p>
               <p class="hint" data-i18n="aboutText">Spielt mehrere Tonspuren gleichzeitig, jede auf einem eigenen Ausgabegerät.</p>
             </div>
           </div>
@@ -229,6 +269,7 @@
       </div>
 
       <section class="panel transport" aria-label="Wiedergabe" data-i18n-label="playback">
+        <button id="skip-back" class="skip" type="button" aria-label="10 Sekunden zurück" title="10 Sekunden zurück" data-i18n-label="skipBack" data-i18n-title="skipBack" disabled>−10 s</button>
         <button id="play" class="icon-button primary" type="button" aria-label="Wiedergabe" title="Wiedergabe" data-i18n-label="play" data-i18n-title="play" disabled>
           <svg class="icon icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.6.6 0 0 0 .92.5l10.6-6.8a.6.6 0 0 0 0-1L8.92 4.7a.6.6 0 0 0-.92.5z" /></svg>
           <svg class="icon icon-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1" /><rect x="13.8" y="5" width="4.2" height="14" rx="1" /></svg>
@@ -236,10 +277,16 @@
         <button id="stop" class="icon-button" type="button" aria-label="Stopp" title="Stopp" data-i18n-label="stop" data-i18n-title="stop" disabled>
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" /></svg>
         </button>
+        <button id="skip-ahead" class="skip" type="button" aria-label="10 Sekunden vor" title="10 Sekunden vor" data-i18n-label="skipAhead" data-i18n-title="skipAhead" disabled>+10 s</button>
         <input id="position" type="range" min="0" max="0" step="1" value="0" aria-label="Position" data-i18n-label="position" disabled />
         <span class="time-box">
           <span id="live-tag" class="tag live" hidden>Live</span>
           <span id="time">0:00 / 0:00</span>
+        </span>
+        <span class="general-volume" title="Lautstärke aller Ausgaben" data-i18n-title="generalVolume">
+          <svg class="icon icon-small" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" /><path class="icon-waves" d="M15.5 8.8a4.5 4.5 0 0 1 0 6.4M18 6.3a8 8 0 0 1 0 11.4" /></svg>
+          <input id="general-volume" type="range" min="0" max="100" step="1" value="100" aria-label="Lautstärke aller Ausgaben" data-i18n-label="generalVolume" disabled />
+          <output id="general-volume-out" for="general-volume">100 %</output>
         </span>
       </section>
     </main>

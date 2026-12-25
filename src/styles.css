@@ -147,10 +147,11 @@ main {
 
 /* In the header, at the right beside the settings: what is loaded, then the
    button that opens something else. Takes the room the title leaves. */
-.source { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+/* Keeps its buttons whole; on a narrow screen the app's name gives way. */
+.source { flex: 1 0 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 /* Saving worked: the button lights up green for a moment. */
-#save-setup { transition: box-shadow 0.25s, color 0.25s, border-color 0.25s; }
-#save-setup.ok { color: var(--ok); border-color: var(--ok); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 35%, transparent), 0 0 10px var(--ok); }
+#setup-summary { transition: box-shadow 0.25s, color 0.25s, border-color 0.25s; }
+#setup-summary.ok { color: var(--ok); border-color: var(--ok); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 35%, transparent), 0 0 10px var(--ok); }
 .open-menu { flex: none; position: relative; }
 /* Keeps the settings at the right edge when the source is hidden. */
 #settings-toggle { margin-left: auto; }
@@ -176,6 +177,30 @@ summary.open-button:hover { color: #fff; }
 .open-button[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 .open-button .caret { transition: transform 0.12s; }
 .open-menu[open] .caret { transform: rotate(180deg); }
+/* A menu behind an icon: the icon and a small arrow. */
+summary.menu-button {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  height: 44px;
+  padding: 0 8px 0 10px;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+summary.menu-button:hover { border-color: var(--accent); }
+.open-menu[open] > summary.menu-button { border-color: var(--accent); }
+summary.menu-button::-webkit-details-marker { display: none; }
+summary.menu-button::before { content: none; display: none; }
+summary.menu-button[aria-disabled="true"] { opacity: 0.55; cursor: default; }
+.ways-note { margin: 4px 12px 6px; }
+.way-button.danger .icon { color: var(--danger, #e5484d); }
+.way-button.danger.confirm { color: var(--danger, #e5484d); }
 /* The three ways drop down below the button, one under the other. */
 .ways {
   position: absolute;
@@ -224,8 +249,36 @@ summary.open-button:hover { color: #fff; }
   background: #000;
   display: grid;
   place-items: center;
+  /* Holds the browser's video element. */
+  position: relative;
+  overflow: hidden;
 }
+/* The picture is in its own window: only the note is left here. */
+.picture.detached { aspect-ratio: auto; padding: 14px 0; }
+#detach-picture { width: 32px; height: 32px; }
+/* One tile per picture window, and a dashed one that opens another. */
+.picture-tiles { display: flex; flex-wrap: wrap; gap: 10px; }
+.picture-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  gap: 4px;
+  width: 132px;
+  aspect-ratio: 16 / 10;
+  border: 1px solid #3a4150;
+  border-radius: 8px;
+  background: #1b1f27;
+  color: #e8eaee;
+  font-size: 0.85rem;
+  text-align: center;
+}
+.picture-tile .close { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: 50%; background: #2b303a; border-color: #3a4150; color: #e8eaee; line-height: 1; }
+.picture-tile .close:hover { border-color: var(--danger, #e5484d); color: var(--danger, #e5484d); }
+button.picture-tile.add { border-style: dashed; cursor: pointer; align-content: center; }
+button.picture-tile.add:hover:not(:disabled) { border-color: var(--accent); color: #fff; }
+button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 300; }
 /* Shown while there is no picture: nothing loaded yet, or sound only. */
+.picture-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .picture-note { margin: 0; padding: 0 16px; color: #9aa3b2; font-size: 0.9rem; text-align: center; }
 
 
@@ -726,6 +779,10 @@ input[type="checkbox"] { accent-color: var(--accent); width: 1.1em; height: 1.1e
 
 
 #position { flex: 1 1 200px; min-width: 0; }
+.skip { padding: 6px 10px; min-height: 44px; white-space: nowrap; }
+.general-volume { display: inline-flex; align-items: center; gap: 6px; }
+#general-volume { width: 110px; min-width: 0; }
+#general-volume-out { min-width: 5ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 .time-box { display: inline-flex; align-items: center; gap: 8px; }
 #time { font-variant-numeric: tabular-nums; min-width: 13ch; text-align: right; }
 /* A live stream shows the position alone. */
@@ -840,13 +897,19 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   /* Buttons and time in the first line, the position slider below. */
   .transport { bottom: 6px; }
   .transport #position { order: 3; flex-basis: 100%; }
-  .transport .time-box { margin-left: auto; }
+  .transport { gap: 8px; }
+  .transport .time-box { margin-left: auto; font-size: 0.9rem; }
+  .transport .general-volume { order: 4; flex: 1 1 100%; }
+  #general-volume { flex: 1 1 0; }
   .transport #time { min-width: 0; }
 }
 
 /* ---- Listening on the device that has the remote control open ---- */
-.listen { display: grid; gap: 8px; }
-.listen-title { margin: 0; font-size: 0.95rem; font-weight: 600; }
+/* Folded shut until needed; the summary says in a word whether this device is linked. */
+.listen[open] { display: grid; gap: 8px; }
+.listen > summary { display: flex; align-items: center; gap: 8px; }
+.listen-title { display: inline; margin: 0; font-size: 0.95rem; font-weight: 600; }
+.listen-brief { margin-left: auto; color: var(--ok); font-size: 0.9rem; }
 .listen-row { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; }
 .listen-row label { color: var(--muted); }
 .listen-row select { max-width: 100%; margin-right: 6px; }

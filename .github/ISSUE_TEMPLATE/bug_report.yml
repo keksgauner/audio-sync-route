@@ -1,0 +1,74 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thank you for the report. You can write in English or German.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it again
+      placeholder: |
+        1. Open a film with two audio tracks
+        2. Choose Bluetooth headphones for output 2
+        3. Press play
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of the app
+      description: In the settings under "About".
+      placeholder: 1.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows (x64)
+        - Windows (ARM64)
+        - Linux (.deb)
+        - Linux (.rpm)
+        - Linux (AppImage)
+        - Linux (built from source)
+    validations:
+      required: true
+  - type: input
+    id: system-detail
+    attributes:
+      label: System version
+      description: On Linux also the desktop and whether it runs on Wayland or X11.
+      placeholder: Ubuntu 24.04, GNOME, Wayland
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it happen?
+      multiple: true
+      options:
+        - In the app window
+        - In the separate picture window
+        - In the remote control in the browser
+        - With a browser linked to an output
+  - type: textarea
+    id: source
+    attributes:
+      label: What was playing?
+      description: >-
+        File format or kind of stream, and the output devices involved. Please leave out
+        private addresses and passwords.
+      placeholder: An mkv film with AC3 audio; output 1 on HDMI, output 2 on Bluetooth headphones
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: The red message the app showed, a screenshot, or what you already tried.

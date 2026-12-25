@@ -3,7 +3,7 @@
 ## Sprache
 
 - Bezeichner, Commit-Betreff und Code-Kommentare: Englisch.
-- Dokumentation: Deutsch. Die README ist englisch.
+- Dokumentation: Englisch, nur diese Richtlinien sind deutsch (siehe `dokumentation.md`).
 - Texte der Oberfläche: Deutsch und Englisch. Jeder neue Text bekommt beide Fassungen,
   in der Oberfläche in `src/i18n.ts`, bei Fehlern in `src-tauri/src/error.rs`. Im HTML
   steht die deutsche Fassung und der Schlüssel des Textes (`data-i18n…`).
@@ -47,4 +47,5 @@
 - Commit-Betreff im Imperativ, höchstens etwa 70 Zeichen; das Warum steht im Text darunter.
 - Ein Commit enthält eine zusammenhängende Änderung.
 - Release: Version in `package.json`, `src-tauri/Cargo.toml` und
-  `src-tauri/tauri.conf.json` anheben, dann Tag `vX.Y.Z` pushen.
+  `src-tauri/tauri.conf.json` anheben, den Abschnitt der Version in `CHANGELOG.md`
+  schreiben, dann Tag `vX.Y.Z` pushen.

@@ -27,8 +27,21 @@ export const TEXTS = {
   ],
   openStream: ['Stream öffnen', 'Open stream'],
   openStreamHint: ['Eine Adresse aus dem Netzwerk oder Internet.', 'An address from the network or the internet.'],
-  saveSetup: ['Ausgaben in eine Datei speichern', 'Save the outputs to a file'],
-  loadSetup: ['Ausgaben aus einer Datei laden', 'Load the outputs from a file'],
+  openReplaces: [
+    'Ersetzt, was in den Ausgaben geladen ist. Für eine einzelne Ausgabe: „Mehr“ an der Ausgabe.',
+    'Replaces what is loaded in the outputs. For one output alone: “More” at that output.',
+  ],
+  setupMenu: ['Ausgaben speichern, laden oder zurücksetzen', 'Save, load or reset the outputs'],
+  saveSetup: ['Ausgaben speichern', 'Save outputs'],
+  saveSetupHint: ['Schreibt Ausgaben, Geräte und Quellen in eine Datei.', 'Writes outputs, devices and sources to a file.'],
+  loadSetup: ['Ausgaben laden', 'Load outputs'],
+  loadSetupHint: ['Liest sie aus einer Datei und ersetzt die jetzigen.', 'Reads them from a file and replaces the current ones.'],
+  resetAll: ['Zurücksetzen', 'Reset'],
+  resetAllHint: [
+    'Entfernt alles Geladene und stellt die Ausgaben wie beim Start her. Die Einstellungen bleiben.',
+    'Removes everything loaded and puts the outputs back as at the start. The settings stay.',
+  ],
+  resetConfirm: ['Wirklich zurücksetzen?', 'Really reset?'],
   settings: ['Einstellungen', 'Settings'],
 
   // Sources
@@ -50,6 +63,26 @@ export const TEXTS = {
     'At most {max} outputs are possible. The first {max} are opened. {count} more sources were left out.',
   ],
   pictureHere: ['Hier erscheint das Bild des Films.', 'The film’s picture appears here.'],
+  detachPicture: ['Bild in eigenem Fenster zeigen, zum Beispiel auf einem Beamer', 'Show the picture in its own window, for example on a projector'],
+  attachPicture: ['Bild wieder hier zeigen', 'Show the picture here again'],
+  pictureElsewhere: [
+    'Das Bild läuft in einem eigenen Fenster. Vollbild: Doppelklick oder F, zurück mit Esc. Die Bedienung erscheint, wenn sich die Maus bewegt.',
+    'The picture is in a window of its own. Full screen: double-click or F, back with Esc. The controls appear when the mouse moves.',
+  ],
+  pictureWindow: ['Bildfenster {n}', 'Picture window {n}'],
+  closePictureWindow: ['Bildfenster {n} schließen', 'Close picture window {n}'],
+  mainPictureBack: ['Bild wieder in die App holen', 'Bring the picture back into the app'],
+  addPicture: ['Weiteres Bildfenster', 'Another picture window'],
+  addPictureHint: [
+    'Öffnet das Bild in einem weiteren Fenster, zum Beispiel für einen zweiten Beamer. Vollbild: Doppelklick oder F.',
+    'Opens the picture in one more window, for example for a second projector. Full screen: double-click or F.',
+  ],
+  pictureLoading: ['Bild wird geladen …', 'Loading the picture …'],
+  pictureUnplayable: [
+    'Dieser Browser kann das Bild dieser Datei nicht zeigen. Der Ton lässt sich trotzdem koppeln.',
+    'This browser cannot show the picture of this file. The sound can still be linked.',
+  ],
+  pictureAtComputer: ['Das Bild läuft am Rechner.', 'The picture is shown at the computer.'],
   noPicture: ['Diese Quelle hat kein Bild.', 'This source has no picture.'],
 
   // Timeline
@@ -123,6 +156,9 @@ export const TEXTS = {
   play: ['Wiedergabe', 'Play'],
   pause: ['Pause', 'Pause'],
   stop: ['Stopp', 'Stop'],
+  skipBack: ['10 Sekunden zurück', 'Back 10 seconds'],
+  skipAhead: ['10 Sekunden vor', 'Ahead 10 seconds'],
+  generalVolume: ['Lautstärke aller Ausgaben', 'Volume of all outputs'],
   position: ['Position', 'Position'],
   timeOf: ['{time} von {total}', '{time} of {total}'],
   timeLive: ['{time}, live', '{time}, live'],
@@ -179,6 +215,11 @@ export const TEXTS = {
   passwordKept: ['Gespeichert', 'Saved'],
   save: ['Speichern', 'Save'],
   allowListening: ['Koppeln im Browser erlauben', 'Allow linking in the browser'],
+  allowPicture: ['Bild im Browser erlauben', 'Allow the picture in the browser'],
+  allowPictureHint: [
+    'Die Fernbedienung im Browser zeigt dann das Bild des Films und hält es im Takt. Wer die Adresse erreicht, kann den Film sehen. Geht mit Dateien, die der Browser abspielen kann (meist mp4, webm und viele mkv), nicht mit Streams.',
+    'The remote control in the browser then shows the film\'s picture and keeps it in step. Whoever reaches the address can watch the film. Works with files the browser can play (mostly mp4, webm and many mkv), not with streams.',
+  ],
   allowListeningHint: [
     'Ein Handy oder Laptop an der Fernbedienung kann sich dann an eine Ausgabe koppeln und ihren Ton selbst abspielen, zum Beispiel über Kopfhörer. Wer die Adresse erreicht, kann mithören. Geht mit Dateien, nicht mit Streams.',
     'A phone or laptop on the remote control can then link to an output and play its sound itself, for example on headphones. Whoever reaches the address can listen. Works with files, not with streams.',
@@ -187,6 +228,7 @@ export const TEXTS = {
   // Listening on the device that has the remote control open
   listenTitle: ['Dieses Gerät koppeln', 'Link this device'],
   listenToggle: ['Koppeln', 'Link'],
+  listenLinked: ['gekoppelt', 'linked'],
   listenOutput: ['an', 'to'],
   listenDelay: ['Verzögerung dieses Geräts', 'Delay of this device'],
   listenSink: ['Ausgang', 'Play on'],
@@ -197,6 +239,7 @@ export const TEXTS = {
     'Der Browser fragt dafür nach dem Mikrofon. Aufgenommen wird nichts.',
     'The browser asks for the microphone to do this. Nothing is recorded.',
   ],
+  listenSinkWhy: ['Warum lässt sich hier nichts umstellen?', 'Why can nothing be changed here?'],
   listenSinkInsecure: [
     'Über diese Adresse lässt der Browser keine Wahl des Ausgangs zu. Bitte in der App HTTPS einschalten oder den Ausgang am Gerät selbst umstellen.',
     'The browser does not allow choosing the output at this address. Please switch HTTPS on in the app, or change the output on the device itself.',

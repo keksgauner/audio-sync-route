@@ -33,6 +33,8 @@ pub struct Settings {
     pub language: Lang,
     /// Whether browsers on the remote control may play the sound themselves.
     pub allow_listening: bool,
+    /// Whether browsers on the remote control may show the film's picture.
+    pub allow_picture: bool,
 }
 
 impl Default for Settings {
@@ -51,6 +53,7 @@ impl Default for Settings {
             language: Lang::De,
             // Sound leaves the machine only once that was asked for.
             allow_listening: false,
+            allow_picture: false,
         }
     }
 }

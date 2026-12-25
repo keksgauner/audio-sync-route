@@ -1,87 +1,100 @@
 <img src="docs/logo.svg" alt="" width="96" align="right">
 
-# Audio Sync Route
+# Video Audio Sync Route
 
-Plays several audio tracks at the same time, each on its own speakers or headphones.
-A film can run in German on the speakers while someone else hears it in English on
-headphones.
+Plays several audio tracks at the same time, each on its own speakers or headphones,
+and keeps them in sync. A film can run in German on the speakers while someone else
+hears it in English on headphones.
 
-For Linux and Windows. The interface is in German or English; the language is
-chosen at the top of the settings (“Sprache / Language”).
+![Video Audio Sync Route with a film: the picture above three outputs in German, English and French, here in the remote control in a browser](docs/screenshot.png)
 
-![Audio Sync Route with a film: the preview with the picture above three outputs in German, English and French](docs/screenshot.png)
+## At a glance
 
-## How it works
-
-1. Press **Open** ("Öffnen") at the top right and choose one of three ways:
-   - **Film** ("Film öffnen"): one file with several audio tracks. Each output gets a
-     different language.
-   - **Separate files** ("Einzelne Dateien"): several audio files, one per output.
-     A single file goes to a free output and leaves the others as they are.
-   - **Stream** ("Stream öffnen"): an address on the network or the internet, live
-     streams included.
-2. Pick the audio track (language) and the device for each output. Output 1 starts on the
-   system default, the others without sound until you choose a device. The round arrow next
-   to the device list reads the devices again, for headphones you have just plugged in.
-3. Check with the test melody (the note button) that the device plays: the button
-   lights up green, or red if the device cannot be opened. Every output has its own
-   short melody, so you can tell them apart.
-4. Press play. All outputs run together. The preview above the outputs shows the name
-   of what is loaded and, below it, the picture of the film.
-
-## The outputs
-
-- Up to eight outputs at once, each with its own name: type it into the box next to
-  the number.
-- The bar at the left edge has a plus to add an output, and for each output a handle
-  to drag it to another place, a tick and a minus to remove it.
-- The tick marks the main track. It sets the clock and shows the picture; the other
-  outputs follow it. Tick another output to make that one the main track.
-- A start position per output on a timeline, like in a video editor: drag the clip or
-  type the offset, in case a device sounds a little early or late, as Bluetooth
-  headphones do.
-- Waveforms: switched on in the settings, the clips show the waveform of their audio
-  track, which helps to line them up.
-- Volume and mute per output, and a separate file or stream per output, for languages
-  that come as separate files.
-
-## What else it does
-
-- Save and load: the two buttons next to Open save how the outputs are set up (names,
-  devices, volume, start positions, sources, main track) to a file ending in `.asproj`
-  and load it again later. The audio and film files themselves are not copied.
-- A zoom bar above the timeline: plus and minus to zoom, and a strip that shows which
-  part is in view and can be dragged.
-- The picture can be switched off in the settings.
-- Linking a browser: if you allow it in the settings, a phone or laptop that has the
-  remote control open can link to an output and play its sound itself, for example on
-  headphones. It keeps itself in step with the film; a delay per device evens out late
-  headphones, and it has its own volume. Muting the output or changing its volume in the app applies
-  to the linked browsers too. Tick "Remote only" ("Nur für Remote") under
-  "More" if only the browser should play it; the output shows how many are linked. Works with files, not with streams.
-- Remote control: if you switch it on in the settings, the app can be operated from a
-  phone or another computer on the same network, in the browser. Address and port can
-  be chosen. It is off until you switch it on. A login and encryption (HTTPS)
-  are optional; without the login, whoever reaches the address can control playback.
-
-## Streams
-
-Addresses with `http`, `https`, `rtsp`, `rtmp`, `srt`, `udp`, `rtp` and `mms` can be
-opened, for example an HLS address ending in `.m3u8`. If the stream offers several
-languages, they show up as audio tracks, just like in a film. With `yt-dlp` installed,
-pages of many video sites work as well.
-
-Copy-protected streams (DRM), as the large paid services use them, cannot be played.
+- Up to eight outputs. Each has its own audio track, device, volume, mute and start offset.
+- The film's picture inside the app, or in a window of its own for a projector.
+- Plays files and network streams.
+- Remote control in the browser of a phone or another computer. A browser can also
+  link to an output and play its sound itself, for example on headphones.
+- For Linux and Windows, on Intel/AMD (x64) and ARM64.
+- The interface is in German or English.
 
 ## Install
 
-The installers are under [Releases](../../releases): `.deb`, `.rpm` and `.AppImage` for
-Linux, `.msi` and a setup `.exe` for Windows.
+Download the installer for your system from [Releases](../../releases).
 
-Audio Sync Route needs the player [mpv](https://mpv.io):
+| Your system | File ending in |
+| --- | --- |
+| Windows 10 or 11, Intel or AMD (most PCs) | `_x64-setup.exe` |
+| Windows 11 on ARM (Snapdragon) | `_arm64-setup.exe` |
+| Debian, Ubuntu, Mint | `_amd64.deb`, on ARM `_arm64.deb` |
+| Fedora, openSUSE | `.x86_64.rpm`, on ARM `.aarch64.rpm` |
+| Any other Linux | `.AppImage` |
 
-- Linux: the `mpv` package. The `.deb` and `.rpm` packages pull it in as a dependency.
-- Windows: put `mpv.exe` into the application's folder.
+The app plays through [mpv](https://mpv.io):
+
+- Windows: mpv and yt-dlp come with the installer. Nothing else to do.
+- Linux, `.deb` and `.rpm`: the package installs mpv with it.
+- Linux, `.AppImage`: install the `mpv` package of your distribution yourself.
+
+There are no 32-bit builds. The `.msi` files hold the same as the setup `.exe` and are
+meant for administrators.
+
+### Uninstall
+
+- Windows: remove it under "Apps" in the system settings. The uninstaller offers a tick
+  "Delete the application data"; with it, the settings and the cache go as well and
+  nothing of the app is left.
+- Linux: remove the package. Packages never touch a home folder, so delete these three
+  folders yourself if you want nothing left: `de.keksgauner.audiosyncroute` in
+  `~/.config`, in `~/.cache` and in `~/.local/share`.
+
+The app writes nowhere else, apart from the files you save yourself.
+
+## Quick start
+
+1. Press **Open** at the top right and choose:
+   Opening here replaces what is loaded in the outputs. To change one output alone, use
+   "More" at that output.
+   - **Open film**: one file with several audio tracks. Each output gets a different language.
+   - **Separate files**: several audio files, one per output. A single file goes to a
+     free output and leaves the others as they are.
+   - **Open stream**: an address on the network or the internet.
+2. For each output pick the audio track and the device. Output 1 starts on the system
+   default; the others stay silent until you choose a device. Volumes start at 60 %, so
+   there is room to make one output louder than the others.
+3. Press the note button to check the device: it plays a short melody and lights up
+   green, or red if the device cannot be opened.
+4. Press play. All outputs run together.
+
+## What it plays
+
+**Files** — everything mpv reads. The file dialog offers:
+
+- Film: `mkv`, `mp4`, `m4v`, `mov`, `avi`, `webm`, `ts`
+- Audio: `mp3`, `m4a`, `aac`, `flac`, `wav`, `ogg`, `opus`, `ac3`, `dts`, `mka`
+
+**Streams** — addresses that start with:
+
+- `http://`, `https://` (for example HLS, ending in `.m3u8`)
+- `rtsp://`, `rtsps://`, `rtmp://`, `rtmps://`
+- `srt://`, `udp://`, `rtp://`, `mms://`, `mmsh://`
+
+A stream with a picture shows it like a film, live streams included. If it offers
+several languages, they appear as audio tracks.
+
+**Video sites** — the address of a page, for example a YouTube video, through
+[yt-dlp](https://github.com/yt-dlp/yt-dlp). On Windows it comes with the installer; on
+Linux install the `yt-dlp` package. Every output loads the video for itself, and all
+stay in sync. Sites change often: if a page stops working, a newer yt-dlp usually helps.
+
+**Not possible** — copy-protected streams (DRM), as the large paid services use them.
+
+## More
+
+- [Features](docs/features.md): everything the app can do, briefly.
+- [REST interface](docs/rest-api.md): for scripts and for the remote control.
+- [Changelog](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md): report a problem, wish for something, or change the code.
 
 ## For developers
 
@@ -90,10 +103,8 @@ pnpm install
 pnpm tauri dev
 ```
 
-The rest of the documentation is in German:
+You need Node.js, pnpm, Rust, mpv and the
+[Tauri system packages](https://tauri.app/start/prerequisites/).
 
-- [Architecture and tests](docs/architektur.md)
-- [REST interface](docs/rest-api.md)
-- Guidelines: [code](docs/richtlinien/code.md),
-  [documentation](docs/richtlinien/dokumentation.md),
-  [file layout](docs/richtlinien/ablage.md)
+How the app is built, how it is tested and how a release is made is described in
+[docs/architecture.md](docs/architecture.md). See [CONTRIBUTING.md](CONTRIBUTING.md) first.

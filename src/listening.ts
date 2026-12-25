@@ -35,6 +35,7 @@ const DELAY_KEY = 'audiosyncroute.listenDelay';
 /** Where the volume and the output of this device are kept. */
 const VOLUME_KEY = 'audiosyncroute.listenVolume';
 const SINK_KEY = 'audiosyncroute.listenSink';
+const FOLD_KEY = 'audiosyncroute.listenFold';
 /**
  * A moment of silence. Playing it in the click that switches listening on
  * gives the element the right to play later, when the real sound is ready.
@@ -88,6 +89,14 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
   const sinkSelect = required<HTMLSelectElement>(panel, '#listen-sink');
   const sinksButton = required<HTMLButtonElement>(panel, '#listen-sinks');
   const sinkNote = required<HTMLElement>(panel, '#listen-sink-note');
+  const fold = required<HTMLDetailsElement>(panel, '#listen-fold');
+  const brief = required<HTMLElement>(panel, '#listen-brief');
+  // Open the way it was left; shut for someone who has never linked.
+  fold.open = stored(FOLD_KEY) === 'open';
+  fold.addEventListener('toggle', () => store(FOLD_KEY, fold.open ? 'open' : 'shut'));
+  const sinkInfo = required<HTMLButtonElement>(panel, '#listen-sink-info');
+  /** The reason why no output can be chosen is folded out. */
+  let sinkInfoOpen = false;
   const status = required<HTMLElement>(panel, '#listen-status');
   const audio = required<HTMLAudioElement>(panel, '#listen-audio');
 
@@ -294,6 +303,7 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
     if (on) stop();
     else start();
     toggle.setAttribute('aria-pressed', String(on));
+    brief.textContent = on ? t('listenLinked') : '';
   });
   outputSelect.addEventListener('change', () => {
     chosen = Number(outputSelect.value);
@@ -313,7 +323,7 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
   /** Mute and volume of the linked output apply here as well. */
   function followOutput(): void {
     const slot = chosen === null ? undefined : state?.slots[chosen];
-    audio.volume = linkedVolume(volumeInput.valueAsNumber, slot?.volume ?? 100);
+    audio.volume = linkedVolume(volumeInput.valueAsNumber, ((slot?.volume ?? 100) * (state?.volume ?? 100)) / 100);
     // Not during the silence at the start: it must count as real playback.
     audio.muted = ready && slot?.muted === true;
   }
@@ -356,7 +366,11 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
     else if (sinkFailed) note = t('listenSinkFailed');
     else if (!picker && unnamed) note = t('listenSinksHint');
     if (sinkNote.textContent !== note) sinkNote.textContent = note;
-    sinkNote.hidden = note === '';
+    // Why nothing can be chosen is told on request, behind the "i". A failed choice is said at once.
+    const onRequest = note !== '' && (!window.isSecureContext || !canChooseSink);
+    sinkInfo.hidden = !onRequest;
+    sinkInfo.setAttribute('aria-expanded', String(onRequest && sinkInfoOpen));
+    sinkNote.hidden = note === '' || (onRequest && !sinkInfoOpen);
   }
 
   async function readSinks(): Promise<void> {
@@ -402,6 +416,10 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
 
   sinkSelect.addEventListener('change', () => void chooseSink(sinkSelect.value));
   sinksButton.addEventListener('click', () => void askForSinks());
+  sinkInfo.addEventListener('click', () => {
+    sinkInfoOpen = !sinkInfoOpen;
+    renderSinks();
+  });
   if (canChooseSink) {
     const refresh = (): void => void readSinks().catch(() => undefined);
     // An output that was plugged in or pulled.
@@ -423,6 +441,7 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
         if (on) {
           stop();
           toggle.setAttribute('aria-pressed', 'false');
+          brief.textContent = '';
         }
         return;
       }

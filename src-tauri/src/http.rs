@@ -185,9 +185,22 @@ fn wanted(range: Option<&str>, total: u64) -> Wanted {
 
 /// The sound file a browser plays along with, or the part of it asked for.
 fn listen_response(player: &Player, name: &str, range: Option<&str>) -> ApiResponse {
-    let Some(file) = player.listen_file(name) else {
-        return error_response(ApiError::NotFound, player.language());
-    };
+    match player.listen_file(name) {
+        Some(file) => file_response(file, "audio/wav", range),
+        None => error_response(ApiError::NotFound, player.language()),
+    }
+}
+
+/// The film of the main output, for a browser that shows the picture.
+fn picture_response(player: &Player, range: Option<&str>) -> ApiResponse {
+    match player.picture_file() {
+        Some((file, kind)) => file_response(file, kind, range),
+        None => error_response(ApiError::NotFound, player.language()),
+    }
+}
+
+/// The part of `file` that `range` asks for.
+fn file_response(file: File, content_type: &str, range: Option<&str>) -> ApiResponse {
     let total = file.metadata().map_or(0, |metadata| metadata.len());
     let (status, start, length) = match wanted(range, total) {
         Wanted::Whole => (200, 0, total),
@@ -196,7 +209,7 @@ fn listen_response(player: &Player, name: &str, range: Option<&str>) -> ApiRespo
     };
     ApiResponse {
         status,
-        content_type: "audio/wav".to_string(),
+        content_type: content_type.to_string(),
         body: Vec::new(),
         file: Some(FilePart {
             file,
@@ -404,6 +417,20 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
         ("POST", ["pause"]) => to_json(player.pause()?),
         ("POST", ["stop"]) => to_json(player.stop()?),
         ("POST", ["seek"]) => to_json(player.seek(number(&parse_body(request.body)?, "seconds")?)?),
+        ("POST", ["reset"]) => to_json(player.reset()?),
+        ("POST", ["pictures"]) => to_json(player.add_picture()?),
+        ("DELETE", ["pictures", id]) => {
+            let id = id.parse().map_err(|_| ApiError::NotFound)?;
+            to_json(player.remove_picture(id)?)
+        }
+        ("POST", ["skip"]) => {
+            let seconds = number(&parse_body(request.body)?, "seconds")?;
+            to_json(player.skip(seconds)?)
+        }
+        ("PUT", ["volume"]) => {
+            let volume = number(&parse_body(request.body)?, "volume")?;
+            to_json(player.set_general_volume(volume)?)
+        }
         ("GET", ["files"]) => {
             let path = query_value(query, "path");
             to_json(files::list_dir(path.as_deref().map(Path::new))?)
@@ -474,6 +501,9 @@ pub fn handle(player: &Player, assets: &Assets, request: &ApiRequest) -> ApiResp
     if let (["api", "listen", name], "GET") = (segments.as_slice(), request.method) {
         return listen_response(player, name, request.range);
     }
+    if let (["api", "picture"], "GET") = (segments.as_slice(), request.method) {
+        return picture_response(player, request.range);
+    }
     if let Some(("api", rest)) = segments.split_first().map(|(first, rest)| (*first, rest)) {
         return match api(player, request, rest, query) {
             Ok(value) => json_response(200, &value),
@@ -532,7 +562,7 @@ fn refuse(request: tiny_http::Request) {
     let headers = headers(&[
         (
             "WWW-Authenticate",
-            r#"Basic realm="Audio Sync Route", charset="UTF-8""#,
+            r#"Basic realm="Video Audio Sync Route", charset="UTF-8""#,
         ),
         ("Cache-Control", "no-store"),
     ]);
@@ -1205,6 +1235,55 @@ mod tests {
     }
 
     #[test]
+    fn a_reset_brings_back_the_first_outputs() {
+        let player = player();
+        call(&player, "POST", "/api/slots", r#"{"copy":false}"#);
+        call(
+            &player,
+            "PATCH",
+            "/api/slots/1",
+            r#"{"volume":20,"name":"Kitchen"}"#,
+        );
+        call(&player, "PUT", "/api/volume", r#"{"volume":30}"#);
+        let (status, state) = call(&player, "POST", "/api/reset", "");
+        assert_eq!(status, 200);
+        assert_eq!(state["slots"].as_array().map(Vec::len), Some(2));
+        assert_eq!(state["slots"][1]["volume"], 60.0);
+        assert_eq!(state["slots"][1]["name"], Value::Null);
+        assert_eq!(state["volume"], 100.0);
+    }
+
+    #[test]
+    fn a_further_picture_window_needs_a_film() {
+        let player = player();
+        assert_eq!(call(&player, "POST", "/api/pictures", "").0, 422);
+        assert_eq!(call(&player, "DELETE", "/api/pictures/2", "").0, 422);
+        assert_eq!(call(&player, "DELETE", "/api/pictures/x", "").0, 404);
+    }
+
+    #[test]
+    fn there_is_no_picture_for_browsers_without_a_film() {
+        let player = player();
+        assert_eq!(call(&player, "GET", "/api/picture", "").0, 404);
+    }
+
+    #[test]
+    fn the_general_volume_leaves_the_outputs_their_own() {
+        let player = player();
+        call(&player, "PATCH", "/api/slots/1", r#"{"volume":50}"#);
+        let (status, state) = call(&player, "PUT", "/api/volume", r#"{"volume":140}"#);
+        assert_eq!((status, &state["volume"]), (200, &json!(100.0)));
+        let (_, state) = call(&player, "PUT", "/api/volume", r#"{"volume":30}"#);
+        assert_eq!(state["volume"], 30.0);
+        assert_eq!(state["slots"][1]["volume"], 50.0);
+        // Nothing is loaded that could be skipped in.
+        assert_eq!(
+            call(&player, "POST", "/api/skip", r#"{"seconds":10}"#).0,
+            422
+        );
+    }
+
+    #[test]
     fn a_linked_browser_is_counted_at_its_output_if_allowed() {
         let player = player();
         let linked = || player.pause().unwrap().slots[1].linked;
@@ -1273,7 +1352,7 @@ mod tests {
         assert_eq!(state["slots"][1]["volume"], 35.0);
         assert_eq!(state["slots"][1]["muted"], true);
         assert_eq!(state["slots"][1]["device"], "pipewire/x");
-        assert_eq!(state["slots"][0]["volume"], 100.0);
+        assert_eq!(state["slots"][0]["volume"], 60.0);
     }
 
     #[test]

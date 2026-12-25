@@ -8,6 +8,8 @@ pub mod listen;
 pub mod login;
 pub mod mpv;
 pub mod picture;
+#[cfg(target_os = "linux")]
+mod picture_window;
 pub mod player;
 pub mod settings;
 pub mod setup;
@@ -61,13 +63,21 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::set_show_waveform,
             commands::set_language,
             commands::set_allow_listening,
+            commands::set_allow_picture,
             commands::play,
             commands::pause,
             commands::stop,
             commands::seek,
+            commands::skip,
+            commands::reset,
+            commands::add_picture,
+            commands::remove_picture,
+            commands::set_general_volume,
             commands::list_dir,
             commands::picture_embedded,
             commands::set_picture_rect,
+            commands::picture_detached,
+            commands::set_picture_detached,
             commands::get_remote,
             commands::set_remote,
             commands::set_remote_endpoint,
@@ -109,6 +119,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
                 player.set_listen_dir(dir.join("listen"));
             }
             let _ = player.set_allow_listening(settings.allow_listening);
+            let _ = player.set_allow_picture(settings.allow_picture);
             let _ = player.set_language(settings.language);
             if settings.show_waveform {
                 let _ = player.set_show_waveform(true);
@@ -137,7 +148,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
 pub fn run() {
     picture::prepare();
     if let Err(error) = start() {
-        eprintln!("Audio Sync Route konnte nicht gestartet werden: {error}");
+        eprintln!("Video Audio Sync Route konnte nicht gestartet werden: {error}");
         std::process::exit(1);
     }
 }

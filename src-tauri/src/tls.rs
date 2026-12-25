@@ -64,7 +64,7 @@ impl Identity {
         let mut params = CertificateParams::new(names.clone())?;
         params
             .distinguished_name
-            .push(DnType::CommonName, "Audio Sync Route");
+            .push(DnType::CommonName, "Video Audio Sync Route");
         // A day back, for devices whose clock is a little behind.
         params.not_before = (now - DAY).into();
         params.not_after = (now + DAY * VALID_DAYS).into();

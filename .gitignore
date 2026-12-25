@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# mpv fetched by the build for the Windows installers
+src-tauri/mpv/

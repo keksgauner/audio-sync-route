@@ -125,6 +125,10 @@ impl Default for MpvOptions {
     }
 }
 
+/// A new output's volume in percent. Not the top, so that one output can be
+/// made louder than the others without turning those down.
+pub const DEFAULT_VOLUME: f64 = 60.0;
+
 struct Slot {
     /// A name the user gave this output; without one it is "Ausgabe n".
     name: Option<String>,
@@ -168,7 +172,7 @@ impl Slot {
             track: None,
             // Nothing sounds anywhere until a device is chosen for it.
             device: NO_DEVICE.to_string(),
-            volume: 100.0,
+            volume: DEFAULT_VOLUME,
             muted: false,
             remote_only: false,
             mpv: None,
@@ -195,6 +199,12 @@ impl Slot {
         self.live = false;
         self.speed = 1.0;
         self.drift_ms = None;
+    }
+
+    /// The volume for mpv: the output's own share of the general one, both in
+    /// percent. mpv's curve is a power, so the shares simply multiply.
+    fn mpv_volume(&self, general: f64) -> f64 {
+        self.volume * general / 100.0
     }
 
     /// What mpv plays on right now.
@@ -311,6 +321,8 @@ pub struct PlayerState {
     pub slots: Vec<SlotState>,
     /// Place of the main output in `slots`: it sets the clock and shows the picture.
     pub master: usize,
+    /// The general volume, 0..=100, on top of each output's own.
+    pub volume: f64,
     pub playing: bool,
     /// Seconds on the main output's timeline.
     pub position: f64,
@@ -324,6 +336,10 @@ pub struct PlayerState {
     pub language: Lang,
     /// Whether browsers on the remote control may play the sound themselves.
     pub allow_listening: bool,
+    /// Whether browsers on the remote control may show the film's picture.
+    pub allow_picture: bool,
+    /// The further picture windows that are open.
+    pub pictures: Vec<PictureState>,
     /// When `position` was true; the clock for listening browsers runs on from there.
     #[serde(skip)]
     pub measured_at: Instant,
@@ -331,16 +347,46 @@ pub struct PlayerState {
     pub notice: Option<String>,
 }
 
+/// The picture in or from the app is the first; further windows count on from it.
+const FIRST_PICTURE: u32 = 2;
+/// More picture windows than this are not opened.
+pub const MAX_PICTURES: usize = 4;
+
+/// A further window with the film's picture, for one more projector or
+/// screen. It plays the main output's file without sound and follows its clock.
+struct Picture {
+    /// Tells the windows apart; the first further one is 2.
+    id: u32,
+    mpv: Mpv,
+    speed: f64,
+    drift_ms: Option<f64>,
+    settle_until: Instant,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PictureState {
+    pub id: u32,
+    /// How far this picture currently is from where it should be, in ms.
+    pub drift_ms: Option<f64>,
+}
+
 struct Inner {
+    pictures: Vec<Picture>,
+    /// The number the next further picture window gets.
+    next_picture: u32,
     links: Arc<Mutex<Links>>,
     options: MpvOptions,
     slots: Vec<Slot>,
     /// Place of the main output in `slots`.
     master: usize,
+    /// 0..=100, on top of each output's own.
+    volume: f64,
     show_video: bool,
     show_waveform: bool,
     language: Lang,
     allow_listening: bool,
+    allow_picture: bool,
     /// When `position` was set last.
     position_at: Instant,
     playing: bool,
@@ -438,9 +484,11 @@ struct FollowOutcome {
     sought: bool,
 }
 
-/// One control step for the follower. `master_pos` is the master's audio clock.
+/// One control step for the follower. `clock` is the property that tells
+/// where it is: its sound for an output, its picture for a picture window.
 fn follow(
     follower: &mut Mpv,
+    clock: &str,
     speed: &mut f64,
     base: f64,
     active: bool,
@@ -471,7 +519,7 @@ fn follow(
     if settling {
         return Ok(idle);
     }
-    let Some(position) = follower.get_f64("audio-pts")? else {
+    let Some(position) = follower.get_f64(clock)? else {
         return Ok(idle);
     };
     let position = position - base;
@@ -508,13 +556,13 @@ impl Inner {
         let video = index == self.master && self.show_video;
         let mut args = vec![
             format!("--audio-device={}", slot.mpv_device()),
-            format!("--volume={}", slot.volume),
+            format!("--volume={}", slot.mpv_volume(self.volume)),
             format!("--mute={}", if slot.muted { "yes" } else { "no" }),
             format!("--vid={}", if video { "auto" } else { "no" }),
             // Cover art must not open a window.
             "--audio-display=no".to_string(),
             format!(
-                "--title=Audio Sync Route – {}",
+                "--title=Video Audio Sync Route – {}",
                 self.language.pick("Bild", "Picture")
             ),
         ];
@@ -558,6 +606,10 @@ impl Inner {
     }
 
     fn pause_all(&mut self) {
+        for picture in &mut self.pictures {
+            let _ = picture.mpv.set("pause", true);
+            picture.drift_ms = None;
+        }
         for slot in &mut self.slots {
             if let Some(mpv) = slot.mpv.as_mut() {
                 let _ = mpv.set("pause", true);
@@ -610,6 +662,10 @@ impl Inner {
     ) -> Result<()> {
         self.check_slot(index)?;
         self.pause_all();
+        if index == self.master {
+            // They showed the film that goes now.
+            self.close_pictures();
+        }
         // The old choice must not count as taken when the same output reloads.
         self.slots[index].track = None;
         let shown = source.name();
@@ -762,6 +818,10 @@ impl Inner {
             }
             slot.settle_until = settle_until;
         }
+        for picture in &mut self.pictures {
+            let _ = picture.mpv.seek(master_base + seconds);
+            picture.settle_until = settle_until;
+        }
         self.set_position(seconds);
         Ok(())
     }
@@ -801,6 +861,7 @@ impl Inner {
             };
             let outcome = follow(
                 follower,
+                "audio-pts",
                 &mut slot.speed,
                 base,
                 active,
@@ -826,11 +887,36 @@ impl Inner {
                 }
             }
         }
+        // A picture window that fails was closed by the user: it just goes.
+        self.pictures.retain_mut(|picture| {
+            let outcome = follow(
+                &mut picture.mpv,
+                "time-pos",
+                &mut picture.speed,
+                master_base,
+                playing,
+                position,
+                now < picture.settle_until,
+            );
+            let Ok(outcome) = outcome else {
+                return false;
+            };
+            picture.drift_ms = outcome.drift.map(|seconds| seconds * 1000.0);
+            if outcome.sought {
+                picture.settle_until = Instant::now() + SETTLE;
+            }
+            true
+        });
+        if self.pictures.is_empty() {
+            self.next_picture = FIRST_PICTURE;
+        }
         Ok(())
     }
 
     fn tick(&mut self) {
         if self.slots[self.master].mpv.is_none() {
+            // Without the film there is nothing for them to show.
+            self.close_pictures();
             return;
         }
         if self.sync_step().is_err() {
@@ -848,6 +934,66 @@ impl Inner {
                     .to_string(),
             );
         }
+    }
+
+    /// Closes the further picture windows; the next ones count from 2 again.
+    fn close_pictures(&mut self) {
+        self.pictures.clear();
+        self.next_picture = FIRST_PICTURE;
+    }
+
+    /// Opens one more window with the picture of the main output's file.
+    /// Like loading an output, this holds the player until the file is open.
+    fn add_picture(&mut self) -> Result<()> {
+        if self.pictures.len() >= MAX_PICTURES {
+            return Err(AppError::TooManyPictures(MAX_PICTURES));
+        }
+        let main = &self.slots[self.master];
+        let (Some(source), true, Some(_)) = (&main.source, main.has_video, &main.mpv) else {
+            return Err(AppError::NoPicture);
+        };
+        // A stream would be fetched once more and need not arrive at the same moment.
+        if source.is_stream() || !self.show_video {
+            return Err(AppError::NoPicture);
+        }
+        let id = self.next_picture;
+        let title = self.language.pick("Bild", "Picture");
+        let mut args: Vec<String> = [
+            "--aid=no",
+            "--vid=auto",
+            "--force-window=yes",
+            "--osc=no",
+            // Its keys would move this window's film away from the others'.
+            "--input-default-bindings=no",
+        ]
+        .map(String::from)
+        .to_vec();
+        args.push(format!("--title=Video Audio Sync Route – {title} {id}"));
+        args.extend(self.options.extra_args.iter().cloned());
+        let mut mpv = Mpv::spawn(&self.options.binary, &args)?;
+        if load_file(&mut mpv, &source.location(), LOAD_TIMEOUT)?.is_none() {
+            return Err(AppError::Unreadable(source.text()));
+        }
+        for (key, command) in [
+            ("f", "cycle fullscreen"),
+            ("F11", "cycle fullscreen"),
+            ("MBTN_LEFT_DBL", "cycle fullscreen"),
+            ("ESC", "set fullscreen no"),
+        ] {
+            // Without them the window still shows the film.
+            let _ = mpv.command(&[json!("keybind"), json!(key), json!(command)]);
+        }
+        mpv.set("pause", true)?;
+        mpv.seek(main.base + self.position)?;
+        self.pictures.push(Picture {
+            id,
+            mpv,
+            speed: 1.0,
+            drift_ms: None,
+            settle_until: Instant::now() + SETTLE,
+        });
+        self.next_picture += 1;
+        Ok(())
     }
 
     /// Sets the position and notes when it was true.
@@ -871,6 +1017,7 @@ impl Inner {
         PlayerState {
             slots,
             master: self.master,
+            volume: self.volume,
             playing: self.playing,
             position: self.position,
             duration: self.slots[self.master].duration.unwrap_or(0.0),
@@ -879,6 +1026,15 @@ impl Inner {
             show_waveform: self.show_waveform,
             language: self.language,
             allow_listening: self.allow_listening,
+            allow_picture: self.allow_picture,
+            pictures: self
+                .pictures
+                .iter()
+                .map(|picture| PictureState {
+                    id: picture.id,
+                    drift_ms: picture.drift_ms,
+                })
+                .collect(),
             measured_at: self.position_at,
             notice: self.notice.clone(),
         }
@@ -900,6 +1056,27 @@ pub struct Player {
     links: Arc<Mutex<Links>>,
 }
 
+/// The outputs as the app starts with them.
+fn fresh_slots() -> Vec<Slot> {
+    let mut slots: Vec<Slot> = (0..MIN_SLOTS).map(|_| Slot::new()).collect();
+    // A film opened right after the start is heard, in one language.
+    slots[MASTER].device = AUTO_DEVICE.to_string();
+    slots
+}
+
+/// The type a browser is told for a film, by the file's ending. `None` for
+/// what no browser shows.
+fn picture_type(path: &Path) -> Option<&'static str> {
+    let ending = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match ending.as_str() {
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mkv" => "video/x-matroska",
+        "mov" => "video/quicktime",
+        _ => return None,
+    })
+}
+
 fn publish(snapshot: &Mutex<PlayerState>, state: PlayerState) {
     *snapshot.lock().unwrap_or_else(PoisonError::into_inner) = state;
 }
@@ -910,23 +1087,32 @@ fn lock(inner: &Mutex<Inner>) -> MutexGuard<'_, Inner> {
 }
 
 impl Player {
-    pub fn new(options: MpvOptions) -> Result<Self> {
+    pub fn new(mut options: MpvOptions) -> Result<Self> {
         let binary = options.binary.clone();
-        let mut slots: Vec<Slot> = (0..MIN_SLOTS).map(|_| Slot::new()).collect();
-        // A film opened right after the start is heard, in one language.
-        slots[MASTER].device = AUTO_DEVICE.to_string();
+        if let Some(ytdl) = crate::mpv::process::locate_ytdl(&binary) {
+            options.extra_args.push(format!(
+                "--script-opts-append=ytdl_hook-ytdl_path={}",
+                ytdl.display()
+            ));
+        }
+        let slots = fresh_slots();
         let links = Arc::new(Mutex::new(Links::default()));
         let inner = Arc::new(Mutex::new(Inner {
             links: Arc::clone(&links),
+            pictures: Vec::new(),
+            next_picture: FIRST_PICTURE,
             options,
             slots,
             master: MASTER,
+            volume: 100.0,
             show_video: true,
             // Working it out costs time and a pass through the whole file.
             show_waveform: false,
             language: Lang::default(),
             // Sound leaves the machine only once that was asked for.
             allow_listening: false,
+            // Neither does the film.
+            allow_picture: false,
             position_at: Instant::now(),
             playing: false,
             position: 0.0,
@@ -1065,6 +1251,7 @@ impl Player {
     pub fn set_volume(&self, slot: usize, volume: f64) -> Result<PlayerState> {
         self.with(|inner| {
             inner.check_slot(slot)?;
+            let general = inner.volume;
             let slot = &mut inner.slots[slot];
             let volume = if volume.is_finite() {
                 volume.clamp(0.0, 100.0)
@@ -1072,9 +1259,40 @@ impl Player {
                 100.0
             };
             if let Some(mpv) = slot.mpv.as_mut() {
-                mpv.set("volume", volume)?;
+                mpv.set("volume", volume * general / 100.0)?;
             }
             slot.volume = volume;
+            Ok(())
+        })
+    }
+
+    /// The general volume, 0..=100: turns all outputs up or down together and
+    /// leaves their volumes among each other as they are.
+    pub fn set_general_volume(&self, volume: f64) -> Result<PlayerState> {
+        self.with(|inner| {
+            if !volume.is_finite() {
+                return Ok(());
+            }
+            inner.volume = volume.clamp(0.0, 100.0);
+            let general = inner.volume;
+            let mut outcome = Ok(());
+            for slot in &mut inner.slots {
+                let volume = slot.mpv_volume(general);
+                if let Some(mpv) = slot.mpv.as_mut() {
+                    // One that fails must not keep the others loud.
+                    outcome = outcome.and(mpv.set("volume", volume));
+                }
+            }
+            outcome
+        })
+    }
+
+    /// Jumps ahead by `seconds`, or back if negative.
+    pub fn skip(&self, seconds: f64) -> Result<PlayerState> {
+        self.with(|inner| {
+            if seconds.is_finite() {
+                inner.seek(inner.position + seconds)?;
+            }
             Ok(())
         })
     }
@@ -1172,6 +1390,8 @@ impl Player {
             }
             let was_playing = inner.playing;
             inner.pause_all();
+            // They follow the film of the old main output.
+            inner.close_pictures();
             let shift = inner.slots[slot].offset_ms;
             for other in &mut inner.slots {
                 other.offset_ms = (other.offset_ms - shift).clamp(-MAX_OFFSET_MS, MAX_OFFSET_MS);
@@ -1242,6 +1462,7 @@ impl Player {
             } else {
                 MASTER
             };
+            inner.close_pictures();
             // The old outputs end here, their players with them.
             inner.slots = (0..count)
                 .map(|index| {
@@ -1293,6 +1514,57 @@ impl Player {
             });
             Ok(())
         })
+    }
+
+    /// Opens one more window with the film's picture, for a further
+    /// projector or screen. It follows the main output without sound.
+    pub fn add_picture(&self) -> Result<PlayerState> {
+        self.with(Inner::add_picture)
+    }
+
+    /// Closes the further picture window with this number.
+    pub fn remove_picture(&self, id: u32) -> Result<PlayerState> {
+        self.with(|inner| {
+            let before = inner.pictures.len();
+            inner.pictures.retain(|picture| picture.id != id);
+            if inner.pictures.len() == before {
+                return Err(AppError::BadPicture);
+            }
+            if inner.pictures.is_empty() {
+                inner.next_picture = FIRST_PICTURE;
+            }
+            Ok(())
+        })
+    }
+
+    /// Back to how the app starts: nothing loaded, two outputs with their
+    /// first settings, full general volume. The app's settings stay.
+    pub fn reset(&self) -> Result<PlayerState> {
+        self.with(|inner| {
+            inner.pause_all();
+            // The old outputs end here, their players with them.
+            inner.close_pictures();
+            inner.slots = fresh_slots();
+            inner.master = MASTER;
+            inner.volume = 100.0;
+            inner.set_position(0.0);
+            inner.notice = None;
+            Ok(())
+        })
+    }
+
+    /// The main output's film as a file a browser can show, with its type.
+    /// Only for files with a picture, only while that is allowed and the
+    /// picture is switched on.
+    pub fn picture_file(&self) -> Option<(File, &'static str)> {
+        let state = self.state();
+        let main = state.slots.get(state.master)?;
+        if !state.allow_picture || !state.show_video || main.is_stream || !main.has_video {
+            return None;
+        }
+        let path = Path::new(main.path.as_deref()?);
+        let kind = picture_type(path)?;
+        Some((File::open(path).ok()?, kind))
     }
 
     /// What every output and its mpv report right now, one line per output.
@@ -1372,6 +1644,9 @@ impl Player {
     pub fn set_show_video(&self, show: bool) -> Result<PlayerState> {
         self.with(|inner| {
             inner.show_video = show;
+            if !show {
+                inner.close_pictures();
+            }
             let master = inner.master;
             if let Some(mpv) = inner.slots[master].mpv.as_mut() {
                 mpv.set("vid", if show { "auto" } else { "no" })?;
@@ -1463,6 +1738,14 @@ impl Player {
         self.listening.set_dir(dir);
     }
 
+    /// Allows or forbids browsers on the remote control to show the film's picture.
+    pub fn set_allow_picture(&self, allow: bool) -> Result<PlayerState> {
+        self.with(|inner| {
+            inner.allow_picture = allow;
+            Ok(())
+        })
+    }
+
     /// Allows or forbids browsers on the remote control to play the sound themselves.
     pub fn set_allow_listening(&self, allow: bool) -> Result<PlayerState> {
         self.with(|inner| {
@@ -1536,6 +1819,8 @@ impl Player {
         self.waveforms.stop();
         self.listening.stop();
         let mut inner = lock(&self.inner);
+        // Their windows would outlive the app.
+        inner.close_pictures();
         for slot in &mut inner.slots {
             slot.unload();
         }
@@ -1552,6 +1837,32 @@ impl Drop for Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browsers_are_told_the_type_of_films_they_may_know() {
+        assert_eq!(
+            picture_type(Path::new("/a/Film.MKV")),
+            Some("video/x-matroska")
+        );
+        assert_eq!(picture_type(Path::new("/a/film.mp4")), Some("video/mp4"));
+        assert_eq!(picture_type(Path::new("/a/film.m4v")), Some("video/mp4"));
+        assert_eq!(picture_type(Path::new("/a/film.webm")), Some("video/webm"));
+        assert_eq!(
+            picture_type(Path::new("/a/film.mov")),
+            Some("video/quicktime")
+        );
+        assert_eq!(picture_type(Path::new("/a/film.avi")), None);
+        assert_eq!(picture_type(Path::new("/a/film")), None);
+    }
+
+    #[test]
+    fn the_general_volume_scales_an_outputs_own() {
+        let mut slot = Slot::new();
+        assert_eq!(slot.mpv_volume(100.0), DEFAULT_VOLUME);
+        slot.volume = 80.0;
+        assert_eq!(slot.mpv_volume(50.0), 40.0);
+        assert_eq!(slot.mpv_volume(0.0), 0.0);
+    }
 
     #[test]
     fn the_main_output_keeps_its_role_when_outputs_move() {

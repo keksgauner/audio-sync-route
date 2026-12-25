@@ -184,6 +184,11 @@ export function setAllowListening(allow: boolean): Promise<PlayerState> {
   return invokeCommand('set_allow_listening', { allow });
 }
 
+/** Desktop only. Allows or forbids browsers on the remote control to show the film's picture. */
+export function setAllowPicture(allow: boolean): Promise<PlayerState> {
+  return invokeCommand('set_allow_picture', { allow });
+}
+
 /**
  * Browser only: the app's playback position right now, to play along with.
  * Naming the output and this browser lets the app count who is linked.
@@ -241,12 +246,26 @@ export function pictureEmbedded(): Promise<boolean> {
   return isDesktop ? invokeCommand<boolean>('picture_embedded') : Promise.resolve(false);
 }
 
+/** Desktop only. Whether the picture is in a window of its own right now. */
+export function pictureDetached(): Promise<boolean> {
+  return invokeCommand('picture_detached');
+}
+
+/**
+ * Desktop only. Moves the picture into a window of its own or back. The app
+ * reports what became of it with the event `picture-detached`, as it does when
+ * that window is closed.
+ */
+export function setPictureDetached(detached: boolean): Promise<void> {
+  return invokeCommand('set_picture_detached', { detached });
+}
+
 /** Lays the picture over this part of the window. */
 export function setPictureRect(rect: PictureRect): Promise<void> {
   return invokeCommand('set_picture_rect', { rect });
 }
 
-const SETUP_FILTERS = [{ name: 'Audio Sync Route (*.asproj)', extensions: ['asproj'] }];
+const SETUP_FILTERS = [{ name: 'Video Audio Sync Route (*.asproj)', extensions: ['asproj'] }];
 
 function dialogError(error: unknown): Error {
   return new Error(typeof error === 'string' ? error : error instanceof Error ? error.message : String(error));
@@ -358,4 +377,40 @@ export function setRemoteHttps(https: boolean): Promise<RemoteInfo> {
 /** Desktop only. Switches the login on or off; `next` sets name and password anew. */
 export function setRemoteLogin(enabled: boolean, next?: { user: string; password: string }): Promise<RemoteInfo> {
   return invokeCommand('set_remote_login', { enabled, user: next?.user ?? null, password: next?.password ?? null });
+}
+
+/** Jumps ahead by `seconds`, or back if negative. */
+export function skip(seconds: number): Promise<PlayerState> {
+  return call('skip', { seconds }, { method: 'POST', path: '/api/skip', body: { seconds } });
+}
+
+/** The general volume, 0 to 100, on top of each output's own. */
+export function setGeneralVolume(volume: number): Promise<PlayerState> {
+  return call('set_general_volume', { volume }, { method: 'PUT', path: '/api/volume', body: { volume } });
+}
+
+/** Back to how the app starts: nothing loaded, the first two outputs. The settings stay. */
+export function reset(): Promise<PlayerState> {
+  return call('reset', undefined, { method: 'POST', path: '/api/reset' });
+}
+
+/** Browser only: the app's playback position right now, without linking to an output. */
+export function getPlainClock(): Promise<Clock> {
+  return request({ method: 'GET', path: '/api/clock' });
+}
+
+/** Browser only: where the film at `path` is to be had for a video element. */
+export function pictureUrl(path: string): string {
+  // The server knows the film itself; the path only tells one film from the next.
+  return `/api/picture?of=${encodeURIComponent(path)}`;
+}
+
+/** Opens one more window with the film's picture at the computer, for a further projector or screen. */
+export function addPicture(): Promise<PlayerState> {
+  return call('add_picture', undefined, { method: 'POST', path: '/api/pictures' });
+}
+
+/** Closes the further picture window with this number. */
+export function removePicture(id: number): Promise<PlayerState> {
+  return call('remove_picture', { id }, { method: 'DELETE', path: `/api/pictures/${id}` });
 }

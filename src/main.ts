@@ -26,6 +26,7 @@ import {
   sortByFileName,
 } from './sources.ts';
 import { getLanguage, isLanguage, setLanguage, t, translatePage, type Language } from './i18n.ts';
+import { createBrowserPicture } from './browser-picture.ts';
 import { createListening } from './listening.ts';
 import { createStreamDialog } from './stream-dialog.ts';
 import {
@@ -245,8 +246,14 @@ const openMenu = $<HTMLDetailsElement>('#open-menu');
 const openSummary = $('#open-summary');
 const pictureBox = $('#picture');
 const picturePanel = $('#picture-panel');
+const detachButton = $<HTMLButtonElement>('#detach-picture');
+const pictureTiles = $('#picture-tiles');
 const pictureNote = $('#picture-note');
 const pictureSetting = $('#picture-setting');
+const setupMenu = $<HTMLDetailsElement>('#setup-menu');
+const setupSummary = $('#setup-summary');
+const resetButton = $<HTMLButtonElement>('#reset-all');
+const resetLabel = $('#reset-all-label');
 const saveSetupButton = $<HTMLButtonElement>('#save-setup');
 const loadSetupButton = $<HTMLButtonElement>('#load-setup');
 /** Timer that takes the green light off the save button again. */
@@ -255,6 +262,7 @@ const showVideoInput = $<HTMLInputElement>('#show-video');
 const languageSetting = $('#language-setting');
 const languageInput = $<HTMLSelectElement>('#language');
 const allowListeningInput = $<HTMLInputElement>('#allow-listening');
+const allowPictureInput = $<HTMLInputElement>('#allow-picture');
 const waveformSetting = $('#waveform-setting');
 const showWaveformInput = $<HTMLInputElement>('#show-waveform');
 const transportBar = $('.transport');
@@ -298,14 +306,20 @@ let loginWanted = false;
 const playButton = $<HTMLButtonElement>('#play');
 const stopButton = $<HTMLButtonElement>('#stop');
 const positionInput = $<HTMLInputElement>('#position');
+const skipBackButton = $<HTMLButtonElement>('#skip-back');
+const skipAheadButton = $<HTMLButtonElement>('#skip-ahead');
+const generalVolume = $<HTMLInputElement>('#general-volume');
+const generalVolumeOut = $('#general-volume-out');
 const timeText = $('#time');
 const liveTag = $('#live-tag');
 
 const streamDialog = createStreamDialog($<HTMLDialogElement>('#stream-dialog'));
 /** Only in the browser: the window sits at the computer, whose devices the outputs use already. */
+const browserPicture = backend.isDesktop ? null : createBrowserPicture($<HTMLVideoElement>('#picture-video'), () => render());
 const listening = backend.isDesktop ? null : createListening($('#listen-panel'), (index) => outputLabel(index));
 
 const positionInUse = trackSliderUse(positionInput);
+const generalVolumeInUse = trackSliderUse(generalVolume);
 
 // ---- Talking to the backend ----
 
@@ -1562,6 +1576,10 @@ function renderTransport(current: PlayerState): void {
   playButton.disabled = !hasFile;
   stopButton.disabled = !hasFile;
   positionInput.disabled = !hasFile;
+  skipBackButton.disabled = skipAheadButton.disabled = !hasFile;
+  generalVolume.disabled = false;
+  if (!generalVolumeInUse()) generalVolume.value = String(Math.round(current.volume));
+  setText(generalVolumeOut, `${generalVolume.valueAsNumber} %`);
   // One button for both; the style sheet shows the icon that fits the class.
   const playLabel = current.playing ? t('pause') : t('play');
   playButton.classList.toggle('playing', current.playing);
@@ -1643,6 +1661,70 @@ function renderRemote(): void {
   setText(remoteError, remote?.error ?? '');
 }
 
+let pictureTilesSignature = '';
+
+/**
+ * The picture windows as tiles, each with a button that closes it, and one
+ * tile that opens another. Offered while the picture is in a window of its
+ * own, and kept for as long as further windows are open.
+ */
+function renderPictureTiles(current: PlayerState | null): void {
+  const main = mainSlot(current);
+  const film = current !== null && current.showVideo && main?.hasVideo === true && !main.isStream;
+  const shown =
+    backend.isDesktop && current !== null && (current.pictures.length > 0 || (film && (pictureDetached || !pictureEmbedded)));
+  pictureTiles.hidden = !shown;
+  if (!shown) return;
+  const ids = current.pictures.map((picture) => picture.id);
+  const signature = JSON.stringify([getLanguage(), pictureDetached, ids, film, sourcesBusy()]);
+  if (signature === pictureTilesSignature) return;
+  pictureTilesSignature = signature;
+  const tile = (label: string, closeLabel: string, close: () => void): HTMLElement => {
+    const box = document.createElement('div');
+    box.className = 'picture-tile';
+    const name = document.createElement('span');
+    name.textContent = label;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'close';
+    button.textContent = '×';
+    button.title = closeLabel;
+    button.setAttribute('aria-label', closeLabel);
+    button.addEventListener('click', close);
+    box.append(name, button);
+    return box;
+  };
+  const tilesNow: HTMLElement[] = [];
+  if (pictureDetached) {
+    tilesNow.push(
+      tile(t('pictureWindow', { n: 1 }), t('mainPictureBack'), () => void backend.setPictureDetached(false).catch(reportError)),
+    );
+  }
+  for (const id of ids) {
+    tilesNow.push(
+      tile(t('pictureWindow', { n: id }), t('closePictureWindow', { n: id }), () => void run(() => backend.removePicture(id))),
+    );
+  }
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'picture-tile add';
+  add.title = t('addPictureHint');
+  add.disabled = !film || ids.length >= MAX_PICTURES || sourcesBusy();
+  const plus = document.createElement('span');
+  plus.className = 'plus';
+  plus.setAttribute('aria-hidden', 'true');
+  plus.textContent = '+';
+  const text = document.createElement('span');
+  text.textContent = t('addPicture');
+  add.append(plus, text);
+  add.addEventListener('click', () => void run(backend.addPicture, true));
+  tilesNow.push(add);
+  pictureTiles.replaceChildren(...tilesNow);
+}
+
+/** As many further picture windows as the app opens: `MAX_PICTURES` in `player.rs`. */
+const MAX_PICTURES = 4;
+
 /** The three ways to open something, and what is loaded. */
 function renderSource(current: PlayerState | null): void {
   const busy = sourcesBusy();
@@ -1651,19 +1733,30 @@ function renderSource(current: PlayerState | null): void {
   if (busy) openMenu.open = false;
   // The preview always carries the title. Its picture is there from the
   // start, not only once a film is loaded, unless it is switched off.
-  pictureBox.hidden = !(pictureEmbedded && current !== null && current.showVideo);
+  const browserView = browserPicture?.update(current) ?? 'none';
+  renderPictureTiles(current);
+  pictureBox.hidden = backend.isDesktop ? !(pictureEmbedded && current !== null && current.showVideo) : browserView === 'none';
+  pictureBox.classList.toggle('detached', browserView === 'unplayable');
+  detachButton.hidden = !backend.isDesktop || pictureBox.hidden;
+  setAttr(detachButton, 'aria-pressed', String(pictureDetached));
+  const detachLabel = pictureDetached ? t('attachPicture') : t('detachPicture');
+  setAttr(detachButton, 'aria-label', detachLabel);
+  setAttr(detachButton, 'title', detachLabel);
+  if (backend.isDesktop) pictureBox.classList.toggle('detached', pictureDetached);
   const master = mainSlot(current);
-  // The browser has no picture; without a source there is nothing to say either.
+  // Without a source the browser has nothing to say or show.
   picturePanel.hidden = !backend.isDesktop && progress === null && master?.path == null;
   setText(
     pictureNote,
-    master?.hasVideo === true ? '' : master?.path == null ? t('pictureHere') : t('noPicture'),
+    browserView === 'loading' ? t('pictureLoading') : browserView === 'unplayable' ? t('pictureUnplayable') : pictureDetached ? t('pictureElsewhere') : master?.hasVideo === true ? '' : master?.path == null ? t('pictureHere') : t('noPicture'),
   );
   showVideoInput.disabled = current === null;
   if (current !== null && !showVideoPending) showVideoInput.checked = current.showVideo;
   showWaveformInput.disabled = current === null;
   if (current !== null && !showWaveformPending) showWaveformInput.checked = current.showWaveform;
   allowListeningInput.disabled = current === null;
+  allowPictureInput.disabled = current === null;
+  if (current !== null && !allowPicturePending) allowPictureInput.checked = current.allowPicture;
   if (current !== null && !allowListeningPending) allowListeningInput.checked = current.allowListening;
   languageInput.disabled = current === null;
   if (current !== null && !languagePending && languageInput.value !== current.language) languageInput.value = current.language;
@@ -1714,15 +1807,62 @@ for (const button of [openFilmButton, openFilesButton, openStreamButton]) {
     openMenu.open = false;
   });
 }
-document.addEventListener('click', (event) => {
-  if (openMenu.open && event.target instanceof Node && !openMenu.contains(event.target)) openMenu.open = false;
+setupSummary.addEventListener('click', (event) => {
+  if (setupSummary.getAttribute('aria-disabled') === 'true') event.preventDefault();
 });
-openMenu.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && openMenu.open) {
-    openMenu.open = false;
-    openSummary.focus();
-    event.stopPropagation();
+for (const button of [saveSetupButton, loadSetupButton]) {
+  button.addEventListener('click', () => {
+    setupMenu.open = false;
+  });
+}
+const menus: [HTMLDetailsElement, HTMLElement][] = [
+  [openMenu, openSummary],
+  [setupMenu, setupSummary],
+];
+for (const [menu, summary] of menus) {
+  document.addEventListener('click', (event) => {
+    if (menu.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
+  });
+  menu.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && menu.open) {
+      menu.open = false;
+      summary.focus();
+      event.stopPropagation();
+    }
+  });
+  menu.addEventListener('toggle', () => {
+    // One at a time, and a half-given reset is forgotten.
+    if (menu.open) for (const [other] of menus) if (other !== menu) other.open = false;
+    disarmReset();
+  });
+}
+
+/** How long the reset waits for its second press. */
+const RESET_CONFIRM_MS = 4000;
+let resetArmed = false;
+let resetTimer: number | undefined;
+
+function disarmReset(): void {
+  window.clearTimeout(resetTimer);
+  resetArmed = false;
+  resetButton.classList.remove('confirm');
+  setText(resetLabel, t('resetAll'));
+}
+
+// Everything loaded goes, so the first press only asks.
+resetButton.addEventListener('click', () => {
+  if (!resetArmed) {
+    resetArmed = true;
+    resetButton.classList.add('confirm');
+    setText(resetLabel, t('resetConfirm'));
+    resetTimer = window.setTimeout(disarmReset, RESET_CONFIRM_MS);
+    return;
   }
+  setupMenu.open = false;
+  void run(backend.reset, true).finally(() => {
+    for (const view of slotViews) clearTestStatus(view);
+    render();
+  });
 });
 
 // ---- Picture ----
@@ -1732,6 +1872,8 @@ let showVideoPending = false;
 showVideoInput.addEventListener('change', () => {
   const show = showVideoInput.checked;
   showVideoPending = true;
+  // Switched off, a window without a picture would be left over.
+  if (!show && pictureDetached) void backend.setPictureDetached(false).catch(reportError);
   void run(() => backend.setShowVideo(show)).finally(() => {
     showVideoPending = false;
     render();
@@ -1786,6 +1928,17 @@ languageInput.addEventListener('change', () => {
   });
 });
 
+/** As `showVideoPending`, for the permission to show the picture in the browser. */
+let allowPicturePending = false;
+allowPictureInput.addEventListener('change', () => {
+  const allow = allowPictureInput.checked;
+  allowPicturePending = true;
+  void run(() => backend.setAllowPicture(allow)).finally(() => {
+    allowPicturePending = false;
+    render();
+  });
+});
+
 /** As `showVideoPending`, for the permission to listen in the browser. */
 let allowListeningPending = false;
 allowListeningInput.addEventListener('change', () => {
@@ -1810,6 +1963,8 @@ showWaveformInput.addEventListener('change', () => {
 
 /** Set once the app says it can draw the picture into its own window. */
 let pictureEmbedded = false;
+/** The picture is in a window of its own. */
+let pictureDetached = false;
 let reportedPicture = '';
 /** Less than this many pixels of the picture in view are not worth showing. */
 const PICTURE_MIN_VISIBLE = 48;
@@ -1821,7 +1976,7 @@ const PICTURE_MIN_VISIBLE = 48;
  */
 function pictureRect(): backend.PictureRect {
   const none = { x: 0, y: 0, width: 0, height: 0, clipTop: 0, clipBottom: 0 };
-  if (pictureBox.hidden || shownView !== 'playback' || openMenu.open) return none;
+  if (pictureDetached || pictureBox.hidden || shownView !== 'playback' || openMenu.open || setupMenu.open) return none;
   // Without a picture the box shows its note; the picture window would only cover it in black.
   if (mainSlot(state)?.hasVideo !== true) return none;
   if (document.querySelector('dialog[open]') !== null) return none;
@@ -1897,8 +2052,10 @@ async function updateRemote(request: () => Promise<RemoteInfo>): Promise<void> {
 const SAVED_OK_MS = 2500;
 
 function renderSetup(): void {
-  saveSetupButton.disabled = state === null || sourcesBusy();
-  loadSetupButton.disabled = state === null || sourcesBusy();
+  const off = state === null || sourcesBusy();
+  saveSetupButton.disabled = loadSetupButton.disabled = resetButton.disabled = off;
+  setAttr(setupSummary, 'aria-disabled', String(off));
+  if (off) setupMenu.open = false;
 }
 
 async function saveSetup(): Promise<void> {
@@ -1908,8 +2065,8 @@ async function saveSetup(): Promise<void> {
     await backend.saveSetup(path);
     actionError = null;
     window.clearTimeout(savedTimer);
-    saveSetupButton.classList.add('ok');
-    savedTimer = window.setTimeout(() => saveSetupButton.classList.remove('ok'), SAVED_OK_MS);
+    setupSummary.classList.add('ok');
+    savedTimer = window.setTimeout(() => setupSummary.classList.remove('ok'), SAVED_OK_MS);
   } catch (error) {
     reportError(error);
   } finally {
@@ -1933,8 +2090,7 @@ async function loadSetup(): Promise<void> {
 }
 
 if (backend.isDesktop) {
-  saveSetupButton.hidden = false;
-  loadSetupButton.hidden = false;
+  for (const way of setupMenu.querySelectorAll<HTMLElement>('[data-desktop]')) way.hidden = false;
   saveSetupButton.addEventListener('click', () => void saveSetup());
   loadSetupButton.addEventListener('click', () => void loadSetup());
   void backend.pictureEmbedded().then((embedded) => {
@@ -1942,6 +2098,18 @@ if (backend.isDesktop) {
     if (embedded) {
       render();
       requestAnimationFrame(followPicture);
+      window.addEventListener('picture-detached', (event) => {
+        pictureDetached = event instanceof CustomEvent && event.detail === true;
+        // Back in the app, the picture needs its place told again.
+        reportedPicture = '';
+        render();
+      });
+      detachButton.addEventListener('click', () => void backend.setPictureDetached(!pictureDetached).catch(reportError));
+      // The page may have been loaded anew while the picture was elsewhere.
+      void backend.pictureDetached().then((detached) => {
+        pictureDetached = detached;
+        render();
+      });
     }
   });
   languageSetting.hidden = false;
@@ -2061,6 +2229,17 @@ function togglePlay(): void {
 
 playButton.addEventListener('click', togglePlay);
 stopButton.addEventListener('click', () => void run(backend.stop));
+
+/** How far the two buttons beside play jump. */
+const SKIP_S = 10;
+skipBackButton.addEventListener('click', () => void run(() => backend.skip(-SKIP_S)));
+skipAheadButton.addEventListener('click', () => void run(() => backend.skip(SKIP_S)));
+
+const sendGeneralVolume = throttle((value: number) => void run(() => backend.setGeneralVolume(value)), VOLUME_SEND_MS);
+generalVolume.addEventListener('input', () => {
+  setText(generalVolumeOut, `${generalVolume.valueAsNumber} %`);
+  sendGeneralVolume(generalVolume.valueAsNumber);
+});
 
 positionInput.addEventListener('input', () => {
   // Preview the target time while dragging; the seek itself waits for `change`.

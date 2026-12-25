@@ -647,6 +647,44 @@ fn an_output_without_a_device_keeps_step_silently() {
 
 #[test]
 #[ignore = "needs mpv and ffmpeg"]
+fn a_further_picture_window_follows_the_film() {
+    let film = film("pictures");
+    let player = Player::new(options()).unwrap();
+    assert!(player.add_picture().is_err(), "nothing is loaded yet");
+    player.load(0, &film).unwrap();
+    let state = player.add_picture().unwrap();
+    assert_eq!(state.pictures.len(), 1);
+    assert_eq!(state.pictures[0].id, 2);
+    player.play().unwrap();
+    let close = |state: &PlayerState| {
+        state
+            .pictures
+            .iter()
+            .all(|picture| picture.drift_ms.is_some_and(|drift| drift.abs() < 120.0))
+    };
+    let state = wait_for(&player, Duration::from_secs(8), |state| {
+        state.position > 2.0 && close(state)
+    });
+    assert!(close(&state), "picture drifts: {:?}", state.pictures);
+
+    player.seek(20.0).unwrap();
+    let state = wait_for(&player, Duration::from_secs(8), |state| {
+        state.position > 21.0 && close(state)
+    });
+    assert!(close(&state), "after a seek: {:?}", state.pictures);
+
+    assert_eq!(player.add_picture().unwrap().pictures.len(), 2);
+    let state = player.remove_picture(2).unwrap();
+    assert_eq!(state.pictures.len(), 1);
+    assert_eq!(state.pictures[0].id, 3);
+    assert!(player.remove_picture(2).is_err());
+    // Another film: the windows of the old one go.
+    assert!(player.load(0, &film).unwrap().pictures.is_empty());
+    let _ = std::fs::remove_file(film);
+}
+
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
 fn a_stream_plays_like_a_film() {
     let dir = stream_dir("vod");
     let mut ffmpeg = Command::new("ffmpeg");

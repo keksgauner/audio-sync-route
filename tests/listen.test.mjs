@@ -150,3 +150,26 @@ test('linkedVolume: both volumes together, on the curve mpv uses', () => {
   assert.equal(linkedVolume(100, 0), 0);
   assert.equal(linkedVolume(Number.NaN, 100), 1);
 });
+
+test('a browser shows the picture only of an allowed film it can read', async () => {
+  const { pictureSource } = await import('../src/listen.ts');
+  const state = (path, more = {}) => ({
+    master: 1,
+    allowPicture: true,
+    showVideo: true,
+    slots: [
+      { path: '/a/other.mp4', isStream: false, hasVideo: true },
+      { path, isStream: false, hasVideo: true, ...more },
+    ],
+    ...more.state,
+  });
+  assert.equal(pictureSource(state('/a/Film.MKV')), '/a/Film.MKV');
+  assert.equal(pictureSource(state('/a/film.mp4')), '/a/film.mp4');
+  assert.equal(pictureSource(state('/a/film.avi')), null);
+  assert.equal(pictureSource(state('/a/song.mp4', { hasVideo: false })), null);
+  assert.equal(pictureSource(state('https://x/film.mp4', { isStream: true })), null);
+  assert.equal(pictureSource(state('/a/film.mp4', { state: { allowPicture: false } })), null);
+  assert.equal(pictureSource(state('/a/film.mp4', { state: { showVideo: false } })), null);
+  assert.equal(pictureSource(state(null)), null);
+  assert.equal(pictureSource(null), null);
+});

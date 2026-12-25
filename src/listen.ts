@@ -147,3 +147,19 @@ export function playableSinks(devices: readonly SinkDevice[]): SinkDevice[] {
     (device) => device.kind === 'audiooutput' && !['', 'default', 'communications'].includes(device.deviceId),
   );
 }
+
+/** What of the app's state decides whether a browser can show the picture. */
+export interface PictureAsk {
+  master: number;
+  allowPicture: boolean;
+  showVideo: boolean;
+  slots: readonly { path: string | null; isStream: boolean; hasVideo: boolean }[];
+}
+
+/** What the browser can show of `state`: the main output's file, if that is allowed and it has a picture. */
+export function pictureSource(state: PictureAsk | null): string | null {
+  const main = state?.slots[state.master];
+  if (!state || !main || !state.allowPicture || !state.showVideo) return null;
+  if (main.path === null || main.isStream || !main.hasVideo) return null;
+  return /\.(mp4|m4v|webm|mkv|mov)$/i.test(main.path) ? main.path : null;
+}

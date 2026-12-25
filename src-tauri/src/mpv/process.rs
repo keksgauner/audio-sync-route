@@ -37,6 +37,18 @@ pub fn locate_binary() -> PathBuf {
     PathBuf::from(name)
 }
 
+/// yt-dlp lying next to `mpv`, as in the Windows installers. mpv uses it to
+/// play pages of video sites. `None` leaves mpv to look on the PATH itself.
+pub fn locate_ytdl(mpv: &Path) -> Option<PathBuf> {
+    let name = if cfg!(windows) {
+        "yt-dlp.exe"
+    } else {
+        "yt-dlp"
+    };
+    let candidate = mpv.parent()?.join(name);
+    candidate.is_file().then_some(candidate)
+}
+
 struct Connection {
     reader: BufReader<Box<dyn Read + Send>>,
     writer: Box<dyn Write + Send>,

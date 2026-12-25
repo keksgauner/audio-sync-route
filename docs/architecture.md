@@ -1,0 +1,256 @@
+# Architecture
+
+## Purpose
+
+Several audio tracks play at the same time, each on its own output device of the computer.
+A typical case: a film with two languages, one over the speakers, one over headphones.
+Two outputs are always there, up to eight are possible.
+
+## Building blocks
+
+```
+Interface (src/, TypeScript)           same interface in the browser
+        │ Tauri commands                        │ REST (http.rs)
+        └───────────────┬───────────────────────┘
+                     player.rs
+        ┌───────────────┼────────────────┐
+  mpv (main track)  mpv (output 2)    mpv (output 3 …)
+  picture + track   audio track only  audio track only
+  → device 1        → device 2        → device 3
+```
+
+- **mpv does the playing.** One mpv can serve only one output device, so each output
+  runs its own mpv process. The app controls each of them through mpv's JSON interface
+  (Unix socket on Linux, named pipe on Windows). mpv ships with ffmpeg and uses it to
+  read all common film and audio formats, including AC3 and DTS.
+- **The main track sets the pace.** It also shows the picture. Pausing and seeking on
+  it take all other outputs along. At the start this is output 1; the tick in the
+  bar on the left makes another output the main track. When that happens, the offset of all outputs is
+  recalculated relative to the new main track, and the old and the new one restart their mpv, because only
+  the main track has a picture.
+- **All other outputs follow.** Every 100 ms `player.rs` compares the audio clock
+  (`audio-pts`) of each output with that of the main track. `sync.rs` decides: deviations of up to a
+  quarter of a second are corrected by a changed playback speed, larger ones by a seek.
+  The speed deviates more the larger the error is: below 25 ms by less than
+  5 % and therefore inaudibly, from a tenth of a second by up to 20 %, so that outputs are not
+  heard apart for long. The pitch stays the same. The offset of an output only shifts its target.
+- **The interface holds no state.** It queries the state four times a second and
+  sends commands. In the app window this goes through Tauri commands (`commands.rs`), in
+  the browser through the REST API (`http.rs`, see `rest-api.md`). Both ways
+  call the same functions of `Player`.
+
+## Backend modules (`src-tauri/src/`)
+
+| File | Content |
+| --- | --- |
+| `mpv/protocol.rs` | mpv's message format, reading audio tracks and devices. Pure functions. |
+| `mpv/process.rs` | Starting an mpv process, connecting to it, sending commands. |
+| `sync.rs` | Control loop: when to change speed, when to seek. Pure functions. |
+| `player.rs` | The outputs, loading, playback, offset, device test. |
+| `source.rs` | What an output plays: a file or a stream. Checks the address. |
+| `picture_window.rs` | The separate window for the detached picture with its controls (Linux). |
+| `picture.rs` | The picture window inside the app window that mpv draws into. |
+| `commands.rs` | Tauri commands, a thin layer. |
+| `http.rs` | REST API and serving the interface to the network. |
+| `login.rs` | The optional login for the remote control. |
+| `tls.rs` | HTTPS for the remote control: certificate and encryption. |
+| `files.rs` | Folder listings for the remote control. |
+| `settings.rs` | Persistent settings. |
+| `waveform.rs` | Waveforms for the clips: computing them, keeping them in memory, storing them in the cache. |
+| `setup.rs` | Project file: the layout of the outputs, saved to a file and loaded from it (the two buttons next to "Open"). |
+| `error.rs` | Error type with the messages for the user, German and English. |
+| `lang.rs` | The language of the interface: `de` or `en`. |
+| `links.rs` | Which browsers are currently linked to which output. |
+| `listen.rs` | Sound for browsers that listen in: writing the audio track as a WAV file and keeping it ready. |
+
+## Language
+
+The interface is available in German and English; it is switched in the settings
+of the app (`language` in `settings.json`, `de` at the start). The app has one language for everyone: the
+window and every browser on the remote control show the same one. It is in the state
+under `language`, and the interface follows it.
+
+- All texts of the interface are in `src/i18n.ts`, with both versions of each text
+  side by side. Fixed texts in the HTML name their key in `data-i18n` (content),
+  `data-i18n-title` (tooltip) and `data-i18n-label` (`aria-label`); when the language is switched,
+  they are set again. Texts that depend on the state are fetched by `main.ts` with `t()`.
+- Messages from the backend (errors, notices) exist in `error.rs` and `player.rs` in
+  both languages. The REST API answers in the language of the app. A
+  Tauri command that fails returns both versions (`{"de": …, "en": …}`), and
+  the window shows the one in its language.
+- The names of the audio track languages ("Deutsch", "German") and the decimal separator
+  also follow the language.
+
+## Linking: listening in the browser
+
+A phone or laptop that has the remote control open can play the sound of an output
+itself, for example over headphones. This is off at the start and is allowed on the computer in the
+settings (`allow_listening` in `settings.json`); the remote control cannot allow it
+for itself.
+
+- `listen.rs` has mpv write the audio track once into a WAV file (stereo, 48 kHz),
+  in the background as with the waveform. `http.rs` serves it in parts (`Range`),
+  each response in its own thread, so that a slow download does not hold up the
+  remote control.
+- The browser plays the file with an `audio` element and keeps itself in time:
+  it asks `/api/clock` twice a second, estimates the clock of the app from that (the
+  fastest responses count) and compares it with its own position. It corrects small
+  deviations through the playback speed (at most 3 %), large ones
+  by a seek. This is the same idea as with the outputs on the computer
+  (`sync.rs`), only in the browser (`src/listen.ts`, `src/listening.ts`).
+- The browser cannot measure how late the sound really arrives at the device. For that
+  there is an adjustable delay per device, which the browser remembers.
+- So that the sound does not play on the computer at the same time, there is the device "No sound on the
+  computer" (`none`) there. mpv then plays with its null driver: the audio clock keeps running, and
+  the output stays in time. New outputs start this way, only output 1 starts with the
+  system default, so that an opened film can be heard.
+- The device is linked to the output: mute, volume, offset and audio track of the
+  output apply there as well. The device's own volume is added on top.
+- "Remote only" under "More" switches off the sound of an output on the computer and keeps its
+  device for later (`remote_only`). The switch is there as long as the remote control is on.
+- A linked browser names its output with every request for the clock. `links.rs`
+  counts from that how many are linked; one that does not ask for four seconds no longer counts.
+- Own volume, delay and output device apply only to the device that listens in; the browser
+  remembers them. Browsers allow choosing the output device only on secure pages (`https` or
+  `localhost`), so through the network address of the remote control only with HTTPS. Otherwise it is
+  switched on the device itself.
+- Limits: files only, no streams. Some phones stop the sound when the
+  screen is locked.
+
+## HTTPS and login for the remote control
+
+Both are off at the start and are set only in the window of the app.
+
+- **HTTPS:** `tls.rs` accepts the encrypted connections and passes them on to the
+  HTTP server (`tiny_http`), which then listens only on `127.0.0.1`. The app does not use
+  `tiny_http`'s own way to HTTPS, because it depends on an outdated version of `rustls`.
+- The app issues the certificate itself and keeps it, so that browsers do not warn anew
+  every time. There is a new one before it expires (after a good two years) or when the
+  computer gets an address that is not in it.
+- **Login:** HTTP Basic with a name and a password. Only a
+  hash (Argon2) is stored. Because the hash is deliberately expensive, `login.rs` remembers the last
+  accepted login in memory.
+
+## Waveform in the clips
+
+If the waveform is switched on in the settings (`show_waveform` in
+`settings.json`, off at the start), each clip shows the waveform of its file and audio track.
+For this, `waveform.rs` has a separate mpv write the audio track as fast as possible into a
+small raw file (`--ao=pcm`, mono, 8 kHz, 8 bit) and remembers the loudest value for every
+25 ms. A film of an hour and a half takes about twenty seconds; that is why
+this runs in the background, one file after the other, and the result is then in the
+cache folder of the app. The interface asks until the waveform is there, and draws only
+the visible part of the clip. Streams have no waveform.
+
+## Picture in the window
+
+mpv can draw into a foreign window (`--wid`). For this, `picture.rs` creates a small window of its own in
+the app window and passes its number to the main track.
+The picture is therefore not part of the web page, but lies on top of it:
+
+- Above the outputs is the preview: at the top the name of what the main track
+  plays, below it the field for the picture (`#picture`), even before anything is loaded. If the source has a picture, the interface reports the position of the field on every
+  change (`set_picture_rect`), and `picture.rs` moves the picture window exactly over it.
+  Without a picture the window stays away and the field shows a notice.
+- Whatever has scrolled out of the window or would lie under the playback bar is
+  cut off, not scaled down.
+- The picture window covers everything beneath it. As long as the Open menu or a dialog
+  is open, and in the settings, the interface therefore reports "no room", and
+  the picture disappears for that time.
+- The mouse wheel over the picture would otherwise not reach the page. The picture window therefore takes
+  it itself and has the page scroll by the same distance; mpv
+  gets no mouse input (`--input-cursor=no`).
+- The button on the left above the picture detaches it, for example for a projector: for this, `picture.rs` moves the
+  picture window into a window of its own, and mpv keeps drawing without interruption.
+  If there is a second screen, it appears there in full screen. Double-click, F or F11
+  toggle full screen, Esc leaves it, and closing brings the picture back into the app.
+  The controls (`picture_window.rs`) lie as a separate GTK window on top of the picture and
+  disappear three seconds after the last mouse movement.
+- While the picture is detached, the page shows a tile per picture window and one that
+  opens a further window (`Player::add_picture`), for one more projector. Each is an mpv
+  of its own without sound in its own window, playing the main track's file. It follows
+  the main track like an output does, only by its picture's clock (`time-pos`) instead of
+  its sound's. At most four, files only: a stream would be fetched once more and need
+  not arrive at the same moment. A window the user closes simply goes; a new film on the
+  main track closes them all.
+- In the browser the picture is a silent video element (`src/browser-picture.ts`) that
+  plays the main track's file from `/api/picture` and steers itself by `/api/clock`, with
+  the same rules as a linked browser's sound (`src/listen.ts`). It is allowed on the
+  computer (`allow_picture` in `settings.json`) and works for files the browser can
+  decode; nothing is converted.
+- In the settings the picture can be switched off (`show_video` in `settings.json`).
+  mpv then plays without a video track, and the field disappears.
+
+On Linux this works only with X11. On a Wayland desktop the app therefore runs through
+XWayland (`GDK_BACKEND=x11`, set at startup if an X server is there), and so does mpv for
+the main track. If there is no X11, mpv opens its own window as before. The
+crates `gtk` and `gdkx11` needed for this exist only for Linux; Tauri brings them along there
+anyway.
+
+## Streams
+
+A source is a path or a stream address. `source.rs` allows only
+network protocols; mpv's own sources such as `av://` or `edl://` stay blocked,
+because the address can come from another computer through the remote control.
+
+Each output opens the stream itself, with its own connection. So that the outputs
+still mean the same time, mpv leaves the timestamps of the stream unchanged for
+streams (`--rebase-start-time=no`). Each output remembers at which time its
+piece of the stream begins (`start`) and where the zero point of its timeline lies (`base`).
+If outputs play the same stream as the main track, they share its zero point. This is
+necessary for live streams: whoever joins later starts at a later position.
+
+A stream counts as live as soon as its length keeps growing after loading. Playback
+then starts at the position from which all outputs have sound.
+
+## Tests
+
+- Unit tests are in the modules and need neither mpv nor an audio device.
+- `src-tauri/tests/playback.rs` controls a real mpv without picture and sound
+  (`--vo=null --ao=null`) with a test film generated by ffmpeg. These tests are
+  marked as `ignored`, because they need mpv and ffmpeg:
+  `cargo test -- --include-ignored`. The CI runs them.
+- `tests/*.test.mjs` checks the helper functions of the interface: `pnpm test`.
+
+## Building and releasing
+
+Requirements for development: Node.js, pnpm, Rust, mpv, ffmpeg (for tests only) and
+the [Tauri system packages](https://tauri.app/start/prerequisites/).
+
+GitHub Actions builds the installers (`.github/workflows/build.yml`):
+
+- **Release:** raise the version in `package.json`, `src-tauri/Cargo.toml` and
+  `src-tauri/tauri.conf.json`, write the version's section in `CHANGELOG.md`, then push
+  the tag, for example `git tag v1.1.0 && git push --tags`. The job `release` makes a
+  draft release whose text is that section plus `.github/release-downloads.md`; without
+  the section it fails. The installers are then attached to the draft.
+- **Systems:** Linux and Windows, each for x64 and ARM64, on GitHub's own runners.
+- **mpv and yt-dlp for Windows:** the build downloads a pinned mpv
+  (shinchiro/mpv-winbuild-cmake) and a pinned yt-dlp, checks their SHA-256 and packs them
+  into the folder `mpv` next to the app (`src-tauri/tauri.mpv.conf.json`), with mpv's
+  licence and a note on the sources. `locate_binary` looks there first. To update them,
+  change the versions and checksums at the top of the workflow.
+- **Name of the packages:** the app was called Audio Sync Route up to 1.0.0. The binary
+  and the identifier keep that name, so settings stay where they are; the Linux packages
+  declare that they replace `audio-sync-route`.
+- **Test build:** start the "Build" workflow manually; the installers are available as artifacts
+  on the workflow run.
+
+## Known limits
+
+- On Windows and on Wayland without XWayland the picture appears in a separate
+  mpv window instead of in the app window.
+- The picture in the app window has no full-screen mode; the separate picture window is there for that.
+- With streams a seek hits the position less precisely than with files, with older
+  mpv (0.34) by up to a quarter of a second. The output corrects this through the
+  speed; that then takes one to two seconds.
+- mpv must be present. The Linux packages (`.deb`, `.rpm`) require it as a
+  dependency and recommend yt-dlp; the Windows installers bring both along; with the
+  AppImage mpv has to be installed by the user.
+- On Windows the control of mpv and the bundled mpv have so far only been built, not
+  tried out.
+- The detached picture window with its controls exists on Linux only. On Windows the
+  picture is mpv's own window; further picture windows work there the same way.
+- yt-dlp ages quickly: when a video site changes, an older yt-dlp stops working with it.
+- Two devices have their own clocks and report their delay with differing accuracy
+  (Bluetooth especially inaccurately). The offset per output compensates for that.

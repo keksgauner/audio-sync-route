@@ -1,0 +1,131 @@
+// The film's picture in a browser on the remote control: a silent video
+// element that plays the main output's file and keeps itself in step with the
+// app's clock, the way a linked browser does with the sound.
+
+import * as backend from './backend.ts';
+import { addSample, type ClockSample, nextSeekLead, pictureSource, positionAt, steer } from './listen.ts';
+import type { PlayerState } from './types.ts';
+
+/** How often the app's clock is read, in ms. */
+const CLOCK_MS = 500;
+/** How often the picture is steered, in ms. */
+const STEER_MS = 250;
+/** At rest the picture may be this far from the position, in seconds. */
+const REST_TOLERANCE_S = 0.05;
+
+export type PictureView = 'none' | 'loading' | 'showing' | 'unplayable';
+
+export interface BrowserPicture {
+  /** Follows the app's state; tells what the element shows now. */
+  update(state: PlayerState | null): PictureView;
+}
+
+export function createBrowserPicture(video: HTMLVideoElement, changed: () => void): BrowserPicture {
+  let source: string | null = null;
+  let view: PictureView = 'none';
+  let samples: ClockSample[] = [];
+  let clockBusy = false;
+  let seekLead = 0.15;
+  let afterSeek = false;
+  let clockTimer: number | undefined;
+  let steerTimer: number | undefined;
+
+  video.muted = true;
+  video.playsInline = true;
+
+  function show(next: PictureView): void {
+    if (view === next) return;
+    view = next;
+    // Nothing to keep in step.
+    if (next === 'unplayable') stopFollowing();
+    video.hidden = next !== 'showing' && next !== 'loading';
+    changed();
+  }
+
+  async function readClock(): Promise<void> {
+    if (clockBusy) return;
+    clockBusy = true;
+    const sentAt = performance.now();
+    try {
+      const clock = await backend.getPlainClock();
+      samples = addSample(samples, { sentAt, receivedAt: performance.now(), ...clock });
+    } catch {
+      // The header says that the connection is gone; the picture just waits.
+    } finally {
+      clockBusy = false;
+    }
+  }
+
+  function follow(): void {
+    const last = samples[samples.length - 1];
+    const position = positionAt(samples, performance.now());
+    if (!last || position === null || video.readyState < 1) return;
+    if (!last.playing) {
+      if (!video.paused) video.pause();
+      if (Math.abs(video.currentTime - position) > REST_TOLERANCE_S) video.currentTime = position;
+      afterSeek = false;
+      return;
+    }
+    if (video.seeking) return;
+    if (video.paused) void video.play().catch(() => undefined);
+    const drift = video.currentTime - position;
+    if (afterSeek) {
+      seekLead = nextSeekLead(seekLead, drift);
+      afterSeek = false;
+    }
+    const action = steer(drift);
+    if (action.kind === 'seek') {
+      video.playbackRate = 1;
+      video.currentTime = Math.max(position + seekLead, 0);
+      afterSeek = true;
+    } else if (video.playbackRate !== action.rate) {
+      video.playbackRate = action.rate;
+    }
+  }
+
+  function stopFollowing(): void {
+    window.clearInterval(clockTimer);
+    window.clearInterval(steerTimer);
+    clockTimer = steerTimer = undefined;
+    samples = [];
+  }
+
+  function stop(): void {
+    stopFollowing();
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  }
+
+  // As in the app's picture window: a double-click fills the screen.
+  video.addEventListener('dblclick', () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void video.requestFullscreen?.().catch(() => undefined);
+  });
+  video.addEventListener('loadeddata', () => {
+    // A file whose picture the browser cannot decode loads as sound alone.
+    if (source !== null) show(video.videoWidth > 0 ? 'showing' : 'unplayable');
+  });
+  video.addEventListener('error', () => {
+    if (source !== null) show('unplayable');
+  });
+
+  return {
+    update(state) {
+      const wanted = pictureSource(state);
+      if (wanted === source) return view;
+      source = wanted;
+      stop();
+      if (wanted === null) {
+        show('none');
+        return view;
+      }
+      show('loading');
+      video.src = backend.pictureUrl(wanted);
+      void readClock();
+      clockTimer = window.setInterval(() => void readClock(), CLOCK_MS);
+      steerTimer = window.setInterval(follow, STEER_MS);
+      return view;
+    },
+  };
+}

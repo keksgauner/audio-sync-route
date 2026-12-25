@@ -9,7 +9,7 @@ use crate::lang::Lang;
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
     #[error(
-        "Der Player mpv wurde nicht gefunden. Bitte mpv installieren (Linux: Paket „mpv“; Windows: mpv.exe neben die Anwendung legen)."
+        "Der Player mpv wurde nicht gefunden. Linux: bitte das Paket „mpv“ installieren. Windows: bitte Video Audio Sync Route neu installieren, mpv gehört zum Installer."
     )]
     MpvNotFound,
     #[error("mpv konnte nicht gestartet werden: {0}")]
@@ -46,6 +46,12 @@ pub enum AppError {
     MasterOffset,
     #[error("Mehr als {0} Ausgaben sind nicht möglich.")]
     TooManySlots(usize),
+    #[error("Mehr als {0} weitere Bildfenster sind nicht möglich.")]
+    TooManyPictures(usize),
+    #[error("Für ein weiteres Bildfenster muss die Haupttonspur eine Datei mit Bild spielen.")]
+    NoPicture,
+    #[error("Dieses Bildfenster gibt es nicht mehr.")]
+    BadPicture,
     #[error(
         "Diese Ausgabe kann nicht entfernt werden: Die Haupttonspur und mindestens zwei Ausgaben bleiben bestehen."
     )]
@@ -85,7 +91,7 @@ impl AppError {
 
     fn english(&self) -> String {
         match self {
-            Self::MpvNotFound => "The player mpv was not found. Please install mpv (Linux: package “mpv”; Windows: put mpv.exe next to the application).".to_string(),
+            Self::MpvNotFound => "The player mpv was not found. Linux: please install the package “mpv”. Windows: please install Video Audio Sync Route again, mpv comes with the installer.".to_string(),
             Self::Spawn(error) => format!("mpv could not be started: {error}"),
             Self::Ipc(error) => format!("The connection to mpv was lost: {error}"),
             Self::Mpv(text) => format!("mpv reports an error: {text}"),
@@ -113,6 +119,14 @@ impl AppError {
                 "The main track sets the clock and has no offset.".to_string()
             }
             Self::TooManySlots(max) => format!("More than {max} outputs are not possible."),
+            Self::TooManyPictures(max) => {
+                format!("More than {max} further picture windows are not possible.")
+            }
+            Self::NoPicture => {
+                "A further picture window needs the main track to play a file with a picture."
+                    .to_string()
+            }
+            Self::BadPicture => "This picture window is no longer there.".to_string(),
             Self::SlotRequired => "This output cannot be removed: the main track and at least two outputs stay.".to_string(),
             Self::Folder(path) => format!("The folder cannot be read: {path}"),
             Self::SetupUnreadable(path) => {
