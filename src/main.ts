@@ -53,6 +53,7 @@ import {
   type TimeRange,
 } from './timeline.ts';
 import type { OutputDevice, PlayerState, RemoteInfo, SlotState } from './types.ts';
+import { columnHeights, decodePeaks, visiblePart } from './waveform.ts';
 
 const POLL_MS = 250;
 /** Polling interval while the page is not visible. */
@@ -244,6 +245,8 @@ const loadSetupButton = $<HTMLButtonElement>('#load-setup');
 /** Timer that takes the green light off the save button again. */
 let savedTimer: number | undefined;
 const showVideoInput = $<HTMLInputElement>('#show-video');
+const waveformSetting = $('#waveform-setting');
+const showWaveformInput = $<HTMLInputElement>('#show-waveform');
 const transportBar = $('.transport');
 const openFilmButton = $<HTMLButtonElement>('#open-film');
 const openFilesButton = $<HTMLButtonElement>('#open-files');
@@ -706,6 +709,7 @@ scroller.addEventListener('scroll', () => {
     ticksQueued = false;
     renderTicks();
     renderOverview();
+    for (const view of slotViews) drawWave(view);
   });
 });
 
@@ -819,6 +823,21 @@ interface SlotView {
   driftText: HTMLElement;
   clip: HTMLElement;
   clipLock: SVGElement;
+  /** The waveform behind the clip's label. */
+  wave: HTMLCanvasElement;
+  /** What the waveform belongs to: track and path; null if there is none to have. */
+  waveKey: string | null;
+  wavePeaks: Uint8Array | null;
+  waveBucketMs: number;
+  /** Nothing more to ask: the waveform is there, or there is none. */
+  waveSettled: boolean;
+  waveAsking: boolean;
+  waveAskedAt: number;
+  /** What the canvas shows now; drawn again only when this changes. */
+  waveSignature: string;
+  /** The clip on its lane as last laid out, in pixels. */
+  clipLeft: number;
+  clipWidth: number;
   clipName: HTMLElement;
   clipMeta: HTMLElement;
   clipStream: SVGElement;
@@ -1090,6 +1109,16 @@ function buildSlot(index: SlotIndex): SlotView {
     driftText: $('.drift', header),
     clip,
     clipLock: $<SVGElement>('.clip-lock', clip),
+    wave: $<HTMLCanvasElement>('.clip-wave', clip),
+    waveKey: null,
+    wavePeaks: null,
+    waveBucketMs: 0,
+    waveSettled: true,
+    waveAsking: false,
+    waveAskedAt: 0,
+    waveSignature: '',
+    clipLeft: 0,
+    clipWidth: 0,
     clipName: $('.clip-name', clip),
     clipMeta: $('.clip-meta', clip),
     clipStream: $<SVGElement>('.clip-stream', clip),
@@ -1282,6 +1311,8 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
   view.streamTag.hidden = !(slot.path !== null && slot.isStream);
   view.chooseFileButton.disabled = busy;
   view.chooseStreamButton.disabled = busy;
+  syncWaveform(view, slot);
+
   const main = current.master === view.index;
   const label = slot.name ?? numberLabel(view.index);
   setAttr(view.header, 'aria-label', label);
@@ -1317,18 +1348,118 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
   setText(view.driftText, `Aktuelle Abweichung: ${slot.driftMs === null ? '–' : formatMs(slot.driftMs)}`);
 }
 
+// ---- Waveforms in the clips ----
+
+/** How often a waveform that is still being worked out is asked for again. */
+const WAVE_POLL_MS = 1000;
+/** Drawn beyond both edges of the view, so that scrolling a little needs no new drawing. */
+const WAVE_MARGIN_PX = 300;
+/** The view counts as moved only in steps of this; see `WAVE_MARGIN_PX`. */
+const WAVE_STEP_PX = 150;
+
+/**
+ * Files have a waveform per audio track; streams and empty outputs have none,
+ * and nothing has one while waveforms are switched off in the settings.
+ */
+function waveKeyOf(slot: SlotState): string | null {
+  if (state?.showWaveform !== true) return null;
+  return slot.path !== null && !slot.isStream && slot.track !== null ? `${slot.track}\n${slot.path}` : null;
+}
+
+/** Asks for the waveform of what the output plays now, until it is there. */
+function syncWaveform(view: SlotView, slot: SlotState): void {
+  const key = waveKeyOf(slot);
+  if (key !== view.waveKey) {
+    view.waveKey = key;
+    view.wavePeaks = null;
+    view.waveSettled = key === null;
+    view.waveAskedAt = 0;
+  }
+  if (view.waveSettled || view.waveAsking || performance.now() - view.waveAskedAt < WAVE_POLL_MS) return;
+  view.waveAsking = true;
+  view.waveAskedAt = performance.now();
+  void backend
+    .getWaveform(view.index)
+    .then((wave) => {
+      // The output may play something else by now.
+      if (view.waveKey !== key) return;
+      if (wave.status === 'ready') {
+        view.wavePeaks = decodePeaks(wave.peaks);
+        view.waveBucketMs = wave.bucketMs;
+        view.waveSettled = true;
+        drawWave(view);
+      } else if (wave.status === 'none') {
+        view.waveSettled = true;
+      }
+    })
+    .catch(() => {
+      // Asked again with the next poll.
+    })
+    .finally(() => {
+      view.waveAsking = false;
+    });
+}
+
+/**
+ * Draws the part of the waveform that is in view. A whole clip can be far
+ * wider than a canvas may be, so the canvas covers only that part and moves
+ * along inside the clip.
+ */
+function drawWave(view: SlotView): void {
+  const canvas = view.wave;
+  const viewLeft = Math.floor(scroller.scrollLeft / WAVE_STEP_PX) * WAVE_STEP_PX;
+  const part =
+    view.wavePeaks === null || view.clip.hidden
+      ? null
+      : visiblePart(view.clipLeft, view.clipWidth, viewLeft, viewWidth + WAVE_STEP_PX, WAVE_MARGIN_PX);
+  if (part === null || view.wavePeaks === null) {
+    if (!canvas.hidden) canvas.hidden = true;
+    view.waveSignature = '';
+    return;
+  }
+  const height = view.clip.clientHeight;
+  const ratio = window.devicePixelRatio || 1;
+  const signature = [view.waveKey, scale, part.left, part.width, height, ratio].join('|');
+  if (signature === view.waveSignature) return;
+  view.waveSignature = signature;
+
+  canvas.hidden = false;
+  canvas.style.left = `${part.left}px`;
+  canvas.style.width = `${part.width}px`;
+  // Setting the size also clears the canvas.
+  canvas.width = Math.max(1, Math.round(part.width * ratio));
+  canvas.height = Math.max(1, Math.round(height * ratio));
+  const context = canvas.getContext('2d');
+  if (!context) return;
+  const heights = columnHeights(view.wavePeaks, view.waveBucketMs, part.left / scale, scale * ratio, canvas.width);
+  context.fillStyle = getComputedStyle(view.clip).color;
+  const middle = canvas.height / 2;
+  for (let column = 0; column < heights.length; column++) {
+    if (heights[column] === 0) continue;
+    // Even the quietest sound gets a line one can see.
+    const half = Math.max(heights[column] * middle * 0.92, ratio / 2);
+    context.fillRect(column, middle - half, 1, half * 2);
+  }
+}
+
 /** The clip of one output: where it sits on the lane and what it says. */
 function renderClip(view: SlotView, slot: SlotState, current: PlayerState, limitMs: number): void {
   const loaded = slot.path !== null;
   view.clip.hidden = !loaded;
   view.laneEmpty.hidden = loaded;
-  if (!loaded) return;
+  if (!loaded) {
+    drawWave(view);
+    return;
+  }
 
   const startMs = shownStartMs(view, slot);
   const box = clipBox({ start: msToSeconds(startMs), duration: slot.duration ?? totalDuration(current) }, layout());
   setStyle(view.clip, 'left', `${box.left.toFixed(2)}px`);
   // Never thinner than a handle one can still grab.
   setStyle(view.clip, 'width', `${Math.max(box.width, 6).toFixed(2)}px`);
+  view.clipLeft = box.left;
+  view.clipWidth = box.width;
+  drawWave(view);
 
   setText(view.clipName, sourceLabel(slot));
   view.clipStream.toggleAttribute('hidden', !slot.isStream);
@@ -1453,6 +1584,8 @@ function renderSource(current: PlayerState | null): void {
   );
   showVideoInput.disabled = current === null;
   if (current !== null && !showVideoPending) showVideoInput.checked = current.showVideo;
+  showWaveformInput.disabled = current === null;
+  if (current !== null && !showWaveformPending) showWaveformInput.checked = current.showWaveform;
   sourceBusy.hidden = progress === null;
   setAttr(picturePanel, 'aria-busy', String(progress !== null));
   if (current === null) return;
@@ -1519,6 +1652,17 @@ showVideoInput.addEventListener('change', () => {
   showVideoPending = true;
   void run(() => backend.setShowVideo(show)).finally(() => {
     showVideoPending = false;
+    render();
+  });
+});
+
+/** As `showVideoPending`, for the waveform setting. */
+let showWaveformPending = false;
+showWaveformInput.addEventListener('change', () => {
+  const show = showWaveformInput.checked;
+  showWaveformPending = true;
+  void run(() => backend.setShowWaveform(show)).finally(() => {
+    showWaveformPending = false;
     render();
   });
 });
@@ -1658,6 +1802,7 @@ if (backend.isDesktop) {
   remotePanel.hidden = false;
   // The picture only exists on the machine the app runs on.
   pictureSetting.hidden = false;
+  waveformSetting.hidden = false;
   remoteInput.addEventListener('change', () => {
     const enabled = remoteInput.checked;
     void updateRemote(() => backend.setRemote(enabled));

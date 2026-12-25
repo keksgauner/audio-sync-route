@@ -4,7 +4,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
-import type { DirListing, OutputDevice, PlayerState, RemoteInfo } from './types.ts';
+import type { DirListing, OutputDevice, PlayerState, RemoteInfo, WaveformState } from './types.ts';
 
 /** Position of an output in `PlayerState.slots`. */
 export type SlotIndex = number;
@@ -137,6 +137,11 @@ export function removeSlot(slot: SlotIndex): Promise<PlayerState> {
   return call('remove_slot', { slot }, { method: 'DELETE', path: `/api/slots/${slot}` });
 }
 
+/** The waveform of what an output plays, for its clip. Worked out in the background. */
+export function getWaveform(slot: SlotIndex): Promise<WaveformState> {
+  return call('get_waveform', { slot }, { method: 'GET', path: `/api/slots/${slot}/waveform` });
+}
+
 /** Makes an output the main one: it sets the clock and shows the picture. */
 export function setMaster(slot: SlotIndex): Promise<PlayerState> {
   return call('set_master', { slot }, { method: 'PUT', path: '/api/master', body: { slot } });
@@ -150,6 +155,11 @@ export function setSlotName(slot: SlotIndex, name: string): Promise<PlayerState>
 /** Puts an output at another place; those in between move over. */
 export function moveSlot(slot: SlotIndex, to: SlotIndex): Promise<PlayerState> {
   return call('move_slot', { slot, to }, { method: 'POST', path: `/api/slots/${slot}/move`, body: { to } });
+}
+
+/** Switches the waveforms in the clips on or off. The desktop app remembers the choice. */
+export function setShowWaveform(show: boolean): Promise<PlayerState> {
+  return call('set_show_waveform', { show }, { method: 'PUT', path: '/api/waveform', body: { show } });
 }
 
 /** Shows or hides the film's picture. The desktop app remembers the choice. */

@@ -22,6 +22,7 @@ use crate::mpv::protocol::{
 use crate::setup::{OutputSetup, Setup};
 use crate::source::Source;
 use crate::sync::{Correction, SEEK_LEAD, correction, follower_active, follower_target};
+use crate::waveform::{WaveformState, Waveforms};
 
 /// The output that is the main one until another is chosen: it sets the
 /// clock and shows the picture.
@@ -282,6 +283,8 @@ pub struct PlayerState {
     /// The main output plays a live stream: no fixed end, `duration` grows.
     pub live: bool,
     pub show_video: bool,
+    /// Whether the clips show the waveform of their audio track.
+    pub show_waveform: bool,
     /// Something the user should know, e.g. that the player window was closed.
     pub notice: Option<String>,
 }
@@ -292,6 +295,7 @@ struct Inner {
     /// Place of the main output in `slots`.
     master: usize,
     show_video: bool,
+    show_waveform: bool,
     playing: bool,
     position: f64,
     notice: Option<String>,
@@ -795,6 +799,7 @@ impl Inner {
             duration: self.slots[self.master].duration.unwrap_or(0.0),
             live: self.slots[self.master].live,
             show_video: self.show_video,
+            show_waveform: self.show_waveform,
             notice: self.notice.clone(),
         }
     }
@@ -806,6 +811,10 @@ pub struct Player {
     /// for a file or stream that is still loading.
     snapshot: Arc<Mutex<PlayerState>>,
     stop: Arc<AtomicBool>,
+    /// The mpv executable, kept here so that asking for a waveform never
+    /// waits for a source that is still loading.
+    binary: PathBuf,
+    waveforms: Waveforms,
 }
 
 fn publish(snapshot: &Mutex<PlayerState>, state: PlayerState) {
@@ -819,11 +828,14 @@ fn lock(inner: &Mutex<Inner>) -> MutexGuard<'_, Inner> {
 
 impl Player {
     pub fn new(options: MpvOptions) -> Result<Self> {
+        let binary = options.binary.clone();
         let inner = Arc::new(Mutex::new(Inner {
             options,
             slots: (0..MIN_SLOTS).map(|_| Slot::new()).collect(),
             master: MASTER,
             show_video: true,
+            // Working it out costs time and a pass through the whole file.
+            show_waveform: false,
             playing: false,
             position: 0.0,
             notice: None,
@@ -847,6 +859,8 @@ impl Player {
             inner,
             snapshot,
             stop,
+            binary,
+            waveforms: Waveforms::default(),
         })
     }
 
@@ -1202,6 +1216,14 @@ impl Player {
         lock(&self.inner).options.video_window = window;
     }
 
+    /// Switches the waveforms in the clips on or off. Off, none is worked out.
+    pub fn set_show_waveform(&self, show: bool) -> Result<PlayerState> {
+        self.with(|inner| {
+            inner.show_waveform = show;
+            Ok(())
+        })
+    }
+
     pub fn set_show_video(&self, show: bool) -> Result<PlayerState> {
         self.with(|inner| {
             inner.show_video = show;
@@ -1282,8 +1304,30 @@ impl Player {
     }
 
     /// Ends the sync thread and closes both mpv instances.
+    /// Where waveforms are kept between sessions.
+    pub fn set_cache_dir(&self, dir: PathBuf) {
+        self.waveforms.set_cache_dir(dir);
+    }
+
+    /// The waveform of what an output plays, for its clip on the timeline.
+    /// Worked out in the background: `Pending` until it is there. Streams
+    /// have none, and neither has anything while waveforms are switched off.
+    pub fn waveform(&self, slot: usize) -> Result<WaveformState> {
+        let state = self.state();
+        let output = state.slots.get(slot).ok_or(AppError::BadSlot(slot))?;
+        if !state.show_waveform {
+            return Ok(WaveformState::None);
+        }
+        let (Some(path), Some(track), false) = (&output.path, output.track, output.is_stream)
+        else {
+            return Ok(WaveformState::None);
+        };
+        Ok(self.waveforms.get(&self.binary, Path::new(path), track))
+    }
+
     pub fn shutdown(&self) {
         self.stop.store(true, Ordering::Relaxed);
+        self.waveforms.stop();
         let mut inner = lock(&self.inner);
         for slot in &mut inner.slots {
             slot.unload();

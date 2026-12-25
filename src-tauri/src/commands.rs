@@ -14,6 +14,7 @@ use crate::picture;
 use crate::player::{Player, PlayerState};
 use crate::settings::Settings;
 use crate::setup::Setup;
+use crate::waveform::WaveformState;
 
 type Shared<'a> = State<'a, Arc<Player>>;
 
@@ -102,6 +103,12 @@ pub async fn set_slot_name(player: Shared<'_>, slot: usize, name: String) -> Res
     blocking(&player, move |p| p.set_name(slot, &name)).await
 }
 
+/// The waveform of what an output plays; see `Player::waveform`.
+#[tauri::command]
+pub fn get_waveform(player: Shared<'_>, slot: usize) -> Result<WaveformState> {
+    player.waveform(slot)
+}
+
 /// Saves the outputs as they are now to the file the user chose: names,
 /// devices, volume, starts and sources. Gives the path written.
 #[tauri::command]
@@ -129,6 +136,17 @@ pub async fn load_setup(player: Shared<'_>, path: String) -> Result<PlayerState>
 pub async fn set_show_video(app: AppHandle, player: Shared<'_>, show: bool) -> Result<PlayerState> {
     let state = blocking(&player, move |p| p.set_show_video(show)).await?;
     remember(&app, |settings| settings.show_video = show)?;
+    Ok(state)
+}
+
+#[tauri::command]
+pub async fn set_show_waveform(
+    app: AppHandle,
+    player: Shared<'_>,
+    show: bool,
+) -> Result<PlayerState> {
+    let state = blocking(&player, move |p| p.set_show_waveform(show)).await?;
+    remember(&app, |settings| settings.show_waveform = show)?;
     Ok(state)
 }
 

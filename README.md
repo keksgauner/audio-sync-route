@@ -37,6 +37,8 @@ For Linux and Windows. The app's interface is in German.
 - A start position per output on a timeline, like in a video editor: drag the clip or
   type the offset, in case a device sounds a little early or late, as Bluetooth
   headphones do.
+- Waveforms: switched on in the settings, the clips show the waveform of their audio
+  track, which helps to line them up.
 - Volume and mute per output, and a separate file or stream per output, for languages
   that come as separate files.
 

@@ -10,7 +10,13 @@ export interface SlotState { name: string | null; path: string | null; fileName:
  * `master`: place of the main output in `slots`; it sets the clock and shows the picture.
  * `live`: the main output plays a live stream without a fixed end; `duration` keeps growing then.
  */
-export interface PlayerState { slots: SlotState[]; master: number; playing: boolean; position: number; duration: number; live: boolean; showVideo: boolean; notice: string | null }
+export interface PlayerState { slots: SlotState[]; master: number; playing: boolean; position: number; duration: number; live: boolean; showVideo: boolean; showWaveform: boolean; notice: string | null }
 export interface DirEntry { name: string; path: string; isDir: boolean }
 export interface DirListing { path: string; parent: string | null; entries: DirEntry[] }
 export interface RemoteInfo { enabled: boolean; address: string; port: number; addresses: string[]; urls: string[]; error: string | null }
+/**
+ * The waveform of what an output plays. `none`: there is none (a stream, nothing
+ * loaded). `pending`: being worked out, ask again. `ready`: `peaks` is base64 of
+ * one byte per piece of `bucketMs`, 0 silent to 255 full.
+ */
+export type WaveformState = { status: 'none' | 'pending' } | { status: 'ready'; bucketMs: number; peaks: string };

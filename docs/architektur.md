@@ -53,8 +53,20 @@ Oberfläche (src/, TypeScript)          gleiche Oberfläche im Browser
 | `http.rs` | REST-Schnittstelle und Auslieferung der Oberfläche ins Netzwerk. |
 | `files.rs` | Ordnerlisten für die Fernbedienung. |
 | `settings.rs` | Dauerhafte Einstellungen. |
+| `waveform.rs` | Wellenformen für die Clips: berechnen, im Speicher halten, im Cache ablegen. |
 | `setup.rs` | Projektdatei: der Aufbau der Ausgaben, gespeichert in eine Datei und daraus geladen (die zwei Knöpfe neben „Öffnen“). |
 | `error.rs` | Fehlertyp mit den Meldungen für den Anwender. |
+
+## Wellenform in den Clips
+
+Ist die Wellenform in den Einstellungen eingeschaltet (`show_waveform` in
+`settings.json`, am Anfang aus), zeigt jeder Clip die Wellenform seiner Datei und Tonspur.
+`waveform.rs` lässt dafür ein eigenes mpv die Tonspur so schnell wie möglich in eine
+kleine Rohdatei schreiben (`--ao=pcm`, mono, 8 kHz, 8 Bit) und merkt sich je 25 ms den
+lautesten Wert. Ein Film von anderthalb Stunden braucht etwa zwanzig Sekunden; deshalb
+läuft das im Hintergrund, eine Datei nach der anderen, und das Ergebnis liegt danach im
+Cache-Ordner der App. Die Oberfläche fragt, bis die Wellenform da ist, und zeichnet nur
+den sichtbaren Teil des Clips. Streams haben keine Wellenform.
 
 ## Bild im Fenster
 

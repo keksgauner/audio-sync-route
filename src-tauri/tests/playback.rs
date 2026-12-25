@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use audio_sync_route_lib::error::AppError;
 use audio_sync_route_lib::player::{FOLLOWER, MASTER, MpvOptions, Player, PlayerState};
+use audio_sync_route_lib::waveform::WaveformState;
 
 /// Sync quality we expect once playback has settled, in ms.
 const TOLERANCE_MS: f64 = 30.0;
@@ -408,6 +409,59 @@ fn another_output_becomes_the_main_one_while_playing() {
     let state = wait_for(&player, Duration::from_secs(6), |s| s.playing && in_sync(s));
     assert!(state.playing && in_sync(&state), "{:?}", drifts(&state));
     let _ = std::fs::remove_file(film);
+}
+
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
+fn a_loaded_file_gets_a_waveform_and_keeps_it_in_the_cache() {
+    let film = film("wave");
+    let cache = stream_dir("wave-cache");
+    let player = Player::new(options()).unwrap();
+    player.set_cache_dir(cache.clone());
+    assert_eq!(player.waveform(MASTER).unwrap(), WaveformState::None);
+    player.load(MASTER, &film).unwrap();
+    // Off until asked for: nothing is worked out.
+    assert!(!player.state().show_waveform);
+    assert_eq!(player.waveform(MASTER).unwrap(), WaveformState::None);
+    assert!(player.set_show_waveform(true).unwrap().show_waveform);
+
+    let wait = |player: &Player| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let state = player.waveform(MASTER).unwrap();
+            if state != WaveformState::Pending || Instant::now() > deadline {
+                return state;
+            }
+            sleep(Duration::from_millis(50));
+        }
+    };
+    let WaveformState::Ready { bucket_ms, peaks } = wait(&player) else {
+        panic!("no waveform for the film");
+    };
+    assert_eq!(bucket_ms, 25);
+    // 30 s in pieces of 25 ms are 1200 peaks, four base64 letters for three.
+    let count = peaks.len() / 4 * 3;
+    assert!((1150..=1250).contains(&count), "{count} peaks");
+    // A steady tone: loud throughout, so not the letter for silence everywhere.
+    assert!(peaks.bytes().filter(|letter| *letter != b'A').count() > peaks.len() / 2);
+    assert!(matches!(player.waveform(9), Err(AppError::BadSlot(9))));
+
+    // A second app finds it in the cache, without mpv.
+    let files: Vec<_> = std::fs::read_dir(&cache).unwrap().flatten().collect();
+    assert_eq!(files.len(), 1, "one cache file and no leftovers: {files:?}");
+    let other = Player::new(options()).unwrap();
+    other.set_cache_dir(cache.clone());
+    other.set_show_waveform(true).unwrap();
+    other.load(MASTER, &film).unwrap();
+    assert_eq!(
+        wait(&other),
+        WaveformState::Ready {
+            bucket_ms,
+            peaks: peaks.clone()
+        }
+    );
+    let _ = std::fs::remove_file(film);
+    let _ = std::fs::remove_dir_all(cache);
 }
 
 #[test]

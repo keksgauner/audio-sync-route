@@ -31,7 +31,8 @@ Pfade werden nie fest eingetragen, sondern über die Pfad-Schnittstelle von Taur
 | Cache (z. B. berechnete Wellenformen) | `~/.cache/de.keksgauner.audiosyncroute/` | `%LOCALAPPDATA%\de.keksgauner.audiosyncroute\` |
 | Protokolle | im Datenverzeichnis unter `logs/` | im Datenverzeichnis unter `logs\` |
 
-- Der Cache darf jederzeit gelöscht werden; die App baut ihn neu auf.
+- Der Cache darf jederzeit gelöscht werden; die App baut ihn neu auf. Wellenformen
+  liegen dort unter `waveforms/`, eine Datei je Quelle und Tonspur.
 - Die App schreibt nichts in ihr Installationsverzeichnis.
 
 ## Projektdateien

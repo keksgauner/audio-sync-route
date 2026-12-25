@@ -197,6 +197,7 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
     match (request.method, segments) {
         ("GET", ["state"]) => to_json(player.state()),
         ("GET", ["devices"]) => to_json(player.devices()?),
+        ("GET", ["slots", slot, "waveform"]) => to_json(player.waveform(slot_index(slot)?)?),
         ("POST", ["devices", "test"]) => {
             let body = parse_body(request.body)?;
             let melody = body.get("melody").and_then(Value::as_u64).unwrap_or(0);
@@ -261,6 +262,9 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
                 return Err(missing("slot"));
             }
             to_json(player.set_master(slot as usize)?)
+        }
+        ("PUT", ["waveform"]) => {
+            to_json(player.set_show_waveform(flag(&parse_body(request.body)?, "show")?)?)
         }
         ("PUT", ["video"]) => {
             to_json(player.set_show_video(flag(&parse_body(request.body)?, "show")?)?)
@@ -630,6 +634,25 @@ mod tests {
         assert!(state["slots"][1]["driftMs"].is_null());
         assert_eq!(state["slots"][1]["device"], "auto");
         assert!(state["slots"][0]["fileName"].is_null());
+    }
+
+    #[test]
+    fn waveforms_are_off_until_switched_on() {
+        let player = player();
+        assert_eq!(
+            call(&player, "GET", "/api/state", "").1["showWaveform"],
+            false
+        );
+        let (status, state) = call(&player, "PUT", "/api/waveform", r#"{"show":true}"#);
+        assert_eq!((status, &state["showWaveform"]), (200, &json!(true)));
+        assert_eq!(
+            call(&player, "PUT", "/api/waveform", r#"{"show":"ja"}"#).0,
+            400
+        );
+        // Nothing is loaded, so there is no waveform to have.
+        let (status, wave) = call(&player, "GET", "/api/slots/0/waveform", "");
+        assert_eq!((status, &wave), (200, &json!({ "status": "none" })));
+        assert_eq!(call(&player, "GET", "/api/slots/9/waveform", "").0, 404);
     }
 
     #[test]

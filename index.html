@@ -118,6 +118,12 @@
           <p class="hint">Das Feld für das Bild steht über den Ausgaben, auch bevor etwas geladen ist.</p>
         </section>
 
+        <section id="waveform-setting" class="panel setting" aria-labelledby="waveform-title" hidden>
+          <h3 id="waveform-title">Wellenform</h3>
+          <label class="check"><input id="show-waveform" type="checkbox" disabled /> Wellenform in den Clips anzeigen</label>
+          <p class="hint">Zeigt in jedem Clip, wo es laut und leise ist. Das hilft beim Ausrichten. Bei einem langen Film dauert die Berechnung beim ersten Mal etwa eine halbe Minute.</p>
+        </section>
+
         <section class="panel setting" aria-labelledby="remote-title">
           <h3 id="remote-title">Fernbedienung im Netzwerk</h3>
           <div id="remote-panel" hidden>
@@ -283,6 +289,8 @@
       <div class="lane">
         <p class="lane-empty">Keine Quelle</p>
         <div class="clip" hidden>
+          <!-- The waveform; only the part in view is drawn. -->
+          <canvas class="clip-wave" aria-hidden="true"></canvas>
           <span class="clip-text">
             <svg class="icon icon-small clip-lock" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7 10V8a5 5 0 0 1 10 0v2h1.2c.4 0 .8.4.8.8v8.4c0 .4-.4.8-.8.8H5.8c-.4 0-.8-.4-.8-.8v-8.4c0-.4.4-.8.8-.8zm2.2 0h5.6V8a2.8 2.8 0 0 0-5.6 0z" /></svg>
             <svg class="icon icon-small icon-line clip-stream" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none" /><path d="M8.6 8.6a4.8 4.8 0 0 0 0 6.8M15.4 8.6a4.8 4.8 0 0 1 0 6.8M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8" /></svg>

@@ -9,6 +9,7 @@ pub mod settings;
 pub mod setup;
 pub mod source;
 pub mod sync;
+pub mod waveform;
 
 use std::sync::Arc;
 
@@ -46,9 +47,11 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::move_slot,
             commands::set_master,
             commands::set_slot_name,
+            commands::get_waveform,
             commands::save_setup,
             commands::load_setup,
             commands::set_show_video,
+            commands::set_show_waveform,
             commands::play,
             commands::pause,
             commands::stop,
@@ -79,6 +82,12 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             let remote = Arc::new(Remote::new(Arc::clone(&player), assets, endpoint));
             if settings.remote_enabled {
                 remote.set_enabled(true);
+            }
+            if let Ok(dir) = app.path().app_cache_dir() {
+                player.set_cache_dir(dir.join("waveforms"));
+            }
+            if settings.show_waveform {
+                let _ = player.set_show_waveform(true);
             }
             if !settings.show_video {
                 // Nothing is loaded yet, so this only sets the choice.

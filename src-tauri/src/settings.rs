@@ -18,6 +18,8 @@ pub struct Settings {
     pub remote_port: u16,
     /// Whether a film's picture is shown.
     pub show_video: bool,
+    /// Whether the clips show the waveform of their audio track.
+    pub show_waveform: bool,
 }
 
 impl Default for Settings {
@@ -28,6 +30,7 @@ impl Default for Settings {
             remote_address: "0.0.0.0".to_string(),
             remote_port: 7420,
             show_video: true,
+            show_waveform: false,
         }
     }
 }
@@ -99,6 +102,7 @@ mod tests {
         let defaults = Settings::default();
         assert!(!defaults.remote_enabled);
         assert!(defaults.show_video);
+        assert!(!defaults.show_waveform);
         // A file from before the picture setting existed keeps the picture on.
         let dir = scratch("older");
         fs::create_dir_all(&dir).unwrap();
