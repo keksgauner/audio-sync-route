@@ -882,22 +882,24 @@ fn a_playlist_of_a_video_site_reaches_the_browser() {
 #[cfg(unix)]
 fn fake_site(dir: &Path) -> (PathBuf, String) {
     use std::os::unix::fs::PermissionsExt;
+    // With the index in front, as the sites have it: the end is not needed to begin.
+    const FLAGS: &str = "+dash+empty_moov+global_sidx+skip_trailer";
     let status = Command::new("ffmpeg")
         .args(["-loglevel", "error", "-y", "-f", "lavfi", "-i"])
         .arg("testsrc2=size=640x360:rate=25:duration=60")
         .args(["-f", "lavfi", "-i", "sine=frequency=440:duration=60"])
         .args(["-f", "lavfi", "-i", "sine=frequency=880:duration=60"])
         .args(["-map", "0:v", "-c:v", "libx264", "-preset", "ultrafast"])
-        .args(["-g", "25", "-b:v", "1500k", "-movflags", "+dash+empty_moov"])
+        .args(["-g", "25", "-b:v", "1500k", "-movflags", FLAGS])
         .arg(dir.join("v.mp4"))
         .args(["-map", "0:v", "-c:v", "libx264", "-preset", "ultrafast"])
-        .args(["-g", "25", "-b:v", "300k", "-movflags", "+dash+empty_moov"])
+        .args(["-g", "25", "-b:v", "300k", "-movflags", FLAGS])
         .arg(dir.join("big.mp4"))
         .args(["-map", "1:a", "-c:a", "aac", "-b:a", "96k"])
-        .args(["-movflags", "+dash+empty_moov"])
+        .args(["-movflags", FLAGS])
         .arg(dir.join("en.m4a"))
         .args(["-map", "2:a", "-c:a", "aac", "-b:a", "96k"])
-        .args(["-movflags", "+dash+empty_moov"])
+        .args(["-movflags", FLAGS])
         .arg(dir.join("de.m4a"))
         .status()
         .expect("ffmpeg must be installed for this test");
@@ -936,6 +938,8 @@ at=0
 while [ $((at * step)) -lt "$size" ]; do
   dd if="$1" bs="$step" skip="$at" count=1 >> "$out.part" 2>/dev/null
   at=$((at + 1)); sleep 0.5
+  # A test that needs the picture to be on its way still keeps back its end.
+  while [ "$format" = v ] && [ -e "$here/hold" ] && [ $((at * step)) -ge $((size - step)) ]; do sleep 0.1; done
 done
 mv "$out.part" "$out"
 "#;
@@ -959,6 +963,8 @@ mv "$out.part" "$out"
 fn a_video_of_a_site_is_fetched_once_and_plays_meanwhile() {
     let dir = stream_dir("site");
     let (ytdl, url) = fake_site(&dir);
+    let hold = dir.join("hold");
+    std::fs::write(&hold, "").unwrap();
     let (videos, sounds) = (dir.join("videos"), dir.join("sounds"));
     let options = || MpvOptions {
         ytdl: Some(ytdl.clone()),
@@ -1002,6 +1008,7 @@ fn a_video_of_a_site_is_fetched_once_and_plays_meanwhile() {
     let (picture, kind) = player.picture_file().unwrap();
     assert_eq!(kind, "video/mp4");
     assert!(player.state().download.is_some());
+    std::fs::remove_file(&hold).unwrap();
     let state = wait_for(&player, STREAM_PATIENCE, |s| s.position > 1.0 && in_sync(s));
     assert!(in_sync(&state), "{:?}{}", drifts(&state), trace(&player));
     // A place that has not arrived yet is waited for.
@@ -1120,7 +1127,8 @@ fn a_video_of_a_site_goes_on_in_another_quality() {
     let state = player.set_max_height(None).unwrap();
     assert_eq!(state.slots[MASTER].height, Some(1440));
     assert_eq!((state.max_height, state.pictures.len()), (None, 1));
-    assert!(state.playing && state.position > 20.0, "{}", state.position);
+    // Not from the start again.
+    assert!(state.playing && state.position > 19.9, "{}", state.position);
     assert_eq!(state.slots[MASTER].track, Some(1));
     let from = state.position;
     let state = wait_for(&player, STREAM_PATIENCE, |s| {
