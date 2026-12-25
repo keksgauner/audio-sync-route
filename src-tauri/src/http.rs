@@ -789,7 +789,8 @@ mod tests {
 
     #[test]
     fn folders_are_listed_with_decoded_paths() {
-        let dir = std::env::temp_dir().join(format!("audioroute-http {}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("audio-sync-route-http {}", std::process::id()));
         std::fs::create_dir_all(dir.join("Filme")).unwrap();
         let encoded = dir
             .display()

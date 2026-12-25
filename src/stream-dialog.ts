@@ -4,7 +4,7 @@
 import { parseAddresses } from './sources.ts';
 
 /** Where the addresses entered last are kept, to offer them again. */
-const STORAGE_KEY = 'audioroute.streamAddresses';
+const STORAGE_KEY = 'audiosyncroute.streamAddresses';
 
 const NOT_AN_ADDRESS = 'Das ist keine Stream-Adresse.';
 

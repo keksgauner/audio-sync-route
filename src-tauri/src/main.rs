@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    audioroute_lib::run()
+    audio_sync_route_lib::run()
 }

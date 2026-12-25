@@ -1,5 +1,5 @@
 {
-  "name": "audioroute",
+  "name": "audio-sync-route",
   "private": true,
   "version": "0.2.0",
   "type": "module",

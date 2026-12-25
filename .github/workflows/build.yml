@@ -56,7 +56,7 @@ jobs:
       - name: Installer als Artefakt hochladen
         uses: actions/upload-artifact@v7
         with:
-          name: audioroute-${{ matrix.name }}
+          name: audio-sync-route-${{ matrix.name }}
           if-no-files-found: error
           path: |
             src-tauri/target/release/bundle/deb/*.deb

@@ -7,8 +7,8 @@ use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use audioroute_lib::error::AppError;
-use audioroute_lib::player::{FOLLOWER, MASTER, MpvOptions, Player, PlayerState};
+use audio_sync_route_lib::error::AppError;
+use audio_sync_route_lib::player::{FOLLOWER, MASTER, MpvOptions, Player, PlayerState};
 
 /// Sync quality we expect once playback has settled, in ms.
 const TOLERANCE_MS: f64 = 30.0;
@@ -26,7 +26,10 @@ fn options() -> MpvOptions {
 
 /// A 30 s film with a picture, a German AAC track and an English AC3 track.
 fn film(name: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!("audioroute-{}-{name}.mkv", std::process::id()));
+    let path = std::env::temp_dir().join(format!(
+        "audio-sync-route-{}-{name}.mkv",
+        std::process::id()
+    ));
     let status = Command::new("ffmpeg")
         .args(["-loglevel", "error", "-y"])
         .args([
@@ -55,7 +58,7 @@ fn film(name: &str) -> PathBuf {
 
 /// A folder for one test's stream files.
 fn stream_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("audioroute-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("audio-sync-route-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -443,14 +446,17 @@ fn settings_survive_and_bad_input_is_rejected() {
 #[ignore = "needs mpv and ffmpeg"]
 fn unreadable_and_silent_files_are_reported() {
     let player = Player::new(options()).unwrap();
-    let missing = std::env::temp_dir().join("audioroute-gibt-es-nicht.mkv");
+    let missing = std::env::temp_dir().join("audio-sync-route-gibt-es-nicht.mkv");
     assert!(matches!(
         player.load(MASTER, &missing),
         Err(AppError::Unreadable(_))
     ));
     assert!(matches!(player.play(), Err(AppError::NothingLoaded)));
 
-    let silent = std::env::temp_dir().join(format!("audioroute-{}-silent.mkv", std::process::id()));
+    let silent = std::env::temp_dir().join(format!(
+        "audio-sync-route-{}-silent.mkv",
+        std::process::id()
+    ));
     let status = Command::new("ffmpeg")
         .args([
             "-loglevel",
