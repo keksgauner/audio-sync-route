@@ -28,6 +28,7 @@ Pfade werden nie fest eingetragen, sondern über die Pfad-Schnittstelle von Taur
 | Daten | Linux | Windows |
 | --- | --- | --- |
 | Einstellungen (`settings.json`) | `~/.config/de.keksgauner.audiosyncroute/` | `%APPDATA%\de.keksgauner.audiosyncroute\` |
+| Zertifikat der Fernbedienung samt Schlüssel (`remote-certificate.json`) | wie Einstellungen | wie Einstellungen |
 | Cache (z. B. berechnete Wellenformen) | `~/.cache/de.keksgauner.audiosyncroute/` | `%LOCALAPPDATA%\de.keksgauner.audiosyncroute\` |
 | Protokolle | im Datenverzeichnis unter `logs/` | im Datenverzeichnis unter `logs\` |
 

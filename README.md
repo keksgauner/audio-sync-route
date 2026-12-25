@@ -61,7 +61,8 @@ chosen at the top of the settings (“Sprache / Language”).
   "More" if only the browser should play it; the output shows how many are linked. Works with files, not with streams.
 - Remote control: if you switch it on in the settings, the app can be operated from a
   phone or another computer on the same network, in the browser. Address and port can
-  be chosen. There is no login, so it is off until you switch it on.
+  be chosen. It is off until you switch it on. A login and encryption (HTTPS)
+  are optional; without the login, whoever reaches the address can control playback.
 
 ## Streams
 

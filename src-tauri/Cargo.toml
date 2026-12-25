@@ -26,6 +26,11 @@ serde_json = "1"
 thiserror = "2"
 tiny_http = "0.12"
 ctrlc = { version = "3", features = ["termination"] }
+tokio = { version = "1", default-features = false, features = ["net", "rt", "time", "io-util", "sync"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pem"] }
+argon2 = "0.6.0"
+base64 = "0.23.1"
 
 # The picture area inside the window is a native GTK widget. Tauri uses the
 # same crates on Linux, so nothing new is pulled in.

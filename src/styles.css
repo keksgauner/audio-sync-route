@@ -126,6 +126,23 @@ main {
   flex-wrap: wrap;
 }
 
+/* Shown in the header while the app cannot be reached. */
+.connection {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--alert);
+  border-radius: 999px;
+  background: var(--alert-bg);
+  color: var(--alert);
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.connection-since { font-variant-numeric: tabular-nums; }
+
 /* ---- The three ways to open something, and what is loaded ---- */
 
 /* In the header, at the right beside the settings: what is loaded, then the
@@ -629,6 +646,7 @@ summary:hover::before { border-color: var(--accent); }
 .endpoint label { color: var(--muted); }
 .endpoint select { margin-right: 10px; max-width: 100%; }
 #remote-port { width: 10ch; }
+#login-form input { width: 12em; padding: 6px 12px; margin-right: 10px; }
 .urls { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; }
 .urls a {
   font-family: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace;
@@ -641,7 +659,7 @@ summary:hover::before { border-color: var(--accent); }
 
 /* ---- Controls ---- */
 
-button, select, textarea, input[type="number"], input[type="text"] {
+button, select, textarea, input[type="number"], input[type="text"], input[type="password"] {
   font: inherit;
   color: inherit;
   background: var(--panel);
@@ -789,6 +807,9 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   header { padding: 6px 12px; }
   /* The folder says enough where the app's name needs the room. */
   .open-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* Little room: the lost connection takes the place of the app's name, and its sign and time say enough. */
+  header:has(.connection:not([hidden])) .app-name { display: none; }
+  .connection-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   main { padding: 12px 12px 24px; }
 
   button { padding: 9px 12px; }

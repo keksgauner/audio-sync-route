@@ -12,7 +12,15 @@ eine bestimmte Adresse des Rechners oder „Nur dieser Rechner“; der Port ist 
 kein anderer gewählt ist (möglich sind 1024 bis 65535).
 Die Einstellung bleibt über Neustarts erhalten.
 
-**Es gibt keine Anmeldung.** Wer den Port erreicht, kann die Wiedergabe steuern und
+**HTTPS** ist freiwillig. Die App stellt sich das Zertifikat selbst aus, deshalb warnt jeder
+Browser beim ersten Öffnen; `curl` braucht `-k`. Wer dann noch `http://` aufruft, wird
+umgeleitet.
+
+**Die Anmeldung** ist ebenfalls freiwillig (HTTP Basic, `curl -u name:passwort`). Ist sie an,
+antwortet alles ohne gültige Anmeldung mit 401. Ohne HTTPS geht das Passwort
+unverschlüsselt durchs Netzwerk.
+
+**Ohne Anmeldung gilt:** Wer den Port erreicht, kann die Wiedergabe steuern und
 Ordnerinhalte (Ordner und Mediendateien, keine Dateiinhalte) auflisten. Deshalb ist die
 Schnittstelle standardmäßig aus. Nur in Netzwerken einschalten, denen du vertraust, und
 den Port nicht ins Internet weiterleiten.
@@ -31,7 +39,7 @@ im Browser ausgehen. Skripte und `curl` sind davon nicht betroffen.
 - Fast alle Aufrufe antworten mit dem vollständigen Zustand (siehe unten).
 - Fehler kommen mit passendem Statuscode und `{"error": "Text"}`, der Text in der
   Sprache der App (`language` im Zustand):
-  400 fehlerhafte Eingabe, 403 fremde Webseite, 404 unbekannte Adresse oder Ausgabe,
+  400 fehlerhafte Eingabe, 401 Anmeldung fehlt oder ist falsch (ohne Text), 403 fremde Webseite, 404 unbekannte Adresse oder Ausgabe,
   422 nicht ausführbar (z. B. keine Datei geladen), 500 Problem mit mpv.
 
 ## Aufrufe

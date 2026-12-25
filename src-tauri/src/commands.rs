@@ -10,6 +10,7 @@ use crate::error::{AppError, Result};
 use crate::files::{self, DirListing};
 use crate::http::{Endpoint, Remote, RemoteInfo};
 use crate::lang::Lang;
+use crate::login::Login;
 use crate::mpv::protocol::OutputDevice;
 use crate::picture;
 use crate::player::{Player, PlayerState};
@@ -267,11 +268,51 @@ pub async fn set_remote_endpoint(
     address: String,
     port: u32,
 ) -> Result<RemoteInfo> {
-    let info = remote.set_endpoint(Endpoint::parse(&address, port)?);
+    let endpoint = Endpoint::parse(&address, port)?.with_https(remote.info().https);
+    let info = remote.set_endpoint(endpoint);
     // What is saved is what applies now, which is the old choice if the new one failed.
     remember(&app, |settings| {
         settings.remote_address = info.address.clone();
         settings.remote_port = info.port;
+    })?;
+    Ok(info)
+}
+
+/// Switches the encryption of the remote control on or off and remembers it.
+#[tauri::command]
+pub async fn set_remote_https(
+    app: AppHandle,
+    remote: State<'_, Arc<Remote>>,
+    https: bool,
+) -> Result<RemoteInfo> {
+    let info = remote.set_https(https);
+    remember(&app, |settings| settings.remote_https = info.https)?;
+    Ok(info)
+}
+
+/// Switches the login of the remote control on or off. With a password, name
+/// and password are set anew; without one those set before apply again.
+#[tauri::command]
+pub async fn set_remote_login(
+    app: AppHandle,
+    remote: State<'_, Arc<Remote>>,
+    enabled: bool,
+    user: Option<String>,
+    password: Option<String>,
+) -> Result<RemoteInfo> {
+    let mut login = match password {
+        Some(password) => Login::new(user.as_deref().unwrap_or_default(), &password)?,
+        None => remote.login(),
+    };
+    if enabled && !login.is_set() {
+        return Err(AppError::BadLogin);
+    }
+    login.enabled = enabled;
+    let info = remote.set_login(login.clone());
+    remember(&app, |settings| {
+        settings.remote_login = login.enabled;
+        settings.remote_user = login.user;
+        settings.remote_password_hash = login.password_hash;
     })?;
     Ok(info)
 }

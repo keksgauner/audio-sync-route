@@ -51,6 +51,8 @@ Oberfläche (src/, TypeScript)          gleiche Oberfläche im Browser
 | `picture.rs` | Das Bildfenster im App-Fenster, in das mpv zeichnet. |
 | `commands.rs` | Tauri-Commands, dünne Schicht. |
 | `http.rs` | REST-Schnittstelle und Auslieferung der Oberfläche ins Netzwerk. |
+| `login.rs` | Die freiwillige Anmeldung der Fernbedienung. |
+| `tls.rs` | HTTPS für die Fernbedienung: Zertifikat und Verschlüsselung. |
 | `files.rs` | Ordnerlisten für die Fernbedienung. |
 | `settings.rs` | Dauerhafte Einstellungen. |
 | `waveform.rs` | Wellenformen für die Clips: berechnen, im Speicher halten, im Cache ablegen. |
@@ -83,7 +85,7 @@ unter `language`, und die Oberfläche folgt ihr.
 Ein Handy oder Laptop, der die Fernbedienung offen hat, kann den Ton einer Ausgabe
 selbst abspielen, etwa über Kopfhörer. Das ist am Anfang aus und wird am Rechner in den
 Einstellungen erlaubt (`allow_listening` in `settings.json`); die Fernbedienung kann es
-sich nicht selbst erlauben, weil sie keine Anmeldung hat.
+sich nicht selbst erlauben.
 
 - `listen.rs` lässt mpv die Tonspur einmal in eine WAV-Datei schreiben (Stereo, 48 kHz),
   im Hintergrund wie bei der Wellenform. `http.rs` liefert sie in Teilen aus (`Range`),
@@ -109,10 +111,24 @@ sich nicht selbst erlauben, weil sie keine Anmeldung hat.
   zählt daraus, wie viele gekoppelt sind; wer vier Sekunden nicht fragt, zählt nicht mehr.
 - Eigene Lautstärke, Verzögerung und Ausgang gelten nur für das Gerät, das mithört; der Browser
   merkt sie sich. Den Ausgang lassen Browser nur auf sicheren Seiten wählen (`https` oder
-  `localhost`), über die Netzwerkadresse der Fernbedienung also nicht. Dort wird er am
-  Gerät selbst umgestellt.
+  `localhost`), über die Netzwerkadresse der Fernbedienung also nur mit HTTPS. Sonst wird er
+  am Gerät selbst umgestellt.
 - Grenzen: nur Dateien, keine Streams. Manche Handys halten den Ton an, wenn der
   Bildschirm gesperrt ist.
+
+## HTTPS und Anmeldung der Fernbedienung
+
+Beides ist am Anfang aus und wird nur im Fenster der App eingestellt.
+
+- **HTTPS:** `tls.rs` nimmt die verschlüsselten Verbindungen an und reicht sie an den
+  HTTP-Server (`tiny_http`) weiter, der dann nur auf `127.0.0.1` hört. Den eigenen Weg von
+  `tiny_http` zu HTTPS nutzt die App nicht, weil er an einer veralteten Version von `rustls` hängt.
+- Das Zertifikat stellt sich die App selbst aus und behält es, damit Browser nicht jedes
+  Mal neu warnen. Ein neues gibt es, bevor es abläuft (nach gut zwei Jahren) oder wenn der
+  Rechner eine Adresse bekommt, die nicht darin steht.
+- **Anmeldung:** HTTP Basic mit einem Namen und einem Passwort. Gespeichert wird nur ein
+  Hash (Argon2). Weil der Hash absichtlich teuer ist, merkt sich `login.rs` die zuletzt
+  angenommene Anmeldung im Speicher.
 
 ## Wellenform in den Clips
 

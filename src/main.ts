@@ -99,6 +99,8 @@ let remote: RemoteInfo | null = null;
 let shownView: 'playback' | 'settings' = 'playback';
 
 let connectionLost = false;
+/** When the app answered last (`Date.now()`, which also counts while the device sleeps). */
+let lastContact = Date.now();
 /** Error of the last user action; stays until the next action succeeds. */
 let actionError: string | null = null;
 /** Note about the sources opened last (some were left out); stays until the next opening. */
@@ -232,6 +234,8 @@ function releasePointer(el: HTMLElement, pointerId: number): void {
 // ---- Elements ----
 
 const banner = $('#banner');
+const connectionBadge = $('#connection');
+const connectionSince = $('#connection-since');
 const settingsToggle = $<HTMLButtonElement>('#settings-toggle');
 const settingsBack = $<HTMLButtonElement>('#settings-back');
 const playbackView = $('#view-playback');
@@ -282,6 +286,15 @@ const remotePort = $<HTMLInputElement>('#remote-port');
 const remoteReach = $('#remote-reach');
 const remoteUrls = $<HTMLUListElement>('#remote-urls');
 const remoteError = $('#remote-error');
+const remoteHttps = $<HTMLInputElement>('#remote-https');
+const remoteLogin = $<HTMLInputElement>('#remote-login');
+const remoteNoLogin = $('#remote-no-login');
+const loginForm = $<HTMLFormElement>('#login-form');
+const loginUser = $<HTMLInputElement>('#login-user');
+const loginPassword = $<HTMLInputElement>('#login-password');
+const loginPlain = $('#login-plain');
+/** The login was ticked, but there is no password yet: it applies once one is saved. */
+let loginWanted = false;
 const playButton = $<HTMLButtonElement>('#play');
 const stopButton = $<HTMLButtonElement>('#stop');
 const positionInput = $<HTMLInputElement>('#position');
@@ -319,6 +332,7 @@ async function run(command: () => Promise<PlayerState>, slow = false): Promise<b
     setState(next);
     actionError = null;
     connectionLost = false;
+    lastContact = Date.now();
     return true;
   } catch (error) {
     reportError(error);
@@ -355,6 +369,7 @@ async function poll(): Promise<void> {
     // own answer is newer, so this one is dropped.
     fresh = pendingCommands === 0 && epoch === commandEpoch;
     if (fresh) setState(next);
+    lastContact = Date.now();
     if (connectionLost) {
       connectionLost = false;
       // Devices may have changed, or were never loaded, while we were cut off.
@@ -1291,11 +1306,19 @@ function syncSlotViews(count: number): void {
 
 // ---- Rendering ----
 
+/** Says in the header that the app cannot be reached, and for how long. */
+function renderConnection(): void {
+  connectionBadge.hidden = !connectionLost;
+  if (connectionLost) setText(connectionSince, t('connectionLostSince', { time: formatTime((Date.now() - lastContact) / 1000) }));
+}
+// Of its own, because a poll without an answer can take a while.
+window.setInterval(renderConnection, 1000);
+
 let bannerSignature = '';
 
 function renderBanner(): void {
+  renderConnection();
   const candidates = [
-    connectionLost ? new backend.ConnectionError().message : null,
     actionError,
     sourceNotice,
     state?.notice ?? null,
@@ -1582,6 +1605,15 @@ function renderRemote(): void {
     if (document.activeElement !== remotePort) remotePort.value = String(remote.port);
     setText(remoteReach, reachHint(remote.address));
   }
+  remoteHttps.disabled = remoteLogin.disabled = remote === null;
+  remoteHttps.checked = remote?.https ?? false;
+  const login = remote?.login ?? false;
+  remoteLogin.checked = login || loginWanted;
+  loginForm.hidden = !remoteLogin.checked;
+  if (login && document.activeElement !== loginUser) loginUser.value = remote?.user ?? '';
+  loginPassword.placeholder = remote?.hasPassword ? t('passwordKept') : '';
+  loginPlain.hidden = !remoteLogin.checked || remoteHttps.checked;
+  remoteNoLogin.hidden = login;
   const urls = remote?.enabled ? remote.urls : [];
   remoteDetails.hidden = urls.length === 0;
   const signature = urls.join('\n');
@@ -1621,6 +1653,8 @@ function renderSource(current: PlayerState | null): void {
   // start, not only once a film is loaded, unless it is switched off.
   pictureBox.hidden = !(pictureEmbedded && current !== null && current.showVideo);
   const master = mainSlot(current);
+  // The browser has no picture; without a source there is nothing to say either.
+  picturePanel.hidden = !backend.isDesktop && progress === null && master?.path == null;
   setText(
     pictureNote,
     master?.hasVideo === true ? '' : master?.path == null ? t('pictureHere') : t('noPicture'),
@@ -1850,7 +1884,7 @@ async function updateRemote(request: () => Promise<RemoteInfo>): Promise<void> {
   } catch (error) {
     // What applied before still applies; only the message is new.
     if (remote !== null) remote = { ...remote, error: errorMessage(error) };
-    else remote = { enabled: false, address: '', port: 0, addresses: [], urls: [], error: errorMessage(error) };
+    else remote = { enabled: false, address: '', port: 0, https: false, login: false, user: '', hasPassword: false, addresses: [], urls: [], error: errorMessage(error) };
   }
   renderRemote();
   // The outputs offer "Nur für Remote" only while the remote control is on.
@@ -1918,6 +1952,33 @@ if (backend.isDesktop) {
   remoteInput.addEventListener('change', () => {
     const enabled = remoteInput.checked;
     void updateRemote(() => backend.setRemote(enabled));
+  });
+  remoteHttps.addEventListener('change', () => {
+    const https = remoteHttps.checked;
+    void updateRemote(() => backend.setRemoteHttps(https));
+  });
+  remoteLogin.addEventListener('change', () => {
+    const enabled = remoteLogin.checked;
+    loginWanted = enabled && !remote?.hasPassword;
+    if (loginWanted) {
+      renderRemote();
+      loginUser.focus();
+    } else if (enabled !== remote?.login) {
+      void updateRemote(() => backend.setRemoteLogin(enabled));
+    } else {
+      // Ticked and unticked before a password was set.
+      renderRemote();
+    }
+  });
+  loginForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const next = { user: loginUser.value, password: loginPassword.value };
+    void updateRemote(async () => {
+      const info = await backend.setRemoteLogin(true, next);
+      loginWanted = false;
+      loginPassword.value = '';
+      return info;
+    });
   });
   const applyEndpoint = (): void => {
     const port = parsePort(remotePort.value);

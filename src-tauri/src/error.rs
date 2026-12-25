@@ -62,6 +62,10 @@ pub enum AppError {
     SettingsNotSaved(String),
     #[error("„{0}“ ist keine IP-Adresse.")]
     BadAddress(String),
+    #[error(
+        "Bitte einen Benutzernamen ohne Doppelpunkt und ein Passwort eintragen, höchstens 256 Zeichen."
+    )]
+    BadLogin,
     #[error("Port {0} geht nicht. Möglich sind 1024 bis 65535.")]
     BadPort(u32),
     #[error("Die Adresse lässt sich nicht im Browser öffnen: {0}")]
@@ -96,6 +100,10 @@ impl AppError {
                 "Addresses with “{scheme}://” are not opened. Possible are http, https, rtsp, rtmp, srt, udp, rtp and mms."
             ),
             Self::BadTrack(track) => format!("This source has no audio track {track}."),
+            Self::BadLogin => {
+                "Please enter a user name without a colon and a password, 256 characters at most."
+                    .to_string()
+            }
             Self::NothingLoaded => "Nothing is loaded for the main track yet.".to_string(),
             Self::BadSlot(slot) => format!("Unknown output: {slot}"),
             Self::DeviceUnavailable(device) => {

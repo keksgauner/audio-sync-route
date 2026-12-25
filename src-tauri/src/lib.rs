@@ -5,6 +5,7 @@ pub mod http;
 pub mod lang;
 mod links;
 pub mod listen;
+pub mod login;
 pub mod mpv;
 pub mod picture;
 pub mod player;
@@ -12,6 +13,7 @@ pub mod settings;
 pub mod setup;
 pub mod source;
 pub mod sync;
+pub mod tls;
 pub mod waveform;
 
 use std::sync::Arc;
@@ -19,6 +21,7 @@ use std::sync::Arc;
 use tauri::{Manager, RunEvent};
 
 use http::{Assets, Endpoint, Remote};
+use login::Login;
 use player::{MpvOptions, Player};
 use settings::Settings;
 
@@ -68,6 +71,8 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::get_remote,
             commands::set_remote,
             commands::set_remote_endpoint,
+            commands::set_remote_https,
+            commands::set_remote_login,
             commands::open_remote,
         ])
         .setup(move |app| {
@@ -84,8 +89,18 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
                 .unwrap_or_default();
             // A damaged entry falls back to all addresses and the usual port.
             let endpoint = Endpoint::parse(&settings.remote_address, settings.remote_port.into())
-                .unwrap_or_default();
-            let remote = Arc::new(Remote::new(Arc::clone(&player), assets, endpoint));
+                .unwrap_or_default()
+                .with_https(settings.remote_https);
+            let login = Login {
+                enabled: settings.remote_login,
+                user: settings.remote_user,
+                password_hash: settings.remote_password_hash,
+            };
+            let mut remote = Remote::new(Arc::clone(&player), assets, endpoint, login);
+            if let Ok(dir) = app.path().app_config_dir() {
+                remote.set_certificate_dir(dir);
+            }
+            let remote = Arc::new(remote);
             if settings.remote_enabled {
                 remote.set_enabled(true);
             }

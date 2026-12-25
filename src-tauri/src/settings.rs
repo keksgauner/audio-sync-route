@@ -18,6 +18,13 @@ pub struct Settings {
     /// The address the remote control listens on; `0.0.0.0` stands for all.
     pub remote_address: String,
     pub remote_port: u16,
+    /// Whether the remote control is encrypted, with a certificate of the app's own.
+    pub remote_https: bool,
+    /// Whether the remote control asks for the name and password below.
+    pub remote_login: bool,
+    pub remote_user: String,
+    /// Never the password itself.
+    pub remote_password_hash: String,
     /// Whether a film's picture is shown.
     pub show_video: bool,
     /// Whether the clips show the waveform of their audio track.
@@ -35,6 +42,10 @@ impl Default for Settings {
             remote_enabled: false,
             remote_address: "0.0.0.0".to_string(),
             remote_port: 7420,
+            remote_https: false,
+            remote_login: false,
+            remote_user: String::new(),
+            remote_password_hash: String::new(),
             show_video: true,
             show_waveform: false,
             language: Lang::De,

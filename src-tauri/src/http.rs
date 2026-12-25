@@ -1,14 +1,15 @@
 //! REST interface and remote control for the local network. It serves the same
 //! UI as the app window and maps each route onto a `Player` call.
 //!
-//! There is no login: whoever can reach the port can control playback and list
-//! folders. It is therefore off until the user switches it on. Playing the
+//! Without the optional login whoever can reach the port can control playback
+//! and list folders. It is therefore off until the user switches it on. HTTPS is
+//! optional as well (see `tls`). Playing the
 //! sound in the browser is a further switch of its own, off as well.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
-use std::path::Path;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -21,7 +22,9 @@ use tiny_http::{Header, Method, Response, Server, StatusCode};
 use crate::error::AppError;
 use crate::files;
 use crate::lang::Lang;
+use crate::login::{self, Gate, Login};
 use crate::player::Player;
+use crate::tls::{Front, Identity};
 
 pub const DEFAULT_PORT: u16 = 7420;
 /// Lower ports need special rights on Linux.
@@ -33,6 +36,7 @@ pub const MIN_PORT: u16 = 1024;
 pub struct Endpoint {
     pub address: IpAddr,
     pub port: u16,
+    pub https: bool,
 }
 
 impl Default for Endpoint {
@@ -40,6 +44,7 @@ impl Default for Endpoint {
         Self {
             address: Self::EVERY_ADDRESS,
             port: DEFAULT_PORT,
+            https: false,
         }
     }
 }
@@ -60,7 +65,15 @@ impl Endpoint {
             .ok()
             .filter(|port| *port >= MIN_PORT)
             .ok_or(AppError::BadPort(port))?;
-        Ok(Self { address, port })
+        Ok(Self {
+            address,
+            port,
+            https: false,
+        })
+    }
+
+    pub fn with_https(self, https: bool) -> Self {
+        Self { https, ..self }
     }
 
     fn socket(self) -> SocketAddr {
@@ -74,7 +87,8 @@ impl Endpoint {
         } else {
             self.address
         };
-        Some(format!("http://{}/", SocketAddr::new(host, self.port)))
+        let scheme = if self.https { "https" } else { "http" };
+        Some(format!("{scheme}://{}/", SocketAddr::new(host, self.port)))
     }
 }
 const WORKERS: usize = 4;
@@ -496,13 +510,58 @@ fn method_name(method: &Method) -> &'static str {
     }
 }
 
-fn serve(server: &Server, stop: &AtomicBool, player: &Player, assets: &Assets) {
+/// Whether a request may pass, by its `Authorization` header.
+fn may_pass(gate: &Mutex<Gate>, header: Option<&str>) -> bool {
+    let login = {
+        let gate = lock(gate);
+        if let Some(answer) = gate.quick(header) {
+            return answer;
+        }
+        gate.login().clone()
+    };
+    // Hashing takes a moment; the lock is free meanwhile.
+    let passes = header.is_some_and(|header| login::check(&login, header));
+    if passes && let Some(header) = header {
+        lock(gate).remember(&login, header);
+    }
+    passes
+}
+
+/// Makes the browser ask for name and password.
+fn refuse(request: tiny_http::Request) {
+    let headers = headers(&[
+        (
+            "WWW-Authenticate",
+            r#"Basic realm="Audio Sync Route", charset="UTF-8""#,
+        ),
+        ("Cache-Control", "no-store"),
+    ]);
+    let _ = request.respond(Response::new(
+        StatusCode(401),
+        headers,
+        std::io::empty(),
+        Some(0),
+        None,
+    ));
+}
+
+fn serve(server: &Server, stop: &AtomicBool, player: &Player, assets: &Assets, gate: &Mutex<Gate>) {
     while !stop.load(Ordering::Relaxed) {
         let mut request = match server.recv_timeout(Duration::from_millis(250)) {
             Ok(Some(request)) => request,
             Ok(None) => continue,
             Err(_) => break,
         };
+        let authorization = request
+            .headers()
+            .iter()
+            .find(|h| h.field.equiv("Authorization"))
+            .map(|h| h.value.as_str().to_string());
+        // Before anything else is read or done.
+        if !may_pass(gate, authorization.as_deref()) {
+            refuse(request);
+            continue;
+        }
         let mut body = String::new();
         let _ = request
             .as_reader()
@@ -630,6 +689,8 @@ fn send_file(request: tiny_http::Request, status: u16, content_type: &str, mut p
 }
 
 struct Running {
+    /// Takes the encrypted connections, with HTTPS.
+    front: Option<Front>,
     server: Arc<Server>,
     stop: Arc<AtomicBool>,
     workers: Vec<JoinHandle<()>>,
@@ -642,6 +703,13 @@ pub struct RemoteInfo {
     /// The address the server listens on; `0.0.0.0` stands for all.
     pub address: String,
     pub port: u16,
+    pub https: bool,
+    /// Whether name and password are asked for.
+    pub login: bool,
+    /// The user name set, also while the login is off.
+    pub user: String,
+    /// Whether a password is set.
+    pub has_password: bool,
     /// This machine's addresses in its networks, to choose from.
     pub addresses: Vec<String>,
     /// Addresses under which other devices reach the remote control.
@@ -675,11 +743,11 @@ fn local_addresses() -> Vec<String> {
 
 /// Opens the port. A server that was just switched off releases it a moment
 /// later, hence the retries.
-fn bind(endpoint: Endpoint) -> Result<Server, Box<dyn std::error::Error + Send + Sync>> {
+fn bind(address: SocketAddr) -> std::io::Result<TcpListener> {
     let mut attempts = 0;
     loop {
-        match Server::http(endpoint.socket()) {
-            Ok(server) => return Ok(server),
+        match TcpListener::bind(address) {
+            Ok(listener) => return Ok(listener),
             Err(error) if attempts >= 20 => return Err(error),
             Err(_) => {
                 attempts += 1;
@@ -689,11 +757,37 @@ fn bind(endpoint: Endpoint) -> Result<Server, Box<dyn std::error::Error + Send +
     }
 }
 
+type Opened = (Server, Option<Front>);
+
+/// Starts the server, with HTTPS behind the front that encrypts.
+fn open(
+    endpoint: Endpoint,
+    certificate_dir: &Path,
+) -> Result<Opened, Box<dyn std::error::Error + Send + Sync>> {
+    let listener = bind(endpoint.socket())?;
+    if !endpoint.https {
+        return Ok((Server::from_listener(listener, None)?, None));
+    }
+    let mut names = local_addresses();
+    if !endpoint.address.is_unspecified() {
+        names.push(endpoint.address.to_string());
+    }
+    let identity = Identity::load(certificate_dir, &names)?;
+    let inner = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let inner_address = inner.local_addr()?;
+    let server = Server::from_listener(inner, None)?;
+    let front = Front::start(listener, inner_address, &identity)?;
+    Ok((server, Some(front)))
+}
+
 /// The remote control server, switched on and off at runtime.
 pub struct Remote {
     player: Arc<Player>,
     assets: Assets,
     endpoint: Mutex<Endpoint>,
+    gate: Arc<Mutex<Gate>>,
+    /// Where the certificate is kept.
+    certificate_dir: PathBuf,
     running: Mutex<Option<Running>>,
     error: Mutex<Option<String>>,
 }
@@ -703,40 +797,49 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl Remote {
-    pub fn new(player: Arc<Player>, assets: Assets, endpoint: Endpoint) -> Self {
+    pub fn new(player: Arc<Player>, assets: Assets, endpoint: Endpoint, login: Login) -> Self {
         Self {
             player,
             assets,
             endpoint: Mutex::new(endpoint),
+            gate: Arc::new(Mutex::new(Gate::new(login))),
+            certificate_dir: std::env::temp_dir(),
             running: Mutex::new(None),
             error: Mutex::new(None),
         }
     }
 
+    pub fn set_certificate_dir(&mut self, dir: PathBuf) {
+        self.certificate_dir = dir;
+    }
+
     fn start(&self, endpoint: Endpoint) -> Result<Running, String> {
-        let server = bind(endpoint).map_err(|e| match self.player.language() {
-            Lang::De => format!(
-                "Die Fernbedienung konnte unter {} nicht gestartet werden: {e}",
-                endpoint.socket()
-            ),
-            Lang::En => format!(
-                "The remote control could not be started at {}: {e}",
-                endpoint.socket()
-            ),
-        })?;
+        let (server, front) =
+            open(endpoint, &self.certificate_dir).map_err(|e| match self.player.language() {
+                Lang::De => format!(
+                    "Die Fernbedienung konnte unter {} nicht gestartet werden: {e}",
+                    endpoint.socket()
+                ),
+                Lang::En => format!(
+                    "The remote control could not be started at {}: {e}",
+                    endpoint.socket()
+                ),
+            })?;
         let server = Arc::new(server);
         let stop = Arc::new(AtomicBool::new(false));
         let workers = (0..WORKERS)
             .filter_map(|i| {
                 let (server, stop) = (Arc::clone(&server), Arc::clone(&stop));
                 let (player, assets) = (Arc::clone(&self.player), Arc::clone(&self.assets));
+                let gate = Arc::clone(&self.gate);
                 thread::Builder::new()
                     .name(format!("remote-{i}"))
-                    .spawn(move || serve(&server, &stop, &player, &assets))
+                    .spawn(move || serve(&server, &stop, &player, &assets, &gate))
                     .ok()
             })
             .collect();
         Ok(Running {
+            front,
             server,
             stop,
             workers,
@@ -745,6 +848,8 @@ impl Remote {
 
     fn stop(running: &mut Option<Running>) {
         if let Some(old) = running.take() {
+            // First, so that no new requests arrive.
+            drop(old.front);
             old.stop.store(true, Ordering::Relaxed);
             old.server.unblock();
             for worker in old.workers {
@@ -804,13 +909,34 @@ impl Remote {
         self.info()
     }
 
+    /// Switches the encryption on or off; the address and port stay.
+    pub fn set_https(&self, https: bool) -> RemoteInfo {
+        let endpoint = *lock(&self.endpoint);
+        self.set_endpoint(endpoint.with_https(https))
+    }
+
+    pub fn login(&self) -> Login {
+        lock(&self.gate).login().clone()
+    }
+
+    /// Applies at once, also to browsers that are connected already.
+    pub fn set_login(&self, login: Login) -> RemoteInfo {
+        *lock(&self.gate) = Gate::new(login);
+        self.info()
+    }
+
     pub fn info(&self) -> RemoteInfo {
+        let login = self.login();
         let enabled = lock(&self.running).is_some();
         let endpoint = *lock(&self.endpoint);
         RemoteInfo {
             enabled,
             address: endpoint.address.to_string(),
             port: endpoint.port,
+            https: endpoint.https,
+            login: login.enabled,
+            has_password: login.is_set(),
+            user: login.user,
             addresses: local_addresses(),
             urls: if enabled {
                 endpoint.url().into_iter().collect()
@@ -863,6 +989,96 @@ mod tests {
         let response = handle(player, &assets(), &request);
         let value = serde_json::from_slice(&response.body).unwrap_or(Value::Null);
         (response.status, value)
+    }
+
+    /// Sends raw text and gives back everything that is answered.
+    fn talk(stream: &mut (impl Read + std::io::Write), request: &str) -> String {
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut answer = Vec::new();
+        let _ = stream.read_to_end(&mut answer);
+        String::from_utf8_lossy(&answer).into_owned()
+    }
+
+    /// A free port of this machine alone.
+    fn endpoint() -> Endpoint {
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        Endpoint::parse("127.0.0.1", port.into()).unwrap()
+    }
+
+    const ASK: &str = "GET /api/clock HTTP/1.1\r\nHost: x\r\nConnection: close\r\n";
+
+    #[test]
+    fn a_login_guards_everything_and_applies_at_once() {
+        let endpoint = endpoint();
+        let remote = Remote::new(Arc::new(player()), assets(), endpoint, Login::default());
+        assert!(remote.set_enabled(true).enabled);
+        let ask = |extra: &str| {
+            let mut stream = std::net::TcpStream::connect(endpoint.socket()).unwrap();
+            talk(&mut stream, &format!("{ASK}{extra}\r\n"))
+        };
+        assert!(ask("").starts_with("HTTP/1.1 200"));
+        let info = remote.set_login(Login::new("a", "b").unwrap());
+        assert!(info.login && info.has_password);
+        let refused = ask("");
+        assert!(refused.starts_with("HTTP/1.1 401"), "{refused}");
+        assert!(refused.contains("WWW-Authenticate: Basic"));
+        // `a:b` and `a:c` in base64; the first twice, as the second time takes the short way.
+        assert!(ask("Authorization: Basic YTpi\r\n").starts_with("HTTP/1.1 200"));
+        assert!(ask("Authorization: Basic YTpi\r\n").starts_with("HTTP/1.1 200"));
+        assert!(ask("Authorization: Basic YTpj\r\n").starts_with("HTTP/1.1 401"));
+        remote.set_login(Login::new("a", "neu").unwrap());
+        assert!(ask("Authorization: Basic YTpi\r\n").starts_with("HTTP/1.1 401"));
+    }
+
+    #[test]
+    fn https_can_be_switched_on_and_off_while_running() {
+        use tokio_rustls::rustls::pki_types::pem::PemObject;
+        use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
+        use tokio_rustls::rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
+
+        let dir =
+            std::env::temp_dir().join(format!("audio-sync-route-https-{}", std::process::id()));
+        let endpoint = endpoint();
+        let mut remote = Remote::new(Arc::new(player()), assets(), endpoint, Login::default());
+        remote.set_certificate_dir(dir.clone());
+        remote.set_enabled(true);
+        let info = remote.set_https(true);
+        assert!(info.enabled && info.https, "{info:?}");
+        assert!(info.urls[0].starts_with("https://127.0.0.1:"));
+
+        let kept: Value =
+            serde_json::from_slice(&std::fs::read(dir.join("remote-certificate.json")).unwrap())
+                .unwrap();
+        let certificate =
+            CertificateDer::from_pem_slice(kept["certificate"].as_str().unwrap().as_bytes())
+                .unwrap();
+        let mut trusted = RootCertStore::empty();
+        trusted.add(certificate).unwrap();
+        let config = ClientConfig::builder_with_provider(Arc::new(crate::tls::provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(trusted)
+            .with_no_client_auth();
+        let client =
+            ClientConnection::new(Arc::new(config), ServerName::try_from("127.0.0.1").unwrap())
+                .unwrap();
+        let stream = std::net::TcpStream::connect(endpoint.socket()).unwrap();
+        let answer = talk(&mut StreamOwned::new(client, stream), &format!("{ASK}\r\n"));
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+
+        // Without encryption the browser is only told where to go.
+        let mut plain = std::net::TcpStream::connect(endpoint.socket()).unwrap();
+        let answer = talk(&mut plain, &format!("{ASK}\r\n"));
+        assert!(answer.contains("Location: https://x/api/clock"), "{answer}");
+
+        assert!(!remote.set_https(false).https);
+        let mut plain = std::net::TcpStream::connect(endpoint.socket()).unwrap();
+        assert!(talk(&mut plain, &format!("{ASK}\r\n")).starts_with("HTTP/1.1 200"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -1276,7 +1492,7 @@ mod tests {
             port,
             ..Endpoint::default()
         };
-        let remote = Remote::new(Arc::new(player()), assets(), endpoint);
+        let remote = Remote::new(Arc::new(player()), assets(), endpoint, Login::default());
         assert!(!remote.info().enabled);
         let info = remote.set_enabled(true);
         assert!(info.enabled, "{:?}", info.error);
@@ -1310,7 +1526,8 @@ mod tests {
             Endpoint::parse(" 192.168.1.5 ", 8080).unwrap(),
             Endpoint {
                 address: "192.168.1.5".parse().unwrap(),
-                port: 8080
+                port: 8080,
+                https: false,
             }
         );
         assert!(matches!(
@@ -1339,7 +1556,7 @@ mod tests {
     fn the_server_moves_to_another_address_and_port() {
         let can_connect = |port: u16| std::net::TcpStream::connect(("127.0.0.1", port)).is_ok();
         let first = Endpoint::parse("127.0.0.1", 47_431).unwrap();
-        let remote = Remote::new(Arc::new(player()), assets(), first);
+        let remote = Remote::new(Arc::new(player()), assets(), first, Login::default());
 
         // Switched off, a new choice is only kept.
         let second = Endpoint::parse("127.0.0.1", 47_432).unwrap();

@@ -41,7 +41,7 @@ function errorText(payload: unknown): string | null {
   return typeof payload.error === 'string' ? payload.error : null;
 }
 
-async function request<T>(route: Route): Promise<T> {
+async function request<T>(route: Route, timeoutMs?: number): Promise<T> {
   let response: Response;
   try {
     response = await fetch(route.path, {
@@ -49,11 +49,17 @@ async function request<T>(route: Route): Promise<T> {
       headers: route.body ? { 'Content-Type': 'application/json' } : undefined,
       body: route.body ? JSON.stringify(route.body) : undefined,
       cache: 'no-store',
+      signal: timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs),
     });
   } catch {
     throw new ConnectionError();
   }
-  const text = await response.text();
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    throw new ConnectionError();
+  }
   let payload: unknown;
   try {
     payload = text === '' ? undefined : JSON.parse(text);
@@ -70,8 +76,11 @@ function call<T>(command: string, args: Record<string, unknown> | undefined, rou
   return isDesktop ? invokeCommand<T>(command, args) : request<T>(route);
 }
 
+const STATE_TIMEOUT_MS = 5000;
+
 export function getState(): Promise<PlayerState> {
-  return call('get_state', undefined, { method: 'GET', path: '/api/state' });
+  // The app always answers this at once. Without a limit a lost network would go unnoticed for minutes.
+  return isDesktop ? invokeCommand('get_state') : request({ method: 'GET', path: '/api/state' }, STATE_TIMEOUT_MS);
 }
 
 export function listDevices(): Promise<OutputDevice[]> {
@@ -339,4 +348,14 @@ export async function pickFile(): Promise<string | null> {
 export async function pickFiles(): Promise<string[] | null> {
   const chosen = await pick(true);
   return chosen === null || chosen.length === 0 ? null : chosen;
+}
+
+/** Desktop only. Switches the encryption of the remote control on or off. */
+export function setRemoteHttps(https: boolean): Promise<RemoteInfo> {
+  return invokeCommand('set_remote_https', { https });
+}
+
+/** Desktop only. Switches the login on or off; `next` sets name and password anew. */
+export function setRemoteLogin(enabled: boolean, next?: { user: string; password: string }): Promise<RemoteInfo> {
+  return invokeCommand('set_remote_login', { enabled, user: next?.user ?? null, password: next?.password ?? null });
 }

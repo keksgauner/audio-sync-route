@@ -160,6 +160,24 @@ export const TEXTS = {
     'Es gibt keine Anmeldung: Wer die Adresse erreicht, kann die Wiedergabe steuern.',
     'There is no login: whoever reaches the address can control playback.',
   ],
+  remoteHttps: ['Verschlüsselt (HTTPS)', 'Encrypted (HTTPS)'],
+  remoteHttpsHint: [
+    'Die App stellt sich das Zertifikat selbst aus. Jeder Browser warnt deshalb beim ersten Öffnen; die Warnung einmal bestätigen. Mit HTTPS lässt sich im Browser auch der Ausgang wählen, wenn er das kann.',
+    'The app issues its own certificate. Every browser therefore warns the first time; confirm the warning once. With HTTPS the browser can also choose the output, if it is able to.',
+  ],
+  remoteLogin: ['Anmeldung verlangen', 'Require a login'],
+  remoteLoginHint: [
+    'Der Browser fragt nach Benutzername und Passwort, bevor er etwas zeigt. Gilt auch für Skripte an der REST-Schnittstelle.',
+    'The browser asks for user name and password before it shows anything. Applies to scripts on the REST interface as well.',
+  ],
+  remoteLoginPlain: [
+    'Ohne HTTPS geht das Passwort unverschlüsselt durchs Netzwerk.',
+    'Without HTTPS the password crosses the network unencrypted.',
+  ],
+  userName: ['Benutzername', 'User name'],
+  password: ['Passwort', 'Password'],
+  passwordKept: ['Gespeichert', 'Saved'],
+  save: ['Speichern', 'Save'],
   allowListening: ['Koppeln im Browser erlauben', 'Allow linking in the browser'],
   allowListeningHint: [
     'Ein Handy oder Laptop an der Fernbedienung kann sich dann an eine Ausgabe koppeln und ihren Ton selbst abspielen, zum Beispiel über Kopfhörer. Wer die Adresse erreicht, kann mithören. Geht mit Dateien, nicht mit Streams.',
@@ -180,8 +198,8 @@ export const TEXTS = {
     'The browser asks for the microphone to do this. Nothing is recorded.',
   ],
   listenSinkInsecure: [
-    'Über diese Adresse lässt der Browser keine Wahl des Ausgangs zu. Bitte den Ausgang am Gerät selbst umstellen.',
-    'The browser does not allow choosing the output at this address. Please switch it on the device itself.',
+    'Über diese Adresse lässt der Browser keine Wahl des Ausgangs zu. Bitte in der App HTTPS einschalten oder den Ausgang am Gerät selbst umstellen.',
+    'The browser does not allow choosing the output at this address. Please switch HTTPS on in the app, or change the output on the device itself.',
   ],
   listenSinkUnsupported: [
     'Dieser Browser kann den Ausgang nicht wählen. Bitte am Gerät selbst umstellen.',
@@ -236,6 +254,8 @@ export const TEXTS = {
   allFiles: ['Alle Dateien', 'All files'],
 
   // Errors made up here; those of the backend come translated.
+  connectionLost: ['Keine Verbindung', 'No connection'],
+  connectionLostSince: ['seit {time}', 'for {time}'],
   noConnection: ['Keine Verbindung zur Anwendung.', 'No connection to the application.'],
   httpError: ['Die Anwendung meldet einen Fehler (HTTP {status}).', 'The application reports an error (HTTP {status}).'],
   noPicker: ['Die Dateiauswahl ist nicht verfügbar.', 'The file picker is not available.'],

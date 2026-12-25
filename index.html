@@ -14,6 +14,12 @@
         <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5l-7 7 7 7M4.5 12H20" /></svg>
       </button>
       <h1><img class="logo" src="/logo.svg" alt="" width="28" height="28" /><span class="app-name">Audio Sync Route</span></h1>
+      <!-- In the header, so that nothing below moves when it comes and goes. -->
+      <span id="connection" class="connection" role="status" hidden>
+        <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M8.5 15.5a5 5 0 0 1 7 0M5 12a10 10 0 0 1 4.2-2.5M14 9.3a10 10 0 0 1 5 2.7M2 8.5a15 15 0 0 1 4.4-2.8M10.5 4.6A15 15 0 0 1 22 8.5M12 19.5h.01" /></svg>
+        <span class="connection-text" data-i18n="connectionLost">Keine Verbindung</span>
+        <span id="connection-since" class="connection-since" aria-hidden="true"></span>
+      </span>
       <div id="source-panel" class="source">
         <details id="open-menu" class="open-menu">
           <summary id="open-summary" class="open-button" aria-disabled="true">
@@ -176,11 +182,29 @@
               <label for="remote-port" data-i18n="port">Port</label>
               <input id="remote-port" type="number" min="1024" max="65535" step="1" inputmode="numeric" disabled />
             </div>
+            <div class="setting-row">
+              <label class="check"><input id="remote-https" type="checkbox" disabled /> <span data-i18n="remoteHttps">Verschlüsselt (HTTPS)</span></label>
+              <button class="info" type="button" aria-expanded="false" aria-controls="info-https" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+            </div>
+            <p id="info-https" class="hint" data-i18n="remoteHttpsHint" hidden>Die App stellt sich das Zertifikat selbst aus. Jeder Browser warnt deshalb beim ersten Öffnen; die Warnung einmal bestätigen. Mit HTTPS lässt sich im Browser auch der Ausgang wählen, wenn er das kann.</p>
+            <div class="setting-row">
+              <label class="check"><input id="remote-login" type="checkbox" disabled /> <span data-i18n="remoteLogin">Anmeldung verlangen</span></label>
+              <button class="info" type="button" aria-expanded="false" aria-controls="info-login" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+            </div>
+            <p id="info-login" class="hint" data-i18n="remoteLoginHint" hidden>Der Browser fragt nach Benutzername und Passwort, bevor er etwas zeigt. Gilt auch für Skripte an der REST-Schnittstelle.</p>
+            <form id="login-form" class="endpoint" hidden>
+              <label for="login-user" data-i18n="userName">Benutzername</label>
+              <input id="login-user" type="text" maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" />
+              <label for="login-password" data-i18n="password">Passwort</label>
+              <input id="login-password" type="password" maxlength="100" autocomplete="new-password" />
+              <button type="submit" data-i18n="save">Speichern</button>
+            </form>
+            <p id="login-plain" class="hint" data-i18n="remoteLoginPlain" hidden>Ohne HTTPS geht das Passwort unverschlüsselt durchs Netzwerk.</p>
             <div id="remote-details" hidden>
               <ul id="remote-urls" class="urls"></ul>
               <p class="hint">
                 <span id="remote-reach"></span>
-                <span data-i18n="remoteNoLogin">Es gibt keine Anmeldung: Wer die Adresse erreicht, kann die Wiedergabe steuern.</span>
+                <span id="remote-no-login" data-i18n="remoteNoLogin">Es gibt keine Anmeldung: Wer die Adresse erreicht, kann die Wiedergabe steuern.</span>
               </p>
             </div>
             <div class="setting-row">
