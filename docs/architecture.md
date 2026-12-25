@@ -34,6 +34,10 @@ Interface (src/, TypeScript)           same interface in the browser
   The speed deviates more the larger the error is: below 25 ms by less than
   5 % and therefore inaudibly, from a tenth of a second by up to 20 %, so that outputs are not
   heard apart for long. The pitch stays the same. The offset of an output only shifts its target.
+- **The speed the user chooses applies to all.** The corrections come on top of it, and
+  distances count in real time, not in seconds of the film (`correction` in `sync.rs`).
+  `/api/clock` tells browsers the speed. While the main track is live it is always 1
+  (`Inner::pace`).
 - **The interface holds no state.** It queries the state four times a second and
   sends commands. In the app window this goes through Tauri commands (`commands.rs`), in
   the browser through the REST API (`http.rs`, see `rest-api.md`). Both ways
@@ -108,7 +112,8 @@ for itself.
   it asks `/api/clock` twice a second, estimates the clock of the app from that (the
   fastest responses count) and compares it with its own position. It corrects small
   deviations through the playback speed (at most 3 %), large ones
-  by a seek. This is the same idea as with the outputs on the computer
+  by a seek. Only at another speed than 1 the browser keeps the pitch: at normal speed
+  plain resampling is not heard, stretching would be. This is the same idea as with the outputs on the computer
   (`sync.rs`), only in the browser (`src/listen.ts`, `src/listening.ts`).
 - The browser cannot measure how late the sound really arrives at the device. For that
   there is an adjustable delay per device, which the browser remembers.
@@ -300,9 +305,13 @@ Pages of video sites are not opened by mpv but fetched by the app (`downloads.rs
 because sites soon refuse many requests for the same video:
 
 - yt-dlp is asked once what there is (`--dump-single-json`, with the user's own
-  configuration, for example for a login). `Plan::of` picks one picture of at most 1080
-  lines and the best sound of each language, at most eight. The downloads use that answer
+  configuration, for example for a login). `Plan::of` picks one picture and the best sound of each language, at most eight. The downloads use that answer
   (`--load-info-json`) and do not ask again.
+- The picture has at most `max_height` lines (1080 unless changed), without HDR and in
+  H.264 where there is a choice. Each height is a video of its own in the cache.
+  `Player::set_max_height` fetches the other one while the old one plays, waits until it
+  reaches the current place, and only then loads the main output anew. The other outputs
+  have the same sound already and are left alone.
 - Picture and sound stay separate files; mpv puts them together (`audio-add`). Outputs
   other than the main one open only the sound.
 - mpv reads a file that is still growing from a small server on `127.0.0.1` with random

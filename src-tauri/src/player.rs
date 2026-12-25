@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -246,6 +247,14 @@ impl Slot {
             .unwrap_or_else(|| format!("{} {}", lang.pick("Ausgabe", "Output"), index + 1))
     }
 
+    /// Lets its mpv play at `speed`, if there is one.
+    fn set_pace(&mut self, speed: f64) -> Result<()> {
+        match self.mpv.as_mut() {
+            Some(mpv) => set_speed(mpv, &mut self.speed, speed),
+            None => Ok(()),
+        }
+    }
+
     /// How far this instance's own start lies after its timeline zero.
     fn shift(&self) -> f64 {
         self.start - self.base
@@ -296,6 +305,13 @@ impl Slot {
             remote_only: self.remote_only,
             linked: 0,
             has_video: self.has_video,
+            height: self.fetched.as_ref().and_then(|video| video.height),
+            heights: self
+                .fetched
+                .as_ref()
+                .and_then(|video| video.heights.clone())
+                .unwrap_or_default(),
+            video: self.fetched.clone(),
             duration: self.duration,
             offset_ms: self.offset_ms,
             drift_ms: self.drift_ms,
@@ -331,6 +347,13 @@ pub struct SlotState {
     /// How many browsers are linked to this output right now.
     pub linked: usize,
     pub has_video: bool,
+    /// Lines of a fetched video's picture, and those the site offers from low
+    /// to high. Not known of anything else.
+    pub height: Option<u32>,
+    pub heights: Vec<u32>,
+    /// The fetched video itself.
+    #[serde(skip)]
+    pub video: Option<Arc<Download>>,
     pub duration: Option<f64>,
     /// Delay relative to the main output in ms; negative plays earlier.
     pub offset_ms: f64,
@@ -371,6 +394,8 @@ pub struct Clock {
     pub playing: bool,
     /// Seconds on the main output's timeline.
     pub position: f64,
+    /// Seconds the position moves in one second.
+    pub speed: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -384,6 +409,10 @@ pub struct PlayerState {
     pub playing: bool,
     /// Seconds on the main output's timeline.
     pub position: f64,
+    /// How fast everything plays; 1 is normal.
+    pub speed: f64,
+    /// The most lines the picture of a fetched video may have; `None` for the best there is.
+    pub max_height: Option<u32>,
     pub duration: f64,
     /// The main output plays a live stream: no fixed end, `duration` grows.
     pub live: bool,
@@ -461,6 +490,8 @@ struct Inner {
     position_at: Instant,
     playing: bool,
     position: f64,
+    /// The speed the user wants everything to play at; see `pace`.
+    speed: f64,
     notice: Option<String>,
 }
 
@@ -674,6 +705,11 @@ fn clean_name(name: &str) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// Playback is no slower and no faster than this.
+const SPEEDS: RangeInclusive<f64> = 0.25..=4.0;
+/// What a picture's height can be limited to, in lines.
+const HEIGHTS: RangeInclusive<u32> = 144..=4320;
+
 struct FollowOutcome {
     drift: Option<f64>,
     sought: bool,
@@ -681,10 +717,13 @@ struct FollowOutcome {
 
 /// One control step for the follower. `clock` is the property that tells
 /// where it is: its sound for an output, its picture for a picture window.
+/// `pace` is the speed everything plays at, `speed` the one last sent to it.
+#[allow(clippy::too_many_arguments)]
 fn follow(
     follower: &mut Mpv,
     clock: &str,
     speed: &mut f64,
+    pace: f64,
     base: f64,
     active: bool,
     target: f64,
@@ -703,8 +742,8 @@ fn follow(
     }
     if paused {
         // Joining in: after a pause, or once the offset has run out.
-        set_speed(follower, speed, 1.0)?;
-        follower.seek(base + target + SEEK_LEAD)?;
+        set_speed(follower, speed, pace)?;
+        follower.seek(base + target + SEEK_LEAD * pace)?;
         follower.set("pause", false)?;
         return Ok(FollowOutcome {
             drift: None,
@@ -718,16 +757,16 @@ fn follow(
         return Ok(idle);
     };
     let position = position - base;
-    match correction(position, target) {
+    match correction(position, target, pace) {
         Correction::Speed(wanted) => {
             set_speed(follower, speed, wanted)?;
             Ok(FollowOutcome {
-                drift: Some(position - target),
+                drift: Some((position - target) / pace),
                 sought: false,
             })
         }
         Correction::Seek(to) => {
-            set_speed(follower, speed, 1.0)?;
+            set_speed(follower, speed, pace)?;
             follower.seek(base + to)?;
             Ok(FollowOutcome {
                 drift: None,
@@ -973,8 +1012,47 @@ impl Inner {
         Ok(())
     }
 
+    /// The speed everything plays at. What is live comes no faster than it does.
+    fn pace(&self) -> f64 {
+        if self.slots[self.master].live {
+            1.0
+        } else {
+            self.speed
+        }
+    }
+
+    /// Loads the main output's video once more, now with another picture, and
+    /// goes on where it was. Further picture windows get it as well.
+    fn renew_main(&mut self, source: &Source) -> Result<()> {
+        let master = self.master;
+        if self.slots[master].source.as_ref() != Some(source) {
+            // Something else was opened meanwhile.
+            return Ok(());
+        }
+        let (was_playing, position) = (self.playing, self.position);
+        let (track, windows) = (self.slots[master].track, self.pictures.len());
+        let loaded = self.load(master, source, track);
+        // After a failure the old one is still there.
+        if let Some(mpv) = self.slots[master].mpv.as_mut() {
+            mpv.seek(position)?;
+            wait_seek(mpv)?;
+        }
+        self.set_position(position);
+        for _ in 0..windows {
+            if let Err(error) = self.add_picture() {
+                self.notice = Some(error.message(self.language));
+            }
+        }
+        if was_playing {
+            self.play()?;
+        }
+        loaded
+    }
+
     fn play(&mut self) -> Result<()> {
         self.ensure_loaded()?;
+        let pace = self.pace();
+        self.slots[self.master].set_pace(pace)?;
         let Some((main, mut followers)) = split_main(&mut self.slots, self.master) else {
             return Err(AppError::NothingLoaded);
         };
@@ -1009,7 +1087,7 @@ impl Inner {
             let Some(follower) = slot.mpv.as_mut() else {
                 continue;
             };
-            let prepared = set_speed(follower, &mut slot.speed, 1.0)
+            let prepared = set_speed(follower, &mut slot.speed, pace)
                 .and_then(|()| follower.seek(base + target))
                 .and_then(|()| wait_seek(follower));
             if prepared.is_ok() && covered {
@@ -1059,6 +1137,9 @@ impl Inner {
 
     fn sync_step(&mut self) -> Result<()> {
         let now = Instant::now();
+        let pace = self.pace();
+        // Another output may have become the main one, or it turned out to be live.
+        self.slots[self.master].set_pace(pace)?;
         let Some((master_slot, followers)) = split_main(&mut self.slots, self.master) else {
             return Ok(());
         };
@@ -1099,6 +1180,7 @@ impl Inner {
                 follower,
                 "audio-pts",
                 &mut slot.speed,
+                pace,
                 base,
                 active,
                 target,
@@ -1130,6 +1212,7 @@ impl Inner {
                 &mut picture.mpv,
                 "time-pos",
                 &mut picture.speed,
+                pace,
                 master_base,
                 playing && !waits,
                 position,
@@ -1278,6 +1361,8 @@ impl Inner {
             volume: self.volume,
             playing: self.playing,
             position: self.position,
+            speed: self.pace(),
+            max_height: self.downloads.max_height(),
             duration: self.slots[self.master].duration.unwrap_or(0.0),
             live: self.slots[self.master].live,
             show_video: self.show_video,
@@ -1391,6 +1476,7 @@ impl Player {
             position_at: Instant::now(),
             playing: false,
             position: 0.0,
+            speed: 1.0,
             notice: None,
         }));
         let snapshot = Arc::new(Mutex::new(lock(&inner).state()));
@@ -1668,6 +1754,80 @@ impl Player {
             }
             outcome
         })
+    }
+
+    /// How fast everything plays, 1 being normal. The pitch stays. A live
+    /// stream always plays at its own speed.
+    pub fn set_speed(&self, speed: f64) -> Result<PlayerState> {
+        self.with(|inner| {
+            if !speed.is_finite() {
+                return Ok(());
+            }
+            inner.speed = speed.clamp(*SPEEDS.start(), *SPEEDS.end());
+            let pace = inner.pace();
+            let settle_until = Instant::now() + SETTLE;
+            let mut outcome = Ok(());
+            // All at once; what is left of a gap the next steps close.
+            for slot in &mut inner.slots {
+                outcome = outcome.and(slot.set_pace(pace));
+                slot.settle_until = settle_until;
+            }
+            for picture in &mut inner.pictures {
+                let _ = set_speed(&mut picture.mpv, &mut picture.speed, pace);
+                picture.settle_until = settle_until;
+            }
+            // The clock must not run on at the new speed from a place measured
+            // before: telling all players takes a moment.
+            inner.tick();
+            outcome
+        })
+    }
+
+    /// The most lines the picture of a fetched video may have; `None` for the
+    /// best there is. If the main output plays such a video, the other picture
+    /// is fetched while playback goes on, and then takes its place.
+    pub fn set_max_height(&self, height: Option<u32>) -> Result<PlayerState> {
+        let height = height.map(|lines| lines.clamp(*HEIGHTS.start(), *HEIGHTS.end()));
+        let before = self.downloads.set_max_height(height);
+        self.with(|_| Ok(()))?;
+        let outcome = self.renew_picture(height);
+        if outcome.is_err() && self.downloads.max_height() == height {
+            // The picture stayed as it was, so does the choice.
+            self.downloads.set_max_height(before);
+            self.with(|_| Ok(()))?;
+        }
+        outcome
+    }
+
+    fn renew_picture(&self, height: Option<u32>) -> Result<PlayerState> {
+        let state = self.state();
+        let main = &state.slots[state.master];
+        let (Some(video), Some(address)) = (&main.video, &main.path) else {
+            return Ok(state);
+        };
+        if video.fits(height) {
+            return Ok(state);
+        }
+        let place = || {
+            let duration = self.state().duration;
+            if duration > 0.0 {
+                self.clock().position / duration
+            } else {
+                0.0
+            }
+        };
+        let wanted = self
+            .downloads
+            .obtain_at(address, self.ytdl(), &place)
+            .inspect_err(|error| log::error("download", error.message(Lang::En)))?;
+        // Another choice was made meanwhile, or the site has nothing else now.
+        if self.downloads.max_height() != height
+            || wanted.is_none_or(|wanted| wanted.height == video.height)
+        {
+            return Ok(self.state());
+        }
+        let source = Source::parse(address)?;
+        self.with(|inner| inner.renew_main(&source))
     }
 
     /// Jumps ahead by `seconds`, or back if negative.
@@ -1995,6 +2155,7 @@ impl Player {
             inner.pool.clear();
             inner.master = MASTER;
             inner.volume = 100.0;
+            inner.speed = 1.0;
             inner.set_position(0.0);
             inner.notice = None;
             Ok(())
@@ -2011,7 +2172,8 @@ impl Player {
             return None;
         }
         if main.fetched {
-            let video = self.downloads.known(main.path.as_deref()?)?;
+            // The one that plays, even while another quality is on its way.
+            let video = main.video.as_ref()?;
             let part = video.picture()?;
             let kind = fetched_type(&mut growing::open(part.path()).ok()?)?;
             return Some((part.content()?, kind));
@@ -2272,7 +2434,8 @@ impl Player {
         };
         Clock {
             playing: state.playing,
-            position: state.position + since,
+            position: state.position + since * state.speed,
+            speed: state.speed,
         }
     }
 

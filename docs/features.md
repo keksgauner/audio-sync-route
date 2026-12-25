@@ -51,6 +51,8 @@ Files and addresses gather in the pool above the outputs, each once, with its au
 ## Playback
 
 - Play, pause, stop, a position slider, and buttons that jump 10 seconds back or ahead.
+- Speed: from half to three times, for everything together, and voices keep their pitch.
+  It stays for the next film; "Reset" sets it back. A live stream plays at its own speed.
 - One general volume for all outputs together, on top of each output's own.
 - A timeline with one clip per output, a zoom bar, and optional waveforms in the clips
   that help to line tracks up.
@@ -61,12 +63,16 @@ Files and addresses gather in the pool above the outputs, each once, with its au
 - The film's picture is shown in the app, above the outputs (Linux).
 - The button at the top left of the preview moves it into a window of its own. With a
   second screen or projector attached it opens there in full screen. Its controls
-  (play, jump, position, volume, full screen) appear when the mouse moves. Keys: space,
+  (play, jump, position, volume, speed, full screen) appear when the mouse moves. Keys: space,
   left and right, up and down, F or F11, Esc.
 - While the picture is in its own window, the app shows a tile per picture window and a
   tile with a plus: it opens another window with the same picture, for one more
   projector. Up to four more are possible, for files and videos of sites, not for live
   streams. Each is closed with the cross on its tile.
+- Resolution: with a video of a site such as YouTube, a list in the player shows what the
+  site offers. The old picture plays on until the new one is there. The choice also
+  applies to the next videos and is in the settings as "Videos from the web"; it starts at
+  1080p. Files, direct streams and live streams play in their own resolution.
 - On Windows the picture always has a window of its own.
 - The picture can be switched off in the settings.
 
@@ -129,7 +135,7 @@ If the browser cannot show a file, it says so, and the sound can still be linked
 
 - Language: German or English, for the app and the remote control.
 - Appearance: light, dark or the same as the system. Each browser has its own choice.
-- Picture on or off, waveforms on or off.
+- Picture on or off, resolution of videos from the web, waveforms on or off.
 - Remote control with the settings above. For HTTPS the certificate is made by the app,
   or comes from your own PEM files (certificate and key), for example from Let's Encrypt.
 - Programs: whether mpv and yt-dlp are there, and in which version. If mpv is missing,

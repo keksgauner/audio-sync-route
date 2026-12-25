@@ -79,6 +79,8 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::set_allow_picture,
             commands::set_allow_control,
             commands::set_allow_upload,
+            commands::set_speed,
+            commands::set_max_height,
             commands::add_to_pool,
             commands::remove_from_pool,
             commands::assign_from_pool,
@@ -180,6 +182,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             let _ = player.set_allow_picture(settings.allow_picture);
             let _ = player.set_allow_control(settings.allow_control);
             let _ = player.set_allow_upload(settings.allow_upload);
+            let _ = player.set_max_height(settings.max_height);
             let _ = player.set_language(settings.language);
             if settings.show_waveform {
                 let _ = player.set_show_waveform(true);

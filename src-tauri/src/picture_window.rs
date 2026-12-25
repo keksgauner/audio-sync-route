@@ -38,6 +38,9 @@ const STYLE: &[u8] = b"
 .picture-controls label { color: #e8eaee; }
 ";
 
+/// The speeds to choose from; the app's own window offers the same.
+const SPEEDS: [f64; 9] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
+
 type Job = Box<dyn FnOnce(&Player) -> Result<PlayerState> + Send>;
 
 /// `m:ss`, from an hour on `h:mm:ss`.
@@ -111,6 +114,7 @@ struct Controls {
     back: gtk::Button,
     ahead: gtk::Button,
     full: gtk::Button,
+    speed: gtk::ComboBoxText,
     position: Rc<Slider>,
     time: gtk::Label,
     volume: Rc<Slider>,
@@ -148,7 +152,8 @@ impl Controls {
             "Video Audio Sync Route – Bild",
             "Video Audio Sync Route – Picture",
         ));
-        let tips: [(&gtk::Widget, &str, &str); 5] = [
+        let tips: [(&gtk::Widget, &str, &str); 6] = [
+            (self.speed.upcast_ref(), "Geschwindigkeit", "Speed"),
             (
                 self.play.upcast_ref(),
                 "Wiedergabe / Pause (Leertaste)",
@@ -259,7 +264,10 @@ impl Controls {
         if let Some(volume) = self.volume.settled() {
             self.send(move |player| player.set_general_volume(volume));
         }
-        if self.over_bar.get() || self.position.wanted.get().is_some() {
+        if self.over_bar.get()
+            || self.position.wanted.get().is_some()
+            || self.speed.is_popup_shown()
+        {
             self.moved.set(Instant::now());
         }
         if self.bar.is_visible() && self.moved.get().elapsed() > HIDE_AFTER {
@@ -281,6 +289,11 @@ impl Controls {
             .set_range(0.0, if loaded { state.duration } else { 1.0 });
         self.position.follow(state.position);
         self.volume.follow(state.volume);
+        self.speed.set_sensitive(loaded && !state.live);
+        if !self.speed.is_popup_shown() {
+            // None is shown for one that only a script can set.
+            self.speed.set_active_id(Some(&state.speed.to_string()));
+        }
         let shown = self.position.scale.value();
         self.time.set_text(&if state.live {
             clock_text(shown)
@@ -370,6 +383,11 @@ impl OwnWindow {
         volume.scale.set_size_request(110, -1);
         let volume_text = gtk::Label::new(None);
         volume_text.set_width_chars(5);
+        let speed = gtk::ComboBoxText::new();
+        for value in SPEEDS {
+            speed.append(Some(&value.to_string()), &format!("{value}×"));
+        }
+        speed.set_focus_on_click(false);
         let full = icon_button("view-fullscreen-symbolic");
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         for widget in [
@@ -381,6 +399,7 @@ impl OwnWindow {
             speaker.upcast_ref(),
             volume.scale.upcast_ref(),
             volume_text.upcast_ref(),
+            speed.upcast_ref(),
             full.upcast_ref(),
         ] {
             row.add(widget);
@@ -410,6 +429,7 @@ impl OwnWindow {
             back: back.clone(),
             ahead: ahead.clone(),
             full,
+            speed,
             position,
             time,
             volume,
@@ -441,6 +461,16 @@ impl OwnWindow {
         controls.full.connect_clicked(on(Controls::toggle_full));
         back.connect_clicked(on(|controls| controls.skip(-SKIP)));
         ahead.connect_clicked(on(|controls| controls.skip(SKIP)));
+        let own = Rc::clone(&controls);
+        controls.speed.connect_changed(move |speed| {
+            let chosen = speed.active_id().and_then(|id| id.parse::<f64>().ok());
+            // Following the player changes it as well.
+            if let Some(chosen) = chosen
+                && chosen != own.player.state().speed
+            {
+                own.send(move |player| player.set_speed(chosen));
+            }
+        });
         let own = Rc::clone(&controls);
         controls.bar.connect_enter_notify_event(move |_, _| {
             own.over_bar.set(true);

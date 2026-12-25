@@ -72,15 +72,15 @@ export function createBrowserPicture(video: HTMLVideoElement, changed: () => voi
     }
     if (video.seeking) return;
     if (video.paused) void video.play().catch(() => undefined);
-    const drift = video.currentTime - position;
+    const drift = (video.currentTime - position) / last.speed;
     if (afterSeek) {
       seekLead = nextSeekLead(seekLead, drift);
       afterSeek = false;
     }
-    const action = steer(drift);
+    const action = steer(drift, last.speed);
     if (action.kind === 'seek') {
-      video.playbackRate = 1;
-      video.currentTime = Math.max(position + seekLead, 0);
+      video.playbackRate = last.speed;
+      video.currentTime = Math.max(position + seekLead * last.speed, 0);
       afterSeek = true;
     } else if (video.playbackRate !== action.rate) {
       video.playbackRate = action.rate;
@@ -140,7 +140,10 @@ export function createBrowserPicture(video: HTMLVideoElement, changed: () => voi
 
   return {
     update(state) {
-      const wanted = pictureSource(state);
+      const path = pictureSource(state);
+      const main = state?.slots[state.master];
+      // The same video in another quality is another file.
+      const wanted = path !== null && main?.height != null ? `${path}#${main.height}` : path;
       if (wanted === source) return view;
       source = wanted;
       stop();
@@ -148,7 +151,6 @@ export function createBrowserPicture(video: HTMLVideoElement, changed: () => voi
         show('none');
         return view;
       }
-      const main = state?.slots[state.master];
       // A video the app fetches for playback is there already.
       if (main?.isStream && !main.fetched) {
         show('fetching');

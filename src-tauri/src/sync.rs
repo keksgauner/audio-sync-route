@@ -17,7 +17,7 @@ pub const SEEK_LEAD: f64 = 0.03;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Correction {
-    /// Play at this speed (1.0 once in sync).
+    /// Play at this speed (that of the main output once in sync).
     Speed(f64),
     /// Too far off: jump to this position.
     Seek(f64),
@@ -34,16 +34,18 @@ pub fn follower_active(target: f64, follower_duration: f64) -> bool {
     target >= 0.0 && target < follower_duration
 }
 
-/// What to do when the follower is at `follower_pos` but should be at `target`.
-pub fn correction(follower_pos: f64, target: f64) -> Correction {
-    let error = follower_pos - target;
+/// What to do when the follower is at `follower_pos` but should be at `target`
+/// while everything plays at `speed`. How far apart two outputs are heard
+/// counts in real time, of which a second of film takes `1 / speed`.
+pub fn correction(follower_pos: f64, target: f64, speed: f64) -> Correction {
+    let error = (follower_pos - target) / speed;
     if error.abs() > SEEK_THRESHOLD {
-        Correction::Seek(target + SEEK_LEAD)
+        Correction::Seek(target + SEEK_LEAD * speed)
     } else if error.abs() <= DEADBAND {
-        Correction::Speed(1.0)
+        Correction::Speed(speed)
     } else {
         let deviation = (error * GAIN).clamp(-MAX_SPEED_DEVIATION, MAX_SPEED_DEVIATION);
-        Correction::Speed(1.0 - deviation)
+        Correction::Speed(speed * (1.0 - deviation))
     }
 }
 
@@ -68,16 +70,16 @@ mod tests {
 
     #[test]
     fn in_sync_plays_at_normal_speed() {
-        assert_eq!(correction(10.002, 10.0), Correction::Speed(1.0));
-        assert_eq!(correction(9.998, 10.0), Correction::Speed(1.0));
+        assert_eq!(correction(10.002, 10.0, 1.0), Correction::Speed(1.0));
+        assert_eq!(correction(9.998, 10.0, 1.0), Correction::Speed(1.0));
     }
 
     #[test]
     fn follower_ahead_slows_down_and_behind_speeds_up() {
-        let Correction::Speed(ahead) = correction(10.02, 10.0) else {
+        let Correction::Speed(ahead) = correction(10.02, 10.0, 1.0) else {
             panic!("expected speed")
         };
-        let Correction::Speed(behind) = correction(9.98, 10.0) else {
+        let Correction::Speed(behind) = correction(9.98, 10.0, 1.0) else {
             panic!("expected speed")
         };
         assert!(ahead < 1.0);
@@ -85,21 +87,39 @@ mod tests {
     }
 
     #[test]
+    fn at_another_speed_errors_count_in_real_time() {
+        assert_eq!(correction(10.0, 10.0, 2.0), Correction::Speed(2.0));
+        // Half a second of film is a quarter of a second at double speed.
+        assert!(matches!(correction(10.4, 10.0, 2.0), Correction::Speed(s) if s < 2.0));
+        assert_eq!(
+            correction(10.6, 10.0, 2.0),
+            Correction::Seek(10.0 + SEEK_LEAD * 2.0)
+        );
+        assert!(matches!(correction(10.2, 10.0, 0.5), Correction::Seek(_)));
+    }
+
+    #[test]
     fn speed_change_is_limited() {
         assert_eq!(
-            correction(10.2, 10.0),
+            correction(10.2, 10.0, 1.0),
             Correction::Speed(1.0 - MAX_SPEED_DEVIATION)
         );
         assert_eq!(
-            correction(9.8, 10.0),
+            correction(9.8, 10.0, 1.0),
             Correction::Speed(1.0 + MAX_SPEED_DEVIATION)
         );
     }
 
     #[test]
     fn large_errors_seek_ahead_of_the_target() {
-        assert_eq!(correction(15.0, 10.0), Correction::Seek(10.0 + SEEK_LEAD));
-        assert_eq!(correction(9.0, 10.0), Correction::Seek(10.0 + SEEK_LEAD));
+        assert_eq!(
+            correction(15.0, 10.0, 1.0),
+            Correction::Seek(10.0 + SEEK_LEAD)
+        );
+        assert_eq!(
+            correction(9.0, 10.0, 1.0),
+            Correction::Seek(10.0 + SEEK_LEAD)
+        );
     }
 
     /// Runs the controller against a simulated follower, sampled every 100 ms.
@@ -114,7 +134,7 @@ mod tests {
         let mut history = Vec::new();
         let mut pending = vec![1.0; delay];
         for _ in 0..steps {
-            match correction(error, 0.0) {
+            match correction(error, 0.0, 1.0) {
                 Correction::Speed(speed) => {
                     pending.push(speed);
                     error += (pending.remove(0) - 1.0) * tick;
@@ -137,7 +157,7 @@ mod tests {
     #[test]
     fn small_errors_are_corrected_gently() {
         for error in [0.02, -0.02] {
-            let Correction::Speed(speed) = correction(error, 0.0) else {
+            let Correction::Speed(speed) = correction(error, 0.0, 1.0) else {
                 panic!("expected speed")
             };
             assert!((speed - 1.0).abs() < 0.05, "{speed}");

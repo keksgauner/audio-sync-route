@@ -552,6 +552,16 @@ export function setGeneralVolume(volume: number): Promise<PlayerState> {
   return call('set_general_volume', { volume }, { method: 'PUT', path: '/api/volume', body: { volume } });
 }
 
+/** How fast everything plays; 1 is normal. */
+export function setSpeed(speed: number): Promise<PlayerState> {
+  return call('set_speed', { speed }, { method: 'PUT', path: '/api/speed', body: { speed } });
+}
+
+/** The most lines the picture of a fetched video may have, null for the best. Takes as long as fetching the other picture. */
+export function setMaxHeight(maxHeight: number | null): Promise<PlayerState> {
+  return call('set_max_height', { maxHeight }, { method: 'PUT', path: '/api/quality', body: { maxHeight } });
+}
+
 /** Back to how the app starts: nothing loaded, the first two outputs. The settings stay. */
 export function reset(): Promise<PlayerState> {
   return call('reset', undefined, { method: 'POST', path: '/api/reset' });
@@ -569,7 +579,7 @@ export function getPictureStatus(): Promise<BrowserPictureState> {
 
 /** Browser only: where the film at `path` is to be had for a video element. */
 export function pictureUrl(path: string): string {
-  // The server knows the film itself; the path only tells one film from the next.
+  // The server knows the film itself; the name only tells one film or quality from the next.
   return `/api/picture?of=${encodeURIComponent(path)}`;
 }
 

@@ -3,6 +3,17 @@
 Changes per version, from the user's point of view. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Playback speed, from half to three times, next to the volume and in the picture's own
+  window. All outputs, picture windows and linked browsers keep in step, and voices keep
+  their pitch.
+- Resolution for videos of sites such as YouTube, up to the best there is (4K and more).
+  Change it in the player while the video plays: it goes on until the other picture is
+  there. "Videos from the web" in the settings holds the choice; it starts at 1080p.
+
 ## [1.3.1] - 2026-12-25
 
 ### Added

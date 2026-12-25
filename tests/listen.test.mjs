@@ -21,7 +21,7 @@ import {
 /** An answer for local time `at` ms that took `trip` ms; the app is `offset` s ahead of local time. */
 function answer(at, trip, offset, { playing = true, skew = 0 } = {}) {
   // `skew` moves the moment the app answered away from the middle, as a slow way back does.
-  return { sentAt: at - trip / 2, receivedAt: at + trip / 2, position: offset + (at + skew) / 1000, playing };
+  return { sentAt: at - trip / 2, receivedAt: at + trip / 2, position: offset + (at + skew) / 1000, playing, speed: 1 };
 }
 
 const close = (actual, expected, tolerance, label) =>
@@ -57,13 +57,13 @@ test('addSample: keeps the last few, starts afresh after a seek, a pause or a st
   assert.equal(samples.length, 1);
   close(positionAt(samples, 10000), 170, 0.001);
   // Paused: the position stands, whatever the time.
-  samples = addSample(samples, { sentAt: 10498, receivedAt: 10502, position: 170.5, playing: false });
+  samples = addSample(samples, { sentAt: 10498, receivedAt: 10502, position: 170.5, playing: false, speed: 1 });
   assert.equal(samples.length, 1);
   assert.equal(positionAt(samples, 99999), 170.5);
-  samples = addSample(samples, { sentAt: 10998, receivedAt: 11002, position: 170.5, playing: false });
+  samples = addSample(samples, { sentAt: 10998, receivedAt: 11002, position: 170.5, playing: false, speed: 1 });
   assert.equal(samples.length, 2);
   // Sought while paused.
-  samples = addSample(samples, { sentAt: 11498, receivedAt: 11502, position: 30, playing: false });
+  samples = addSample(samples, { sentAt: 11498, receivedAt: 11502, position: 30, playing: false, speed: 1 });
   assert.equal(samples.length, 1);
   assert.equal(positionAt(samples, 99999), 30);
   // Started again.
@@ -189,4 +189,25 @@ test('testMelody: a WAV file that is heard and never overdriven', async () => {
   let peak = 0;
   for (let at = 44; at < bytes.length; at += 2) peak = Math.max(peak, Math.abs(view.getInt16(at, true)));
   assert.ok(peak > 3000 && peak < 32_767, String(peak));
+});
+
+test('at another speed the clock moves faster and gaps count in real time', () => {
+  const at = (now, position, speed = 2) => ({ sentAt: now - 2, receivedAt: now + 2, position, playing: true, speed });
+  let samples = [];
+  for (let i = 0; i < 4; i++) samples = addSample(samples, at(1000 + i * 500, 50 + i));
+  assert.equal(samples.length, 4);
+  close(positionAt(samples, 4000), 56, 0.001);
+  // Changed the speed: what the clock said before does not count any more.
+  samples = addSample(samples, at(3000, 54, 1));
+  assert.equal(samples.length, 1);
+  close(positionAt(samples, 4000), 55, 0.001);
+  assert.deepEqual(steer(0, 1.5), { kind: 'rate', rate: 1.5 });
+  close(steer(0.02, 2).rate, 1.98, 1e-9);
+});
+
+test('heightChoices: what the video has, or the common ones and the chosen one', async () => {
+  const { heightChoices } = await import('../src/listen.ts');
+  assert.deepEqual(heightChoices([360, 1080, 2160], 720), [2160, 1080, 360]);
+  assert.deepEqual(heightChoices([], 900), [2160, 1440, 1080, 900, 720, 480, 360]);
+  assert.equal(heightChoices([], null).length, 6);
 });

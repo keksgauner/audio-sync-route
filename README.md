@@ -13,6 +13,7 @@ hears it in English on headphones.
 - Up to eight outputs. Each has its own audio track, device, volume, mute and start offset.
 - The film's picture inside the app, or in a window of its own for a projector.
 - Plays files, network streams and pages of video sites, playlists included (their first video).
+- Choose the playback speed, and for videos of sites the resolution, up to 4K and more.
 - A pool for everything you play: add files and addresses once, then drag their audio
   tracks onto the outputs. Other devices can upload into it from the browser, if you allow it.
 - Remote control in the browser of a phone or another computer. A browser can also

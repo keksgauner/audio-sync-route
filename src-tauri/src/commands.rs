@@ -206,6 +206,24 @@ pub async fn set_allow_control(
     Ok(state)
 }
 
+/// How fast everything plays; 1 is normal.
+#[tauri::command]
+pub async fn set_speed(player: Shared<'_>, speed: f64) -> Result<PlayerState> {
+    blocking(&player, move |p| p.set_speed(speed)).await
+}
+
+/// The most lines the picture of a fetched video may have; `None` for the best.
+#[tauri::command]
+pub async fn set_max_height(
+    app: AppHandle,
+    player: Shared<'_>,
+    max_height: Option<u32>,
+) -> Result<PlayerState> {
+    let state = blocking(&player, move |p| p.set_max_height(max_height)).await?;
+    remember(&app, |settings| settings.max_height = state.max_height)?;
+    Ok(state)
+}
+
 /// Allows or forbids browsers on the remote control to send files.
 #[tauri::command]
 pub async fn set_allow_upload(

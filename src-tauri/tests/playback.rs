@@ -890,6 +890,9 @@ fn fake_site(dir: &Path) -> (PathBuf, String) {
         .args(["-map", "0:v", "-c:v", "libx264", "-preset", "ultrafast"])
         .args(["-g", "25", "-b:v", "1500k", "-movflags", "+dash+empty_moov"])
         .arg(dir.join("v.mp4"))
+        .args(["-map", "0:v", "-c:v", "libx264", "-preset", "ultrafast"])
+        .args(["-g", "25", "-b:v", "300k", "-movflags", "+dash+empty_moov"])
+        .arg(dir.join("big.mp4"))
         .args(["-map", "1:a", "-c:a", "aac", "-b:a", "96k"])
         .args(["-movflags", "+dash+empty_moov"])
         .arg(dir.join("en.m4a"))
@@ -907,10 +910,12 @@ fn fake_site(dir: &Path) -> (PathBuf, String) {
         )
     };
     let info = format!(
-        r#"{{"live_status":"not_live","formats":[{},{},{{"format_id":"v","ext":"mp4","vcodec":"avc1","acodec":"none","height":360,"protocol":"https","filesize":{}}}]}}"#,
+        r#"{{"live_status":"not_live","formats":[{},{},{{"format_id":"v","ext":"mp4","vcodec":"avc1","acodec":"none","height":360,"protocol":"https","filesize":{}}},
+        {{"format_id":"big","ext":"mp4","vcodec":"vp9","acodec":"none","height":1440,"protocol":"https","filesize":{}}}]}}"#,
         sound("de"),
         sound("en"),
-        size("v.mp4")
+        size("v.mp4"),
+        size("big.mp4")
     );
     std::fs::write(dir.join("info.json"), info).unwrap();
     let program = dir.join("yt-dlp");
@@ -1084,6 +1089,88 @@ fn outputs_play_tracks_from_the_pool() {
     let setup = player.setup();
     assert!(player.reset().unwrap().pool.is_empty());
     assert_eq!(player.apply_setup(&setup).unwrap().pool.len(), 2);
+    drop(player);
+    let _ = std::fs::remove_file(film);
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
+fn a_video_of_a_site_goes_on_in_another_quality() {
+    let dir = stream_dir("quality");
+    let (ytdl, url) = fake_site(&dir);
+    let calls = || std::fs::read_to_string(dir.join("calls")).unwrap();
+    let player = Player::new(MpvOptions {
+        ytdl: Some(ytdl),
+        ..options()
+    })
+    .unwrap();
+    player.set_download_dir(dir.join("videos"));
+    player.open(MASTER, &url).unwrap();
+    let state = player.open(FOLLOWER, &url).unwrap();
+    assert_eq!(state.slots[MASTER].height, Some(360));
+    assert_eq!(state.slots[MASTER].heights, [360, 1440]);
+    // No other picture comes of it, so nobody asks the site.
+    player.set_max_height(Some(720)).unwrap();
+    assert_eq!(calls().matches("lookup").count(), 1);
+
+    player.play().unwrap();
+    player.seek(20.0).unwrap();
+    player.add_picture().unwrap();
+    let state = player.set_max_height(None).unwrap();
+    assert_eq!(state.slots[MASTER].height, Some(1440));
+    assert_eq!((state.max_height, state.pictures.len()), (None, 1));
+    assert!(state.playing && state.position > 20.0, "{}", state.position);
+    assert_eq!(state.slots[MASTER].track, Some(1));
+    let from = state.position;
+    let state = wait_for(&player, STREAM_PATIENCE, |s| {
+        s.position > from + 1.0 && in_sync(s)
+    });
+    assert!(in_sync(&state), "{:?}{}", drifts(&state), trace(&player));
+
+    // Back again: the first one is still there.
+    let state = player.set_max_height(Some(1080)).unwrap();
+    assert_eq!(state.slots[MASTER].height, Some(360));
+    assert_eq!(calls().matches("lookup").count(), 2);
+    drop(player);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
+fn everything_plays_at_the_chosen_speed() {
+    let film = film("speed");
+    let player = Player::new(options()).unwrap();
+    player.load(MASTER, &film).unwrap();
+    player.load(FOLLOWER, &film).unwrap();
+    player.set_offset(FOLLOWER, 300.0).unwrap();
+    player.add_picture().unwrap();
+    player.play().unwrap();
+    for speed in [2.0, 0.5] {
+        // Changed while it plays.
+        assert_eq!(player.set_speed(speed).unwrap().speed, speed);
+        let state = wait_for(&player, STREAM_PATIENCE, |s| {
+            in_sync(s) && s.pictures[0].drift_ms.is_some_and(|d| d.abs() < 100.0)
+        });
+        assert!(in_sync(&state), "{:?}{}", drifts(&state), trace(&player));
+        // mpv counts sound it has buffered at the new speed at once, though it
+        // was made for the old one: its clock jumps before it runs evenly.
+        sleep(Duration::from_secs(1));
+        let (from, at) = (player.clock(), Instant::now());
+        sleep(Duration::from_secs(2));
+        let pace = (player.clock().position - from.position) / at.elapsed().as_secs_f64();
+        assert!(
+            (pace / speed - 1.0).abs() < 0.08,
+            "{pace} instead of {speed}"
+        );
+        let state = wait_for(&player, STREAM_PATIENCE, in_sync);
+        assert!(in_sync(&state), "{:?}{}", drifts(&state), trace(&player));
+    }
+    // It stays over a pause, and for what is loaded next.
+    player.pause().unwrap();
+    player.load(MASTER, &film).unwrap();
+    assert_eq!(player.play().unwrap().speed, 0.5);
+    assert!(player.diagnostics()[MASTER].contains("speed=0.5"));
     drop(player);
     let _ = std::fs::remove_file(film);
 }

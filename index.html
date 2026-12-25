@@ -278,6 +278,12 @@
             <button class="info" type="button" aria-expanded="false" aria-controls="info-showvideo" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
           </div>
           <p id="info-showvideo" class="hint" data-i18n="showVideoHint" hidden>Das Feld für das Bild steht über den Ausgaben, auch bevor etwas geladen ist.</p>
+          <div class="setting-row">
+            <label for="max-height" data-i18n="maxHeight">Videos aus dem Netz</label>
+            <select id="max-height" disabled></select>
+            <button class="info" type="button" aria-expanded="false" aria-controls="info-maxheight" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+          </div>
+          <p id="info-maxheight" class="hint" data-i18n="maxHeightHint" hidden>So fein ist das Bild von Videoseiten wie YouTube, wenn es das Video so gibt. Im Player lässt sich die Auflösung auch während der Wiedergabe wechseln. Mehr als 1080p braucht viel Platz auf der Platte, eine schnelle Leitung und einen schnellen Rechner; manche Browser zeigen solche Bilder nicht. Dateien, direkte Streams und Livestreams spielen immer in ihrer eigenen Auflösung.</p>
         </section>
 
         <section id="waveform-setting" class="panel setting" aria-labelledby="waveform-title" hidden>
@@ -445,6 +451,11 @@
         <span class="time-box">
           <span id="live-tag" class="tag live" hidden>Live</span>
           <span id="time">0:00 / 0:00</span>
+        </span>
+        <!-- The resolution only for videos of sites, which come in several. -->
+        <span class="play-choices">
+          <select id="speed" aria-label="Geschwindigkeit" title="Geschwindigkeit" data-i18n-label="speed" data-i18n-title="speed" disabled></select>
+          <select id="quality" aria-label="Auflösung des Bildes" title="Auflösung des Bildes" data-i18n-label="quality" data-i18n-title="quality" hidden></select>
         </span>
         <span class="general-volume" title="Lautstärke aller Ausgaben" data-i18n-title="generalVolume">
           <svg class="icon icon-small" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" /><path class="icon-waves" d="M15.5 8.8a4.5 4.5 0 0 1 0 6.4M18 6.3a8 8 0 0 1 0 11.4" /></svg>

@@ -56,7 +56,7 @@ to the new one.
 | GET | `/api/devices` | – | List the output devices |
 | POST | `/api/devices/test` | `{"name": "auto", "melody": 0}` | Test melody on a device; `melody` (0 to 7, optional) picks one of eight, usually the number of the output. 422 if the device cannot be opened |
 | GET | `/api/slots/{n}/waveform` | – | Waveform of what the output plays (see below) |
-| GET | `/api/clock` | – | Playback position at this moment: `{"playing": true, "position": 12.34}`. The state gives only the position of the last measurement. With `?slot=1&browser=id` the caller counts as linked for four seconds |
+| GET | `/api/clock` | – | Playback position at this moment: `{"playing": true, "position": 12.34, "speed": 1.0}`. The state gives only the position of the last measurement. With `?slot=1&browser=id` the caller counts as linked for four seconds |
 | GET | `/api/slots/{n}/listen` | – | Sound of what the output plays, as a file for a browser (see "Listening") |
 | GET | `/api/listen/{file}` | – | The audio file (WAV). Understands `Range`, so that the browser can seek |
 | PUT | `/api/slots/{n}/file` | `{"path": "/path/film.mkv"}` | Load a file or stream into an output; `path` is a path or a stream address (`https://…`) |
@@ -75,6 +75,8 @@ to the new one.
 | POST | `/api/seek` | `{"seconds": 754.5}` | Seek to a position |
 | POST | `/api/skip` | `{"seconds": -10}` | Skip forward or back by that many seconds |
 | PUT | `/api/volume` | `{"volume": 60}` | General volume (0 to 100) for all outputs, in addition to their own |
+| PUT | `/api/speed` | `{"speed": 1.5}` | Speed for all outputs, 0.25 to 4; 1 is normal |
+| PUT | `/api/quality` | `{"maxHeight": 1440}` | The most lines the picture of a fetched video may have, `null` for the best there is. If one plays, the answer comes once the other picture has taken over; `DELETE /api/download` gives up. Not kept over a restart when set here |
 | POST | `/api/reset` | – | Back to how the app starts: nothing loaded, two outputs with their first settings, general volume 100. The app's settings stay |
 | POST | `/api/pool` | `{"sources": ["/film.mkv", "https://…"]}` | Add files and addresses to the pool; one that is there already is not added again |
 | POST | `/api/pool/upload?name=ton.mp3` | the file itself | Send a file into the pool. Needs `Content-Length`, and must be allowed on the computer (`allowUpload` in the state), otherwise 403 |
@@ -157,6 +159,8 @@ and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files
       "remoteOnly": false,
       "linked": 0,
       "hasVideo": true,
+      "height": null,
+      "heights": [],
       "duration": 6312.4,
       "offsetMs": 0,
       "driftMs": null
@@ -167,6 +171,8 @@ and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files
   "volume": 100,
   "playing": true,
   "position": 754.5,
+  "speed": 1.0,
+  "maxHeight": 1080,
   "duration": 6312.4,
   "live": false,
   "showVideo": true,
@@ -207,6 +213,10 @@ and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files
   `rtsps`, `rtmp`, `rtmps`, `rtp`, `udp`, `srt`, `mms` and `mmsh`; everything else is
   rejected with 422.
 - `fetched`: the app fetches the video from its address once for all outputs and browsers.
+- `height`, `heights`: lines of a fetched video's picture, and those the site offers;
+  `null` and empty for anything else.
+- `speed`: how fast everything plays; always 1 while the main track is live.
+- `maxHeight`: the most lines the picture of a fetched video may have, `null` for the best.
 - `pool`: what there is to play. `status` is `loading` (tracks not known yet), `ready` or
   `failed` (`error` says why); `uploaded` marks files sent by a browser.
 - `download`: a video that is being fetched, otherwise `null`: `percent` (or `null`) and

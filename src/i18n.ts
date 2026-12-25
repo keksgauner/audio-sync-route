@@ -94,6 +94,17 @@ export const TEXTS = {
     'Ein Browser sieht und hört zuerst nur zu und steuert erst nach „Steuerung übernehmen“. Ohne diesen Haken steuert nur noch der Rechner; das gilt auch für Skripte an der REST-Schnittstelle. Der Rechner kann immer steuern.',
     'A browser only watches and listens at first and controls playback after “Take control”. Without this tick only the computer controls playback; that goes for scripts on the REST interface as well. The computer can always control it.',
   ],
+  speed: ['Geschwindigkeit', 'Speed'],
+  quality: ['Auflösung des Bildes', 'Resolution of the picture'],
+  qualityBest: ['Beste', 'Best'],
+  qualityBestOf: ['Beste ({height}p)', 'Best ({height}p)'],
+  qualityUpTo: ['Höchstens {height}p', 'At most {height}p'],
+  qualityChanging: ['Auflösung wird gewechselt …', 'Changing the resolution …'],
+  maxHeight: ['Videos aus dem Netz', 'Videos from the web'],
+  maxHeightHint: [
+    'So fein ist das Bild von Videoseiten wie YouTube, wenn es das Video so gibt. Im Player lässt sich die Auflösung auch während der Wiedergabe wechseln. Mehr als 1080p braucht viel Platz auf der Platte, eine schnelle Leitung und einen schnellen Rechner; manche Browser zeigen solche Bilder nicht. Dateien, direkte Streams und Livestreams spielen immer in ihrer eigenen Auflösung.',
+    'How fine the picture of video sites such as YouTube is, if the video offers it. In the player the resolution can also be changed during playback. More than 1080p takes a lot of disk space, a fast connection and a fast computer; some browsers do not show such pictures. Files, direct streams and live streams always play in their own resolution.',
+  ],
   poolTitle: ['Pool', 'Pool'],
   poolEmpty: [
     'Hier sammeln sich Dateien und Adressen. Hinzufügen oder ins Fenster ziehen, dann eine Tonspur auf eine Ausgabe ziehen.',

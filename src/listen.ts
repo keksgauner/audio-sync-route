@@ -8,6 +8,8 @@ export interface ClockSample {
   receivedAt: number;
   position: number;
   playing: boolean;
+  /** Seconds the position moves in one second. */
+  speed: number;
 }
 
 /** Answers kept for the estimate. */
@@ -32,11 +34,11 @@ function roundTrip(sample: ClockSample): number {
 
 /**
  * What one answer says about the clock: the app's position minus this
- * device's time, in seconds. The answer is taken to have been written half
+ * device's time as it counts at the app's speed, in seconds. The answer is taken to have been written half
  * way between asking and receiving.
  */
 function offsetOf(sample: ClockSample): number {
-  return sample.position - (sample.sentAt + sample.receivedAt) / 2000;
+  return sample.position - (sample.speed * (sample.sentAt + sample.receivedAt)) / 2000;
 }
 
 /**
@@ -52,15 +54,15 @@ export function clockOffset(samples: readonly ClockSample[]): number | null {
 
 /**
  * Adds an answer to the ones kept. They start afresh when playback started or
- * stopped, or when the position is not where the clock so far puts it:
+ * stopped or its speed changed, or when the position is not where the clock so far puts it:
  * someone sought, and the old answers say nothing about the new place.
  */
 export function addSample(samples: readonly ClockSample[], sample: ClockSample): ClockSample[] {
   const last = samples[samples.length - 1];
-  if (!last || last.playing !== sample.playing) return [sample];
+  if (!last || last.playing !== sample.playing || last.speed !== sample.speed) return [sample];
   const expected = sample.playing ? clockOffset(samples) : null;
   const moved = sample.playing
-    ? expected !== null && Math.abs(offsetOf(sample) - expected) > Math.max(JUMP_S, roundTrip(sample) / 1000)
+    ? expected !== null && Math.abs(offsetOf(sample) - expected) > sample.speed * Math.max(JUMP_S, roundTrip(sample) / 1000)
     : sample.position !== last.position;
   if (moved) return [sample];
   return [...samples, sample].slice(-MAX_SAMPLES);
@@ -73,7 +75,7 @@ export function positionAt(samples: readonly ClockSample[], now: number): number
   // Paused, the position stands; the last answer names it.
   if (!last.playing) return last.position;
   const offset = clockOffset(samples);
-  return offset === null ? null : offset + now / 1000;
+  return offset === null ? null : offset + (last.speed * now) / 1000;
 }
 
 /**
@@ -87,12 +89,15 @@ export function listenTarget(position: number, offsetMs: number, deviceMs: numbe
 
 export type Steer = { kind: 'seek' } | { kind: 'rate'; rate: number };
 
-/** How to close `drift`: seconds this device is ahead (positive) or behind (negative). */
-export function steer(drift: number): Steer {
+/**
+ * How to close `drift`: real seconds this device is ahead (positive) or behind
+ * (negative), while everything plays at `speed`.
+ */
+export function steer(drift: number, speed = 1): Steer {
   if (!Number.isFinite(drift) || Math.abs(drift) > SEEK_ABOVE_S) return { kind: 'seek' };
-  if (Math.abs(drift) <= DEAD_BAND_S) return { kind: 'rate', rate: 1 };
+  if (Math.abs(drift) <= DEAD_BAND_S) return { kind: 'rate', rate: speed };
   const change = Math.min(Math.max(-drift / CORRECT_OVER_S, -MAX_RATE_CHANGE), MAX_RATE_CHANGE);
-  return { kind: 'rate', rate: 1 + change };
+  return { kind: 'rate', rate: speed * (1 + change) };
 }
 
 /** Longest lead a jump is given. */
@@ -182,6 +187,18 @@ export function playableSinks(devices: readonly SinkDevice[]): SinkDevice[] {
   return devices.filter(
     (device) => device.kind === 'audiooutput' && !['', 'default', 'communications'].includes(device.deviceId),
   );
+}
+
+/** What the player offers as speeds. */
+export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+
+/** Heights to choose from if a video does not name its own. */
+export const COMMON_HEIGHTS = [360, 480, 720, 1080, 1440, 2160];
+
+/** The heights to offer, from high to low: the video's own, or the common ones with the chosen one among them. */
+export function heightChoices(own: readonly number[], chosen: number | null): number[] {
+  const heights = own.length > 0 ? own : [...COMMON_HEIGHTS, ...(chosen === null ? [] : [chosen])];
+  return [...new Set(heights)].sort((a, b) => b - a);
 }
 
 /** What of the app's state decides whether a browser can show the picture. */

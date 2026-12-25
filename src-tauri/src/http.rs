@@ -477,6 +477,22 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
             let seconds = number(&parse_body(request.body)?, "seconds")?;
             to_json(player.skip(seconds)?)
         }
+        ("PUT", ["speed"]) => {
+            let speed = number(&parse_body(request.body)?, "speed")?;
+            to_json(player.set_speed(speed)?)
+        }
+        ("PUT", ["quality"]) => {
+            let height = match parse_body(request.body)?.get("maxHeight") {
+                Some(Value::Null) => None,
+                Some(height) => height
+                    .as_u64()
+                    .and_then(|height| u32::try_from(height).ok())
+                    .map(Some)
+                    .ok_or_else(|| missing("maxHeight"))?,
+                None => return Err(missing("maxHeight")),
+            };
+            to_json(player.set_max_height(height)?)
+        }
         ("PUT", ["volume"]) => {
             let volume = number(&parse_body(request.body)?, "volume")?;
             to_json(player.set_general_volume(volume)?)
@@ -1696,7 +1712,10 @@ mod tests {
         let (status, clock) = call(&player, "GET", "/api/clock", "");
         assert_eq!(
             (status, &clock),
-            (200, &json!({ "playing": false, "position": 0.0 }))
+            (
+                200,
+                &json!({ "playing": false, "position": 0.0, "speed": 1.0 })
+            )
         );
     }
 
@@ -1736,6 +1755,24 @@ mod tests {
             call(&player, "GET", "/api/picture/status", ""),
             (200, json!({ "status": "none" }))
         );
+    }
+
+    #[test]
+    fn speed_and_quality_are_set_for_all() {
+        let player = player();
+        let ask = |path, body| call(&player, "PUT", path, body);
+        assert_eq!(player.state().max_height, Some(1080));
+        let (status, state) = ask("/api/speed", r#"{"speed":1.5}"#);
+        assert_eq!((status, &state["speed"]), (200, &json!(1.5)));
+        assert_eq!(ask("/api/speed", r#"{"speed":99}"#).1["speed"], 4.0);
+        assert_eq!(ask("/api/speed", "{}").0, 400);
+        let (status, state) = ask("/api/quality", r#"{"maxHeight":null}"#);
+        assert_eq!((status, &state["maxHeight"]), (200, &Value::Null));
+        let (_, state) = ask("/api/quality", r#"{"maxHeight":720}"#);
+        assert_eq!(state["maxHeight"], 720);
+        assert_eq!(ask("/api/quality", "{}").0, 400);
+        assert_eq!(ask("/api/quality", r#"{"maxHeight":"hd"}"#).0, 400);
+        assert_eq!(player.reset().unwrap().speed, 1.0);
     }
 
     #[test]

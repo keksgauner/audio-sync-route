@@ -7,7 +7,7 @@
 //! still growing: mpv gets them from a small server on this machine, whose
 //! readers wait for what has not arrived yet (see `growing`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::Read;
@@ -31,13 +31,16 @@ use crate::waveform::{end, stream_key};
 const MAX_KEPT: usize = 4;
 /// More languages than there can be outputs are not needed.
 const MAX_LANGUAGES: usize = 8;
-/// Larger pictures cost a lot of time and computing for little.
-const MAX_HEIGHT: i64 = 1080;
+/// The most lines a picture has unless the user wants another number. Larger
+/// ones take a lot of time, space and computing.
+pub const DEFAULT_MAX_HEIGHT: u32 = 1080;
 /// Looking up a video includes solving the site's riddles, which takes a while.
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(90);
 const PAGE_TIMEOUT: Duration = Duration::from_secs(10);
 /// This much of a file has to be there before it is played, in bytes.
 const HEAD: u64 = 512 * 1024;
+/// Going on in another file, this share of it has to be there beyond the place.
+const AHEAD: f64 = 0.02;
 /// A video no output uses any more is not fetched to the end.
 const UNUSED_PATIENCE: Duration = Duration::from_secs(60);
 /// What was live, or could not be reached, may be a video to fetch later.
@@ -134,6 +137,11 @@ pub struct Download {
     pub url: String,
     pub title: Option<String>,
     pub has_video: bool,
+    /// Lines of the picture, if the site told them.
+    pub height: Option<u32>,
+    /// The heights the site offers, from low to high. `None` for a video an
+    /// earlier version of the app has kept: that took at most 1080 lines.
+    pub heights: Option<Vec<u32>>,
     /// The picture, or picture and sound in one, or only sound.
     main: Arc<Part>,
     main_has_audio: bool,
@@ -169,6 +177,28 @@ impl Download {
 
     pub fn picture(&self) -> Option<&Part> {
         self.has_video.then_some(&*self.main)
+    }
+
+    /// Whether this is what `limit` asks for, as far as the site has it.
+    pub fn fits(&self, limit: Option<u32>) -> bool {
+        match &self.heights {
+            _ if !self.has_video => true,
+            None => limit == Some(DEFAULT_MAX_HEIGHT),
+            Some(heights) => {
+                chosen_height(heights, limit).is_none_or(|height| self.height == Some(height))
+            }
+        }
+    }
+
+    /// Enough is there to go on at `share` (0 to 1) of its length.
+    fn reaches(&self, share: f64) -> bool {
+        self.parts().all(|part| {
+            part.is_whole()
+                || part.total.is_some_and(|total| {
+                    let needed = total as f64 * (share + AHEAD);
+                    growing::length(&part.path) as f64 >= needed.min(total as f64)
+                })
+        })
     }
 
     fn parts(&self) -> impl Iterator<Item = &Arc<Part>> {
@@ -223,16 +253,30 @@ struct Manifest {
     #[serde(default)]
     title: Option<String>,
     has_video: bool,
+    #[serde(default)]
+    height: Option<u32>,
+    #[serde(default)]
+    heights: Option<Vec<u32>>,
     main_has_audio: bool,
     main: String,
     audio: Vec<(String, Option<String>)>,
 }
 
+/// The most lines a picture may have; `None` for the best there is.
+struct MaxHeight(Option<u32>);
+
+impl Default for MaxHeight {
+    fn default() -> Self {
+        Self(Some(DEFAULT_MAX_HEIGHT))
+    }
+}
+
 #[derive(Default)]
 struct Shared {
     dir: Mutex<Option<PathBuf>>,
-    /// By address as the user entered it.
-    entries: Mutex<HashMap<String, Arc<Download>>>,
+    /// One address can be here several times, with pictures of different heights.
+    entries: Mutex<Vec<Arc<Download>>>,
+    max_height: Mutex<MaxHeight>,
     /// Addresses that turned out to be nothing for yt-dlp, and when.
     direct: Mutex<HashMap<String, Instant>>,
     /// Held while one address is looked up, so that two that want the same do
@@ -283,21 +327,61 @@ impl Downloads {
                 None => drop(fs::remove_dir_all(&folder)),
             }
         }
-        lock(&self.0.entries).extend(
-            found
-                .into_iter()
-                .map(|download| (download.url.clone(), Arc::new(download))),
-        );
+        lock(&self.0.entries).extend(found.into_iter().map(Arc::new));
         *lock(&self.0.dir) = Some(dir);
         self.prune();
     }
 
-    /// The video at `url` if it is here or on its way.
+    /// The most lines a picture may have; `None` for the best there is.
+    pub fn max_height(&self) -> Option<u32> {
+        lock(&self.0.max_height).0
+    }
+
+    /// Applies to what is fetched from now on. Gives the value before.
+    pub fn set_max_height(&self, height: Option<u32>) -> Option<u32> {
+        std::mem::replace(&mut lock(&self.0.max_height).0, height)
+    }
+
+    /// The video at `url` if it is here or on its way, best with the picture
+    /// that is wanted now.
     pub fn known(&self, url: &str) -> Option<Arc<Download>> {
+        self.fitting(url).or_else(|| self.find(url, |_| true))
+    }
+
+    fn fitting(&self, url: &str) -> Option<Arc<Download>> {
+        let limit = self.max_height();
+        self.find(url, |download| download.fits(limit))
+    }
+
+    fn find(&self, url: &str, wanted: impl Fn(&Download) -> bool) -> Option<Arc<Download>> {
         lock(&self.0.entries)
-            .get(url)
-            .filter(|download| !download.is_failed())
+            .iter()
+            .rev()
+            .find(|download| download.url == url && !download.is_failed() && wanted(download))
             .cloned()
+    }
+
+    fn forget(&self, download: &Arc<Download>) {
+        lock(&self.0.entries).retain(|entry| !Arc::ptr_eq(entry, download));
+    }
+
+    /// Like `obtain`, but waits until playback can go on at `place`, a share
+    /// (0 to 1) of the length that may move meanwhile.
+    pub fn obtain_at(
+        &self,
+        url: &str,
+        ytdl: Option<PathBuf>,
+        place: &dyn Fn() -> f64,
+    ) -> Result<Option<Arc<Download>>> {
+        let Some(download) = self.obtain(url, ytdl)? else {
+            return Ok(None);
+        };
+        // Without the turn: another video can be opened in the meantime.
+        let _waiting = Waiting::begin(&self.0.waiting);
+        self.wait(&download, &|| {
+            download.reaches(place()) || !download.fits(self.max_height())
+        })?;
+        Ok(Some(download))
     }
 
     /// Gets the video at `url` as far as it can be played, which takes a
@@ -313,7 +397,7 @@ impl Downloads {
         };
         self.0.cancelled.store(false, Ordering::Relaxed);
         let _waiting = Waiting::begin(&self.0.waiting);
-        let download = match self.known(url) {
+        let download = match self.fitting(url) {
             Some(download) => download,
             None => {
                 let asked = lock(&self.0.direct).get(url).copied();
@@ -328,17 +412,23 @@ impl Downloads {
                 download
             }
         };
+        self.wait(&download, &|| download.is_playable())?;
+        Ok(Some(download))
+    }
+
+    /// Waits for `ready`, unless the video fails or is given up.
+    fn wait(&self, download: &Arc<Download>, ready: &dyn Fn() -> bool) -> Result<()> {
         loop {
             if download.is_failed() {
                 let why = lock(&self.0.broken).take();
                 return Err(AppError::SiteFailed(why.unwrap_or_default()));
             }
-            if download.is_playable() {
-                return Ok(Some(download));
+            if ready() {
+                return Ok(());
             }
             if self.is_cancelled() {
                 // Its writers see that nobody wants it.
-                lock(&self.0.entries).remove(url);
+                self.forget(download);
                 for part in download.parts().filter(|part| !part.is_whole()) {
                     part.growth.finish(false);
                 }
@@ -372,7 +462,7 @@ impl Downloads {
         };
         let download = Arc::new(plan.download(url, &folder));
         // Before anything is fetched, so that the oldest make room for it.
-        lock(&self.0.entries).insert(url.to_string(), Arc::clone(&download));
+        lock(&self.0.entries).push(Arc::clone(&download));
         self.prune();
         self.fetch(&download, &plan, ytdl, &folder);
         Ok(Some(download))
@@ -413,7 +503,7 @@ impl Downloads {
         let Some(video) = video else {
             return Err(AppError::SiteFailed("yt-dlp: empty playlist".to_string()));
         };
-        let Some(mut plan) = Plan::of(video) else {
+        let Some(mut plan) = Plan::of(video, self.max_height()) else {
             log::info("download", "live or without an end: opened by mpv directly");
             return Ok(None);
         };
@@ -478,7 +568,9 @@ impl Downloads {
     pub fn state(&self) -> Option<DownloadState> {
         let waiting = self.0.waiting.load(Ordering::Relaxed);
         let running = lock(&self.0.entries)
-            .values()
+            .iter()
+            // The newest is the one somebody waits for.
+            .rev()
             .find(|download| !download.is_whole() && !download.is_failed())
             .cloned();
         (waiting || running.is_some()).then(|| DownloadState {
@@ -529,7 +621,7 @@ impl Downloads {
 
     fn part(&self, token: &str) -> Option<Arc<Part>> {
         lock(&self.0.entries)
-            .values()
+            .iter()
             .flat_map(|download| download.parts())
             .find(|part| part.token == token)
             .cloned()
@@ -539,28 +631,22 @@ impl Downloads {
     fn prune(&self) {
         let mut entries = lock(&self.0.entries);
         let unused = |download: &Arc<Download>| Arc::strong_count(download) == 1;
-        let mut old: Vec<(SystemTime, String)> = entries
+        let mut old: Vec<(SystemTime, PathBuf)> = entries
             .iter()
-            .filter(|(_, download)| unused(download) && download.is_whole())
-            .map(|(url, download)| {
-                let used = download
-                    .main
-                    .path
-                    .parent()
-                    .and_then(|folder| fs::metadata(folder.join(MANIFEST)).ok())
-                    .and_then(|manifest| manifest.modified().ok());
-                (used.unwrap_or(SystemTime::UNIX_EPOCH), url.clone())
+            .filter(|download| unused(download) && download.is_whole())
+            .filter_map(|download| {
+                let folder = download.main.path.parent()?.to_path_buf();
+                let used = fs::metadata(folder.join(MANIFEST))
+                    .and_then(|manifest| manifest.modified())
+                    .unwrap_or(SystemTime::UNIX_EPOCH);
+                Some((used, folder))
             })
             .collect();
         old.sort();
         let surplus = entries.len().saturating_sub(MAX_KEPT);
-        for (_, url) in old.into_iter().take(surplus) {
-            if let Some(folder) = entries
-                .remove(&url)
-                .and_then(|download| download.main.path.parent().map(Path::to_path_buf))
-            {
-                let _ = fs::remove_dir_all(folder);
-            }
+        for (_, folder) in old.into_iter().take(surplus) {
+            entries.retain(|download| download.main.path.parent() != Some(&folder));
+            let _ = fs::remove_dir_all(folder);
         }
     }
 }
@@ -673,13 +759,7 @@ impl Job {
             for part in download.parts().filter(|part| !part.is_whole()) {
                 part.growth.finish(false);
             }
-            let mut entries = lock(&self.downloads.0.entries);
-            if entries
-                .get(&download.url)
-                .is_some_and(|entry| Arc::ptr_eq(entry, &download))
-            {
-                entries.remove(&download.url);
-            }
+            self.downloads.forget(&download);
         }
         let _ = fs::remove_dir_all(&self.folder);
     }
@@ -827,6 +907,9 @@ struct Plan {
     /// The first is the main one, the others are further sound.
     parts: Vec<PlannedPart>,
     has_video: bool,
+    /// Lines of the picture, and all there are to choose from.
+    height: Option<u32>,
+    heights: Vec<u32>,
     main_has_audio: bool,
     /// Whether the address will mean the same video next time.
     keep: bool,
@@ -875,25 +958,53 @@ fn best<'a>(formats: &[&'a Value]) -> Option<&'a Value> {
         .copied()
 }
 
-fn best_picture<'a>(formats: &[&'a Value]) -> Option<&'a Value> {
-    let height = |format: &Value| format.get("height").and_then(Value::as_i64).unwrap_or(0);
-    let fits: Vec<&Value> = formats
-        .iter()
-        .filter(|format| height(format) <= MAX_HEIGHT)
-        .copied()
-        .collect();
-    // Only larger ones: then the smallest of them.
-    let Some(top) = fits.iter().map(|format| height(format)).max() else {
-        return formats.iter().min_by_key(|format| height(format)).copied();
+/// Lines of a picture, the way sites count them: of an upright one the
+/// shorter side.
+fn lines(format: &Value) -> Option<u32> {
+    let side = |key: &str| {
+        format
+            .get(key)
+            .and_then(Value::as_u64)
+            .and_then(|side| u32::try_from(side).ok())
+            .filter(|side| *side > 0)
     };
-    let same: Vec<&Value> = fits.into_iter().filter(|f| height(f) == top).collect();
-    // Every browser and nearly every graphics chip knows H.264.
-    let common: Vec<&Value> = same
+    let height = side("height")?;
+    Some(side("width").map_or(height, |width| width.min(height)))
+}
+
+/// The best of `heights` within `limit`, or the smallest if all are larger.
+fn chosen_height(heights: &[u32], limit: Option<u32>) -> Option<u32> {
+    heights
         .iter()
-        .filter(|format| word(format, "vcodec").is_some_and(|codec| codec.starts_with("avc1")))
+        .filter(|height| limit.is_none_or(|limit| **height <= limit))
+        .max()
+        .or_else(|| heights.iter().min())
+        .copied()
+}
+
+fn heights_of(formats: &[&Value]) -> Vec<u32> {
+    let heights: BTreeSet<u32> = formats.iter().filter_map(|format| lines(format)).collect();
+    heights.into_iter().collect()
+}
+
+fn best_picture<'a>(formats: &[&'a Value], limit: Option<u32>) -> Option<&'a Value> {
+    let height = chosen_height(&heights_of(formats), limit);
+    let mut same: Vec<&Value> = formats
+        .iter()
+        .filter(|format| height.is_none() || lines(format) == height)
         .copied()
         .collect();
-    best(if common.is_empty() { &same } else { &common })
+    let mut prefer = |wanted: &dyn Fn(&Value) -> bool| {
+        if same.iter().any(|format| wanted(format)) {
+            same.retain(|format| wanted(format));
+        }
+    };
+    // Few screens show more than the usual range of brightness, and browsers
+    // turn it into dull colours.
+    prefer(&|format| word(format, "dynamic_range").is_none_or(|range| range == "SDR"));
+    // Every browser and nearly every graphics chip knows H.264.
+    prefer(&|format| word(format, "vcodec").is_some_and(|codec| codec.starts_with("avc1")));
+    best(&same)
 }
 
 /// The best sound of each language, the original first.
@@ -925,8 +1036,8 @@ fn languages<'a>(formats: &[&'a Value]) -> Vec<&'a Value> {
 
 impl Plan {
     /// Chooses from what yt-dlp tells about a video. `None` for what has no
-    /// end yet or cannot be fetched as files.
-    fn of(info: &Value) -> Option<Self> {
+    /// end yet or cannot be fetched as files. `limit`: see `max_height`.
+    fn of(info: &Value, limit: Option<u32>) -> Option<Self> {
         let live = word(info, "live_status")
             .is_some_and(|status| matches!(status, "is_live" | "is_upcoming" | "post_live"));
         if live || info.get("is_live").and_then(Value::as_bool) == Some(true) {
@@ -957,10 +1068,13 @@ impl Plan {
             })
             .copied()
             .collect();
+        let mut heights = Vec::new();
         let (main, further, has_video, main_has_audio) =
-            if let (Some(picture), false) = (best_picture(&pictures), sounds.is_empty()) {
+            if let (Some(picture), false) = (best_picture(&pictures, limit), sounds.is_empty()) {
+                heights = heights_of(&pictures);
                 (picture, languages(&sounds), true, false)
-            } else if let Some(one) = best_picture(&both) {
+            } else if let Some(one) = best_picture(&both, limit) {
+                heights = heights_of(&both);
                 (one, Vec::new(), true, true)
             } else {
                 let mut sounds = languages(&sounds);
@@ -969,6 +1083,7 @@ impl Plan {
                 }
                 (sounds.remove(0), sounds, false, true)
             };
+        let height = lines(main).filter(|_| has_video);
         let parts = std::iter::once(main)
             .chain(further)
             .map(planned)
@@ -980,6 +1095,8 @@ impl Plan {
                 .map(str::to_string),
             parts,
             has_video,
+            height,
+            heights,
             main_has_audio,
             keep: true,
         })
@@ -1015,6 +1132,8 @@ impl Plan {
             url: url.to_string(),
             title: self.title.clone(),
             has_video: self.has_video,
+            height: self.height,
+            heights: Some(self.heights.clone()),
             main_has_audio: self.main_has_audio,
             main: parts.next().unwrap_or_else(|| {
                 // `of` never plans without a part.
@@ -1047,6 +1166,8 @@ fn read_manifest(folder: &Path) -> Option<Download> {
         url: manifest.url,
         title: manifest.title,
         has_video: manifest.has_video,
+        height: manifest.height,
+        heights: manifest.heights,
         main_has_audio: manifest.main_has_audio,
         main: part(&manifest.main, None)?,
         audio: manifest
@@ -1067,6 +1188,8 @@ fn write_manifest(folder: &Path, download: &Download) -> std::io::Result<()> {
         url: download.url.clone(),
         title: download.title.clone(),
         has_video: download.has_video,
+        height: download.height,
+        heights: download.heights.clone(),
         main_has_audio: download.main_has_audio,
         main: name(&download.main),
         audio: download
@@ -1085,6 +1208,8 @@ fn write_manifest(folder: &Path, download: &Download) -> std::io::Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    const LIMIT: Option<u32> = Some(DEFAULT_MAX_HEIGHT);
 
     fn picture(id: &str, codec: &str, height: i64) -> Value {
         json!({"format_id": id, "ext": "mp4", "vcodec": codec, "acodec": "none",
@@ -1113,10 +1238,39 @@ mod tests {
                 "height": 1080, "protocol": "m3u8_native"},
             picture("399", "av01", 1080), picture("401", "av01", 2160),
         ]});
-        let plan = Plan::of(&info).unwrap();
+        let plan = Plan::of(&info, LIMIT).unwrap();
         assert_eq!(formats(&plan), ["299", "140"]);
         assert!(plan.has_video && !plan.main_has_audio);
         assert_eq!(plan.parts[0].total, Some(1000));
+    }
+
+    #[test]
+    fn the_picture_is_as_large_as_asked_for() {
+        let info = json!({"formats": [
+            sound("140", None), picture("136", "avc1", 720), picture("299", "avc1", 1080),
+            picture("401", "av01", 2160),
+            {"format_id": "701", "ext": "mp4", "vcodec": "av01", "acodec": "none", "height": 2160,
+                "protocol": "https", "filesize": 1000, "dynamic_range": "HDR10"},
+        ]});
+        let pick = |limit| {
+            let plan = Plan::of(&info, limit).unwrap();
+            (plan.parts[0].format.clone(), plan.height)
+        };
+        assert_eq!(pick(None), ("401".to_string(), Some(2160)));
+        assert_eq!(pick(Some(1440)), ("299".to_string(), Some(1080)));
+        assert_eq!(pick(Some(720)), ("136".to_string(), Some(720)));
+        // Smaller than there is: then the smallest.
+        assert_eq!(pick(Some(360)), ("136".to_string(), Some(720)));
+
+        let download = Plan::of(&info, LIMIT)
+            .unwrap()
+            .download("https://x/", Path::new("/c"));
+        assert_eq!(download.heights.as_deref(), Some(&[720, 1080, 2160][..]));
+        // What would give the same picture is not fetched again.
+        assert!(download.fits(LIMIT) && download.fits(Some(1440)));
+        assert!(!download.fits(None) && !download.fits(Some(720)));
+        // An upright picture is named by its shorter side.
+        assert_eq!(lines(&json!({"width": 1080, "height": 1920})), Some(1080));
     }
 
     #[test]
@@ -1127,7 +1281,7 @@ mod tests {
             list.push(sound(&format!("140-{lang}"), Some(lang)));
         }
         list.push(sound("140-en", Some("en")));
-        let plan = Plan::of(&json!({ "formats": list })).unwrap();
+        let plan = Plan::of(&json!({ "formats": list }), LIMIT).unwrap();
         assert_eq!(plan.parts.len(), 1 + MAX_LANGUAGES);
         assert_eq!(formats(&plan)[..3], ["136", "140-en", "140-de-DE"]);
         assert!(
@@ -1139,10 +1293,10 @@ mod tests {
 
     #[test]
     fn sound_alone_and_picture_with_sound_are_one_file() {
-        let plan = Plan::of(&json!({"formats": [sound("mp3", None)]})).unwrap();
+        let plan = Plan::of(&json!({"formats": [sound("mp3", None)]}), LIMIT).unwrap();
         assert!(!plan.has_video && plan.main_has_audio);
         let one = json!({"formats": [{"format_id": "0", "ext": "mp4", "protocol": "https"}]});
-        let plan = Plan::of(&one).unwrap();
+        let plan = Plan::of(&one, LIMIT).unwrap();
         assert!(plan.has_video && plan.main_has_audio && plan.parts.len() == 1);
         assert_eq!(plan.parts[0].total, None);
     }
@@ -1155,15 +1309,18 @@ mod tests {
             json!({"live_status": "post_live", "formats": list}),
             json!({"formats": []}),
         ] {
-            assert_eq!(Plan::of(&info), None);
+            assert_eq!(Plan::of(&info, LIMIT), None);
         }
     }
 
     #[test]
     fn tracks_are_found_in_their_files() {
-        let plan = Plan::of(&json!({"formats": [
-            picture("136", "avc1", 720), sound("b", Some("de")), sound("a", Some("en"))
-        ]}))
+        let plan = Plan::of(
+            &json!({"formats": [
+                picture("136", "avc1", 720), sound("b", Some("de")), sound("a", Some("en"))
+            ]}),
+            LIMIT,
+        )
         .unwrap();
         let download = plan.download("https://x/", Path::new("/c"));
         let name = |track| {
@@ -1219,6 +1376,8 @@ mod tests {
             url: "https://x/watch".to_string(),
             title: Some("Film".to_string()),
             has_video: true,
+            height: Some(1080),
+            heights: Some(vec![720, 1080]),
             main: Arc::new(kept_part(&folder, "0.mp4", None)),
             main_has_audio: false,
             audio: vec![Arc::new(kept_part(

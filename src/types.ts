@@ -9,9 +9,12 @@ export interface OutputDevice { name: string; description: string; preferred: bo
 /** `remoteOnly`: heard in linked browsers only, `device` is kept for later; `linked`: how many browsers are linked now. */
 /** `fetched`: a video the app fetches from its address once for all; it plays like a file. */
 /** `live`: a stream without a fixed end. */
+/** `height`: lines of a fetched video's picture; `heights`: those the site offers, from low to high. */
 /** `name`: what the user called the output; without one it is "Ausgabe n" ("Output n"). */
-export interface SlotState { name: string | null; path: string | null; fileName: string | null; isStream: boolean; fetched: boolean; live: boolean; tracks: AudioTrack[]; track: number | null; device: string; volume: number; muted: boolean; remoteOnly: boolean; linked: number; hasVideo: boolean; duration: number | null; offsetMs: number; driftMs: number | null }
+export interface SlotState { name: string | null; path: string | null; fileName: string | null; isStream: boolean; fetched: boolean; live: boolean; tracks: AudioTrack[]; track: number | null; device: string; volume: number; muted: boolean; remoteOnly: boolean; linked: number; hasVideo: boolean; height: number | null; heights: number[]; duration: number | null; offsetMs: number; driftMs: number | null }
 /**
+ * `speed`: how fast everything plays, 1 is normal; a live stream always at 1.
+ * `maxHeight`: the most lines the picture of a fetched video may have, null for the best there is.
  * `master`: place of the main output in `slots`; it sets the clock and shows the picture.
  * `volume`: the general volume, 0 to 100, on top of each output's own.
  * `live`: the main output plays a live stream without a fixed end; `duration` keeps growing then.
@@ -26,7 +29,7 @@ export interface DownloadState { percent: number | null; waiting: boolean }
 /** A further window with the film's picture; `driftMs` is how far it is from the film. */
 export interface PictureWindow { id: number; driftMs: number | null }
 
-export interface PlayerState { slots: SlotState[]; master: number; volume: number; playing: boolean; position: number; duration: number; live: boolean; showVideo: boolean; showWaveform: boolean; language: Language; allowListening: boolean; allowPicture: boolean; allowControl: boolean; allowUpload: boolean; pool: PoolItem[]; download: DownloadState | null; pictures: PictureWindow[]; notice: string | null }
+export interface PlayerState { slots: SlotState[]; master: number; volume: number; playing: boolean; position: number; speed: number; maxHeight: number | null; duration: number; live: boolean; showVideo: boolean; showWaveform: boolean; language: Language; allowListening: boolean; allowPicture: boolean; allowControl: boolean; allowUpload: boolean; pool: PoolItem[]; download: DownloadState | null; pictures: PictureWindow[]; notice: string | null }
 /** Desktop only. One line of the log; `time` in ms since 1970, `id` counts up. */
 export interface LogEntry { id: number; time: number; level: 'info' | 'warning' | 'error'; area: string; text: string }
 export interface DirEntry { name: string; path: string; isDir: boolean }
@@ -46,8 +49,8 @@ export interface Update { current: string; latest: string; newer: boolean; insta
  * one byte per piece of `bucketMs`, 0 silent to 255 full.
  */
 export type WaveformState = { status: 'none' | 'pending' } | { status: 'ready'; bucketMs: number; peaks: string };
-/** The app's playback position at the moment of the answer; `position` in seconds on the main timeline. */
-export interface Clock { playing: boolean; position: number }
+/** The app's playback position at the moment of the answer; `position` in seconds on the main timeline, moving by `speed` seconds each second. */
+export interface Clock { playing: boolean; position: number; speed: number }
 /**
  * The sound of what an output plays, for a browser that plays along. `none`: there
  * is none (not allowed, a live stream, nothing loaded). `pending`: the file is being

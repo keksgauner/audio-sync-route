@@ -888,6 +888,8 @@ input[type="checkbox"] { accent-color: var(--accent); width: 1.1em; height: 1.1e
 
 #position { flex: 1 1 200px; min-width: 0; }
 .skip { padding: 6px 10px; min-height: 44px; white-space: nowrap; }
+.play-choices { display: inline-flex; align-items: center; gap: 6px; }
+.play-choices select { width: auto; max-width: 9.5rem; }
 .general-volume { display: inline-flex; align-items: center; gap: 6px; }
 #general-volume { width: 110px; min-width: 0; }
 #general-volume-out { min-width: 5ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }

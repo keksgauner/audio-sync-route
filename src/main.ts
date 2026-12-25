@@ -26,7 +26,8 @@ import {
   progressText,
   sortByFileName,
 } from './sources.ts';
-import { getLanguage, isLanguage, setLanguage, t, translatePage, type Language } from './i18n.ts';
+import { getLanguage, isLanguage, locale, setLanguage, t, translatePage, type Language } from './i18n.ts';
+import { SPEEDS, heightChoices } from './listen.ts';
 import { createBrowserPicture } from './browser-picture.ts';
 import { createListening } from './listening.ts';
 import { createLogView } from './log-view.ts';
@@ -373,6 +374,9 @@ const skipBackButton = $<HTMLButtonElement>('#skip-back');
 const skipAheadButton = $<HTMLButtonElement>('#skip-ahead');
 const generalVolume = $<HTMLInputElement>('#general-volume');
 const generalVolumeOut = $('#general-volume-out');
+const speedSelect = $<HTMLSelectElement>('#speed');
+const qualitySelect = $<HTMLSelectElement>('#quality');
+const maxHeightSelect = $<HTMLSelectElement>('#max-height');
 const timeText = $('#time');
 const liveTag = $('#live-tag');
 
@@ -431,7 +435,7 @@ function renderControl(current: PlayerState | null): void {
   controlToggle.hidden = !allowed;
   setText(controlToggle, t(active ? 'controlGive' : 'controlTake'));
   setAttr(controlToggle, 'aria-pressed', String(active));
-  const controls = [sourcePanel, poolPanel, ruler, addSlotButton, downloadCancel, ...transportBar.querySelectorAll<HTMLElement>('button, input')];
+  const controls = [sourcePanel, poolPanel, ruler, addSlotButton, downloadCancel, ...transportBar.querySelectorAll<HTMLElement>('button, input, select')];
   for (const view of slotViews) controls.push(view.header, view.lane);
   for (const el of controls) if (el.inert === active) el.inert = !active;
 }
@@ -804,7 +808,7 @@ function shownPosition(current: PlayerState): number {
   if (scrub) return scrub.seconds;
   if (positionInUse()) return positionInput.valueAsNumber;
   let position = Number.isFinite(current.position) ? current.position : 0;
-  if (current.playing) position += Math.min((performance.now() - stateAt) / 1000, MAX_EXTRAPOLATION_S);
+  if (current.playing) position += current.speed * Math.min((performance.now() - stateAt) / 1000, MAX_EXTRAPOLATION_S);
   return Math.min(Math.max(position, 0), duration);
 }
 
@@ -1831,6 +1835,51 @@ function renderClip(view: SlotView, slot: SlotState, current: PlayerState, limit
   }
 }
 
+/** The choice for the best picture there is; the others are numbers of lines. */
+const BEST = 'best';
+/** The resolution being changed to; null while none is. Fetching the other picture takes a while. */
+let qualityPending: string | null = null;
+
+/** Speed and resolution in the player, and the resolution in the settings. */
+function renderChoices(current: PlayerState | null, force: boolean): void {
+  if (current === null) return;
+  const speeds = SPEEDS.includes(current.speed) ? SPEEDS : [...SPEEDS, current.speed].sort((a, b) => a - b);
+  const decimal = (speed: number): string => speed.toLocaleString(locale());
+  syncSelect(speedSelect, speeds.map((speed) => ({ value: String(speed), label: `${decimal(speed)}×` })), String(current.speed), force);
+  speedSelect.disabled = current.live;
+
+  const limit = current.maxHeight;
+  const main = mainSlot(current);
+  qualitySelect.hidden = !(main?.fetched === true && main.hasVideo);
+  if (main && !qualitySelect.hidden) {
+    const heights = heightChoices(main.heights, limit);
+    const best = main.heights.length > 0 ? t('qualityBestOf', { height: heights[0] ?? '' }) : t('qualityBest');
+    const options = [{ value: BEST, label: best }, ...heights.map((height) => ({ value: String(height), label: `${height}p` }))];
+    const shown = limit === null ? BEST : String(main.height ?? limit);
+    syncSelect(qualitySelect, options, qualityPending ?? shown, force);
+    qualitySelect.disabled = qualityPending !== null;
+    const label = t(qualityPending === null ? 'quality' : 'qualityChanging');
+    setAttr(qualitySelect, 'title', label);
+    setAttr(qualitySelect, 'aria-label', label);
+  }
+  const limits = heightChoices([], limit).map((height) => ({ value: String(height), label: t('qualityUpTo', { height }) }));
+  syncSelect(maxHeightSelect, [{ value: BEST, label: t('qualityBest') }, ...limits], qualityPending ?? (limit === null ? BEST : String(limit)), force);
+  maxHeightSelect.disabled = qualityPending !== null;
+}
+
+speedSelect.addEventListener('change', () => void run(() => backend.setSpeed(Number(speedSelect.value))));
+for (const select of [qualitySelect, maxHeightSelect]) {
+  select.addEventListener('change', () => {
+    const { value } = select;
+    qualityPending = value;
+    render();
+    void run(() => backend.setMaxHeight(value === BEST ? null : Number(value)), true).finally(() => {
+      qualityPending = null;
+      render(true);
+    });
+  });
+}
+
 function renderTransport(current: PlayerState): void {
   const hasFile = mainSlot(current)?.path != null;
   playButton.disabled = !hasFile;
@@ -2200,6 +2249,7 @@ function render(force = false): void {
   // Hidden lanes have no width to measure; they are laid out when they show again.
   if (shownView === 'playback') renderTimeline(current);
   renderTransport(current);
+  renderChoices(current, force);
   renderPool(current);
   renderControl(current);
 }

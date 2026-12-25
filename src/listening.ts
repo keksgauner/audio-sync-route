@@ -156,10 +156,19 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
   let steerTimer: number | undefined;
   let outputsSignature = '';
 
-  // Small changes of speed are done by resampling: stretching in time would be heard.
-  for (const name of ['preservesPitch', 'mozPreservesPitch', 'webkitPreservesPitch']) {
-    if (name in audio) (audio as unknown as Record<string, boolean>)[name] = false;
+  /**
+   * At normal speed the small corrections are done by resampling: stretching
+   * in time would be heard. At any other speed the pitch has to be kept.
+   */
+  let keepsPitch: boolean | null = null;
+  function keepPitch(keep: boolean): void {
+    if (keep === keepsPitch) return;
+    keepsPitch = keep;
+    for (const name of ['preservesPitch', 'mozPreservesPitch', 'webkitPreservesPitch']) {
+      if (name in audio) (audio as unknown as Record<string, boolean>)[name] = keep;
+    }
   }
+  keepPitch(false);
 
   /** Shows how it stands: as a sign at the top and on the button, and in words. */
   function tell(link: Link, text: string): void {
@@ -292,8 +301,12 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
       tell('connecting', t('listenPreparing'));
       return;
     }
-    const playing = samples[samples.length - 1]?.playing === true;
-    const target = listenTarget(position, slot.offsetMs, delayMs);
+    const last = samples[samples.length - 1];
+    const playing = last?.playing === true;
+    const speed = last?.speed ?? 1;
+    keepPitch(speed !== 1);
+    // The device is late by the same time whatever the speed.
+    const target = listenTarget(position, slot.offsetMs, delayMs * speed);
     if (!playing || target < 0 || target >= audio.duration) {
       // Nothing to hear right now: wait at the place where it goes on.
       if (!audio.paused) audio.pause();
@@ -304,8 +317,8 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
       return;
     }
     if (audio.paused) {
-      audio.playbackRate = 1;
-      audio.currentTime = target + seekLead;
+      audio.playbackRate = speed;
+      audio.currentTime = target + seekLead * speed;
       afterSeek = true;
       play();
       tell('connecting', t('listenStarting'));
@@ -319,12 +332,12 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
       return;
     }
     stuckAt = null;
-    const drift = audio.currentTime - target;
+    const drift = (audio.currentTime - target) / speed;
     if (afterSeek) seekLead = nextSeekLead(seekLead, drift);
-    const action = steer(drift);
+    const action = steer(drift, speed);
     if (action.kind === 'seek') {
-      audio.playbackRate = 1;
-      audio.currentTime = target + seekLead;
+      audio.playbackRate = speed;
+      audio.currentTime = target + seekLead * speed;
       afterSeek = true;
       tell('connecting', t('listenStarting'));
       return;
