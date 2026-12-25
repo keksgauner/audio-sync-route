@@ -76,9 +76,7 @@ pub enum AppError {
     NoUpdate,
     #[error("Für dieses System gibt es kein fertiges yt-dlp zum Herunterladen.")]
     NoDownload,
-    #[error(
-        "Diese Ausgabe kann nicht entfernt werden: Die Haupttonspur und mindestens zwei Ausgaben bleiben bestehen."
-    )]
+    #[error("Diese Ausgabe kann nicht entfernt werden: Die Haupttonspur bleibt bestehen.")]
     SlotRequired,
     #[error("Der Ordner lässt sich nicht lesen: {0}")]
     Folder(String),
@@ -171,7 +169,7 @@ impl AppError {
             Self::NoDownload => {
                 "There is no ready-made yt-dlp to download for this system.".to_string()
             }
-            Self::SlotRequired => "This output cannot be removed: the main track and at least two outputs stay.".to_string(),
+            Self::SlotRequired => "This output cannot be removed: the main track stays.".to_string(),
             Self::Folder(path) => format!("The folder cannot be read: {path}"),
             Self::SetupUnreadable(path) => {
                 format!("This is not a file with saved outputs: {path}")

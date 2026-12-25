@@ -36,6 +36,7 @@ Pfade werden nie fest eingetragen, sondern über die Pfad-Schnittstelle von Taur
 | Von der App geladene Programme (`tools/`: yt-dlp, unter Windows mpv) | `~/.local/share/de.keksgauner.audiosyncroute/` | `%APPDATA%\de.keksgauner.audiosyncroute\` |
 | Cache (z. B. berechnete Wellenformen) | `~/.cache/de.keksgauner.audiosyncroute/` | `%LOCALAPPDATA%\de.keksgauner.audiosyncroute\` |
 | Daten der Web-Ansicht (z. B. gemerkte Zoomstufe, Darstellung) | `~/.local/share/de.keksgauner.audiosyncroute/` | `%LOCALAPPDATA%\de.keksgauner.audiosyncroute\` |
+| Zuletzt eingestellter Zustand (`last.asproj`) | `~/.local/share/de.keksgauner.audiosyncroute/` | `%APPDATA%\de.keksgauner.audiosyncroute\` |
 | Über den Browser hochgeladene Dateien (`uploads/`) | `~/.local/share/de.keksgauner.audiosyncroute/` | `%APPDATA%\de.keksgauner.audiosyncroute\` |
 | Protokolle | im Datenverzeichnis unter `logs/` | im Datenverzeichnis unter `logs\` |
 

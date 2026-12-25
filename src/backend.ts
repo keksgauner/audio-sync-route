@@ -358,6 +358,11 @@ export function setPictureDetached(detached: boolean): Promise<void> {
   return invokeCommand('set_picture_detached', { detached });
 }
 
+/** Desktop on Windows only. Full screen of the picture's own window: on or off, or off only. */
+export function togglePictureFullscreen(onlyLeave: boolean): Promise<void> {
+  return invokeCommand('toggle_picture_fullscreen', { onlyLeave });
+}
+
 /** Lays the picture over this part of the window. */
 export function setPictureRect(rect: PictureRect): Promise<void> {
   return invokeCommand('set_picture_rect', { rect });
@@ -562,7 +567,7 @@ export function setMaxHeight(maxHeight: number | null): Promise<PlayerState> {
   return call('set_max_height', { maxHeight }, { method: 'PUT', path: '/api/quality', body: { maxHeight } });
 }
 
-/** Back to how the app starts: nothing loaded, the first two outputs. The settings stay. */
+/** Back to how the app starts: nothing loaded, one output. The settings stay. */
 export function reset(): Promise<PlayerState> {
   return call('reset', undefined, { method: 'POST', path: '/api/reset' });
 }

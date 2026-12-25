@@ -44,7 +44,7 @@ pub const FOLLOWER: usize = 1;
 /// Longest name an output can be given, in characters.
 pub const MAX_NAME_CHARS: usize = 40;
 /// The app always has at least this many outputs.
-pub const MIN_SLOTS: usize = 2;
+pub const MIN_SLOTS: usize = 1;
 pub const MAX_SLOTS: usize = 8;
 
 /// How often the follower is checked against the master.
@@ -1891,12 +1891,12 @@ impl Player {
         })
     }
 
-    /// Removes an output; later outputs move up. The main output and the last
-    /// two cannot be removed.
+    /// Removes an output; later outputs move up. The main output cannot be
+    /// removed, so there is always one.
     pub fn remove_slot(&self, slot: usize) -> Result<PlayerState> {
         self.with(|inner| {
             inner.check_slot(slot)?;
-            if slot == inner.master || inner.slots.len() <= MIN_SLOTS {
+            if slot == inner.master {
                 return Err(AppError::SlotRequired);
             }
             inner.slots.remove(slot);
@@ -1999,6 +1999,19 @@ impl Player {
         }
     }
 
+    /// The setup and what belongs to this session alone: volume of all
+    /// outputs, speed and position.
+    pub fn last_setup(&self) -> Setup {
+        let state = self.state();
+        Setup {
+            volume: Some(state.volume),
+            speed: Some(state.speed),
+            // A live stream is somewhere else next time.
+            position: (!state.live && state.duration > 0.0).then_some(state.position),
+            ..self.setup()
+        }
+    }
+
     /// Replaces the outputs by a saved setup and loads its sources, the main
     /// output's first. A source that fails leaves its output empty and is
     /// named in the notice; everything else is still restored.
@@ -2056,6 +2069,12 @@ impl Player {
                 .collect();
             inner.master = master;
             inner.set_position(0.0);
+            if let Some(volume) = setup.volume.filter(|volume| volume.is_finite()) {
+                inner.volume = volume.clamp(0.0, 100.0);
+            }
+            if let Some(speed) = setup.speed.filter(|speed| speed.is_finite()) {
+                inner.speed = speed.clamp(*SPEEDS.start(), *SPEEDS.end());
+            }
 
             let mut failed = Vec::new();
             let order = std::iter::once(master).chain((0..count).filter(|index| *index != master));
@@ -2075,6 +2094,12 @@ impl Player {
                 if let Err(error) = loaded {
                     failed.push(error.message(inner.language));
                 }
+            }
+            if let Some(position) = setup.position.filter(|at| at.is_finite() && *at > 0.0)
+                && inner.slots[master].mpv.is_some()
+                && let Err(error) = inner.seek(position)
+            {
+                failed.push(error.message(inner.language));
             }
             inner.notice = failed.first().map(|error| {
                 let lead = inner.language.pick(
@@ -2144,7 +2169,7 @@ impl Player {
             .clone()
     }
 
-    /// Back to how the app starts: nothing loaded, two outputs with their
+    /// Back to how the app starts: nothing loaded, one output with its
     /// first settings, full general volume. The app's settings stay.
     pub fn reset(&self) -> Result<PlayerState> {
         self.with(|inner| {
@@ -2630,6 +2655,7 @@ mod tests {
             ..MpvOptions::default()
         };
         let player = Player::new(options).unwrap();
+        player.add_slot(false).unwrap();
         let state = player.set_name(1, "  Kopfhörer \t links ").unwrap();
         assert_eq!(state.slots[1].name.as_deref(), Some("Kopfhörer links"));
         let long = "ä".repeat(MAX_NAME_CHARS + 5);
@@ -2671,6 +2697,7 @@ mod tests {
             ..MpvOptions::default()
         };
         let player = Player::new(options).unwrap();
+        player.add_slot(false).unwrap();
         player.add_slot(false).unwrap();
         player.set_name(2, "Kopfhörer").unwrap();
         player.set_device(2, "pipewire/headset").unwrap();
@@ -2715,11 +2742,10 @@ mod tests {
             ..Setup::default()
         };
         let state = player.apply_setup(&wild).unwrap();
-        // Never fewer than two outputs, and the main one is among them.
+        // Never without an output, and the main one is among them.
         assert_eq!((state.slots.len(), state.master), (MIN_SLOTS, MASTER));
         assert_eq!(state.slots[0].volume, 100.0);
         assert_eq!(state.slots[0].device, AUTO_DEVICE);
-        assert_eq!(state.slots[1].device, NO_DEVICE);
         assert!(state.slots[0].name.is_none());
         // Only files and network streams are opened, also from a saved setup.
         assert!(state.slots[0].path.is_none());

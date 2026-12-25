@@ -4,6 +4,7 @@
 
 import * as backend from './backend.ts';
 import { addSample, type ClockSample, nextSeekLead, pictureSource, positionAt, steer } from './listen.ts';
+import { t } from './i18n.ts';
 import type { PlayerState } from './types.ts';
 
 /** How often the app's clock is read, in ms. */
@@ -17,6 +18,22 @@ const FETCH_MS = 1500;
 
 /** `fetching`: the app gets the stream's picture first. `failed`: it could not. */
 export type PictureView = 'none' | 'fetching' | 'failed' | 'loading' | 'showing' | 'unplayable';
+
+/** What to say in the picture's place; nothing while it shows. */
+export function pictureViewText(view: PictureView): string {
+  switch (view) {
+    case 'fetching':
+      return t('pictureFetching');
+    case 'failed':
+      return t('pictureFetchFailed');
+    case 'loading':
+      return t('pictureLoading');
+    case 'unplayable':
+      return t('pictureUnplayable');
+    default:
+      return '';
+  }
+}
 
 export interface BrowserPicture {
   /** Follows the app's state; tells what the element shows now. */

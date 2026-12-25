@@ -4,7 +4,7 @@
 
 Several audio tracks play at the same time, each on its own output device of the computer.
 A typical case: a film with two languages, one over the speakers, one over headphones.
-Two outputs are always there, up to eight are possible.
+One output is always there, up to eight are possible.
 
 ## Building blocks
 
@@ -52,6 +52,7 @@ Interface (src/, TypeScript)           same interface in the browser
 | `sync.rs` | Control loop: when to change speed, when to seek. Pure functions. |
 | `player.rs` | The outputs, loading, playback, offset, device test. |
 | `source.rs` | What an output plays: a file or a stream. Checks the address. |
+| `picture_windows.rs` | The picture in the app window and in its own window on Windows. |
 | `picture_window.rs` | The separate window for the detached picture with its controls (Linux). |
 | `picture.rs` | The picture window inside the app window that mpv draws into. |
 | `commands.rs` | Tauri commands, a thin layer. |
@@ -64,6 +65,7 @@ Interface (src/, TypeScript)           same interface in the browser
 | `settings.rs` | Persistent settings. |
 | `waveform.rs` | Waveforms for the clips: computing them, keeping them in memory, storing them in the cache. |
 | `setup.rs` | Project file: the layout of the outputs, saved to a file and loaded from it (the two buttons next to "Open"). |
+| `last.rs` | Keeps what was set up last (`last.asproj`) and brings it back at the start. |
 | `error.rs` | Error type with the messages for the user, German and English. |
 | `lang.rs` | The language of the interface: `de` or `en`. |
 | `links.rs` | Which browsers are currently linked to which output. |
@@ -271,6 +273,11 @@ The picture is therefore not part of the web page, but lies on top of it:
   toggle full screen, Esc leaves it, and closing brings the picture back into the app.
   The controls (`picture_window.rs`) lie as a separate GTK window on top of the picture and
   disappear three seconds after the last mouse movement.
+- On Windows (`picture_windows.rs`) a child window lies over the web view in the same way.
+  In it is a disabled one for mpv, so that the mouse passes mpv by. Detached, both move
+  into a second window of the app, whose page (`controls.html`, `src/picture-controls.ts`)
+  holds the controls; the picture covers the page and is cut off above them while they
+  show. That window is made anew each time, since the app ends with its last window.
 - While the picture is detached, the page shows in its place a tile per picture window and one that
   opens a further window (`Player::add_picture`), for one more projector. Each is an mpv
   of its own without sound in its own window, playing the main track's file. It follows
@@ -283,6 +290,10 @@ The picture is therefore not part of the web page, but lies on top of it:
   the same rules as a linked browser's sound (`src/listen.ts`). It is allowed on the
   computer (`allow_picture` in `settings.json`) and works for files the browser can
   decode; nothing is converted.
+- The browser's own window for the picture is a page of its own (`picture.html`,
+  `src/picture-page.ts`), so it goes on when the page that opened it is closed or loaded
+  anew. The two find each other over a `BroadcastChannel` (`src/picture-link.ts`). While
+  the window is open, or the picture is hidden on the device, the page loads none itself.
 - For a stream that is not a fetched video yt-dlp fetches the picture into the cache first (`Listening::get_picture`),
   because a browser may not or cannot open most streams itself. The page asks
   `/api/picture/status` until it is there.
@@ -373,8 +384,8 @@ GitHub Actions builds the installers (`.github/workflows/build.yml`):
 
 ## Known limits
 
-- On Windows and on Wayland without XWayland the picture appears in a separate
-  mpv window instead of in the app window.
+- On Wayland without XWayland the picture appears in a separate mpv window instead of in
+  the app window. Closed there, it comes back with the next "Play".
 - The picture in the app window has no full-screen mode; the separate picture window is there for that.
 - With streams a seek hits the position less precisely than with files, with older
   mpv (0.34) by up to a quarter of a second. The output corrects this through the
@@ -382,10 +393,10 @@ GitHub Actions builds the installers (`.github/workflows/build.yml`):
 - mpv must be present. The Linux packages (`.deb`, `.rpm`) require it as a
   dependency and recommend yt-dlp; on Windows the app fetches mpv on request; with the
   AppImage mpv has to be installed by the user.
-- On Windows the control of mpv and fetching mpv have so far only been built, not
-  tried out. Unpacking the Windows build of mpv is covered by a test that runs on Linux.
-- The detached picture window with its controls exists on Linux only. On Windows the
-  picture is mpv's own window; further picture windows work there the same way.
+- On Windows mpv, fetching it, and the picture in the app and in its own window were tried
+  on x64 with one screen; ARM64 and a second screen were not. Unpacking the Windows build
+  of mpv is also covered by a test that runs on Linux.
+- Further picture windows are mpv's own and have no controls, only full screen.
 - yt-dlp ages quickly: when a video site changes, an older yt-dlp stops working with it.
 - Two devices have their own clocks and report their delay with differing accuracy
   (Bluetooth especially inaccurately). The offset per output compensates for that.

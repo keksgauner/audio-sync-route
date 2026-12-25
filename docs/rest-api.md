@@ -65,7 +65,7 @@ to the new one.
 | POST | `/api/slots` | – or `{"empty": true}` | Add an output; it takes over the source of the main track with an audio track that is still free, with `empty` it stays empty |
 | POST | `/api/slots/{n}/move` | `{"to": 1}` | Move an output to another place; the ones in between move up. The main track stays the main track, wherever it moves |
 | PUT | `/api/master` | `{"slot": 1}` | Make an output the main track. The offset of all outputs is recalculated relative to it, so that everything sounds as before |
-| DELETE | `/api/slots/{n}` | – | Remove an output; later ones move up. Not for the main track and not below two outputs (422) |
+| DELETE | `/api/slots/{n}` | – | Remove an output; later ones move up. Not for the main track (422) |
 | PUT | `/api/language` | `{"language": "en"}` | Language of the interface and of the messages: `de` or `en`. Applies to the window and all browsers. As with the picture, only the choice from the settings of the app is remembered |
 | PUT | `/api/waveform` | `{"show": true}` | Switch waveforms in the clips on or off; at the start they are off. As with the picture, only the choice from the settings of the app is remembered |
 | PUT | `/api/video` | `{"show": false}` | Show or hide the picture. The app remembers only the choice from its own settings, not the one made through this address |
@@ -77,7 +77,7 @@ to the new one.
 | PUT | `/api/volume` | `{"volume": 60}` | General volume (0 to 100) for all outputs, in addition to their own |
 | PUT | `/api/speed` | `{"speed": 1.5}` | Speed for all outputs, 0.25 to 4; 1 is normal |
 | PUT | `/api/quality` | `{"maxHeight": 1440}` | The most lines the picture of a fetched video may have, `null` for the best there is. If one plays, the answer comes once the other picture has taken over; `DELETE /api/download` gives up. Not kept over a restart when set here |
-| POST | `/api/reset` | – | Back to how the app starts: nothing loaded, two outputs with their first settings, general volume 100. The app's settings stay |
+| POST | `/api/reset` | – | Back to how the app starts: nothing loaded, one output with its first settings, general volume 100. The app's settings stay |
 | POST | `/api/pool` | `{"sources": ["/film.mkv", "https://…"]}` | Add files and addresses to the pool; one that is there already is not added again |
 | POST | `/api/pool/upload?name=ton.mp3` | the file itself | Send a file into the pool. Needs `Content-Length`, and must be allowed on the computer (`allowUpload` in the state), otherwise 403 |
 | DELETE | `/api/pool/{id}` | – | Remove an entry; 422 while an output plays it. An uploaded file is deleted |

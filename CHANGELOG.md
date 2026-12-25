@@ -5,6 +5,23 @@ Changes per version, from the user's point of view. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- In the browser the picture can be moved into a window of its own, for example onto a
+  projector, and brought back.
+- Each browser can hide the picture for itself. It is then not loaded there either.
+- The app keeps what was set up last and brings it back at the next start: outputs,
+  sources, pool, volume, speed and position. Saving to a file is only needed for more
+  than one setup.
+
+### Changed
+
+- The app starts with one output instead of two; add more with the plus. A browser that is
+  linked starts with the main output, not with the second one.
+- On Windows the picture is shown in the app too, instead of opening a window at once.
+  The button above it moves it into a window of its own with controls; closing that
+  brings it back.
+
 ## [1.3.2] - 2026-12-25
 
 ### Added

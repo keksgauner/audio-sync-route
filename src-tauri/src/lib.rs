@@ -5,6 +5,7 @@ pub mod files;
 pub mod growing;
 pub mod http;
 pub mod lang;
+pub mod last;
 mod links;
 pub mod listen;
 pub mod log;
@@ -29,6 +30,7 @@ use std::sync::Arc;
 use tauri::{Manager, RunEvent};
 
 use http::{Assets, Endpoint, Remote};
+use last::Last;
 use login::Login;
 use player::{MpvOptions, Player};
 use settings::Settings;
@@ -36,7 +38,11 @@ use settings::Settings;
 /// Frees the network port and ends every mpv, before the app itself ends.
 pub(crate) fn shut_down(app: &tauri::AppHandle) {
     app.state::<Arc<Remote>>().set_enabled(false);
-    app.state::<Arc<Player>>().shutdown();
+    let player = app.state::<Arc<Player>>();
+    if let Some(last) = app.try_state::<Arc<Last>>() {
+        last.keep(&player);
+    }
+    player.shutdown();
 }
 
 fn start() -> Result<(), Box<dyn std::error::Error>> {
@@ -111,6 +117,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::set_picture_rect,
             commands::picture_detached,
             commands::set_picture_detached,
+            commands::toggle_picture_fullscreen,
             commands::get_remote,
             commands::set_remote,
             commands::set_remote_endpoint,
@@ -194,6 +201,12 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             app.manage(remote);
             if let Some(window) = app.get_webview_window("main") {
                 picture::embed(&window, &player);
+            }
+            // Last, because it loads into all of the above.
+            if let Ok(dir) = app.path().app_data_dir() {
+                let last = Arc::new(Last::new(&dir));
+                last.follow(&player);
+                app.manage(last);
             }
             Ok(())
         })

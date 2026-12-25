@@ -571,11 +571,7 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
         }
         return;
       }
-      // The main output usually sounds at the computer; the phone takes another one.
-      if (chosen === null || chosen >= next.slots.length) {
-        const other = next.slots.findIndex((_, index) => index !== next.master);
-        chosen = other === -1 ? next.master : other;
-      }
+      if (chosen === null || chosen >= next.slots.length) chosen = next.master;
       // Also brings the sign into the language in use.
       if (!on) tell('off', '');
       renderSinks();

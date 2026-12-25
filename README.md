@@ -8,10 +8,15 @@ hears it in English on headphones.
 
 ![Video Audio Sync Route with a film: the picture above three outputs in German, English and French, and the pool with its audio tracks, here in the remote control in a browser](docs/screenshot.png)
 
+The picture in a window of its own, here from the browser:
+
+![The remote control with a tile in the picture's place, and beside it a second window with only the film's picture](docs/screenshot-window.png)
+
 ## At a glance
 
 - Up to eight outputs. Each has its own audio track, device, volume, mute and start offset.
-- The film's picture inside the app, or in a window of its own for a projector.
+- The film's picture inside the app, or in a window of its own for a projector, in the
+  browser too.
 - Plays files, network streams and pages of video sites, playlists included (their first video).
 - Choose the playback speed, and for videos of sites the resolution, up to 4K and more.
 - A pool for everything you play: add files and addresses once, then drag their audio

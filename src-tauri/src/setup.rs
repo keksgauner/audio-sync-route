@@ -59,6 +59,14 @@ pub struct Setup {
     pub outputs: Vec<OutputSetup>,
     /// Everything in the pool, whether an output plays it or not.
     pub pool: Vec<String>,
+    /// Only in what the app keeps by itself, see `last.rs`: volume of all
+    /// outputs, speed and position in seconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volume: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<f64>,
 }
 
 /// A stream address; everything else is a file's path.

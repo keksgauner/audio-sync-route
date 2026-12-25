@@ -60,7 +60,7 @@ Files and addresses gather in the pool above the outputs, each once, with its au
 
 ## Picture
 
-- The film's picture is shown in the app, above the outputs (Linux).
+- The film's picture is shown in the app, above the outputs.
 - The button at the top left of the preview moves it into a window of its own. With a
   second screen or projector attached it opens there in full screen. Its controls
   (play, jump, position, volume, speed, full screen) appear when the mouse moves. Keys: space,
@@ -73,10 +73,14 @@ Files and addresses gather in the pool above the outputs, each once, with its au
   site offers. The old picture plays on until the new one is there. The choice also
   applies to the next videos and is in the settings as "Videos from the web"; it starts at
   1080p. Files, direct streams and live streams play in their own resolution.
-- On Windows the picture always has a window of its own.
 - The picture can be switched off in the settings.
 
 ## Saving and resetting
+
+The app keeps by itself what was set up last: outputs, devices, volumes, offsets,
+sources, pool, speed and position. At the next start it is all there again, paused. What
+cannot be loaded, say from a drive that is not connected, is tried again at the start
+after that, unless you have changed something in between.
 
 The menu next to "Open":
 
@@ -125,7 +129,11 @@ example a phone with headphones.
 ### Picture in the browser
 
 With the permission switched on, the remote control shows the film's picture and keeps
-it in step. A double-click fills the screen. It works with files the browser itself can
+it in step. A double-click fills the screen. The left button above the picture moves it
+into a browser window of its own, for example for a projector; one per browser, not on
+phones. The cross on its tile, the same button or closing the window brings it back. The
+eye beside it hides the picture on this device, which then does not load it. The browser
+remembers that. It works with files the browser itself can
 play, mostly `mp4`, `webm` and many `mkv`; and with streams and video pages that have an
 end. The app fetches the picture of direct streams first, with yt-dlp and with at most
 720 lines; that of a video page is shown while it arrives. Live streams are not possible.

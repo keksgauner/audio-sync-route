@@ -534,6 +534,12 @@ pub fn set_picture_detached(app: AppHandle, detached: bool) {
     picture::set_detached(&app, detached);
 }
 
+/// Full screen of the picture's own window on Windows: on or off, or off only.
+#[tauri::command]
+pub fn toggle_picture_fullscreen(app: AppHandle, only_leave: bool) {
+    picture::toggle_fullscreen(&app, only_leave);
+}
+
 /// Lays the picture over this part of the web UI; an empty place hides it.
 #[tauri::command]
 pub fn set_picture_rect(app: AppHandle, rect: picture::Rect) {

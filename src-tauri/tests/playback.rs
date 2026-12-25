@@ -8,6 +8,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use audio_sync_route_lib::error::AppError;
+use audio_sync_route_lib::last::Last;
 use audio_sync_route_lib::listen::ListenState;
 use audio_sync_route_lib::player::{
     BrowserPicture, FOLLOWER, MASTER, MpvOptions, Player, PlayerState,
@@ -59,6 +60,13 @@ fn film(name: &str) -> PathBuf {
         .expect("ffmpeg must be installed for this test");
     assert!(status.success(), "ffmpeg could not create the test film");
     path
+}
+
+/// A player with the output the app starts with and one more.
+fn two_outputs(options: MpvOptions) -> Player {
+    let player = Player::new(options).unwrap();
+    player.add_slot(false).unwrap();
+    player
 }
 
 /// A folder for one test's stream files.
@@ -169,7 +177,7 @@ fn drifts(state: &PlayerState) -> Vec<Option<f64>> {
 #[ignore = "needs mpv and ffmpeg"]
 fn film_tracks_are_listed_and_split_across_outputs() {
     let film = film("tracks");
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     player.load(MASTER, &film).unwrap();
     let state = player.load(FOLLOWER, &film).unwrap();
 
@@ -196,7 +204,7 @@ fn film_tracks_are_listed_and_split_across_outputs() {
 #[ignore = "needs mpv and ffmpeg"]
 fn both_outputs_stay_together_through_play_seek_and_pause() {
     let film = film("sync");
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     player.load(MASTER, &film).unwrap();
     player.load(FOLLOWER, &film).unwrap();
 
@@ -242,7 +250,7 @@ fn both_outputs_stay_together_through_play_seek_and_pause() {
 #[ignore = "needs mpv and ffmpeg"]
 fn offset_delays_output_b_and_can_change_while_playing() {
     let film = film("offset");
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     player.load(MASTER, &film).unwrap();
     player.load(FOLLOWER, &film).unwrap();
     player.set_offset(FOLLOWER, 1500.0).unwrap();
@@ -305,7 +313,7 @@ fn offset_delays_output_b_and_can_change_while_playing() {
 #[ignore = "needs mpv and ffmpeg"]
 fn further_outputs_join_in_with_their_own_offset() {
     let film = film("more");
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     player.load(MASTER, &film).unwrap();
     player.load(FOLLOWER, &film).unwrap();
     player.play().unwrap();
@@ -358,7 +366,7 @@ fn further_outputs_join_in_with_their_own_offset() {
 #[ignore = "needs mpv and ffmpeg"]
 fn another_output_becomes_the_main_one_while_playing() {
     let film = film("main");
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     player.load(MASTER, &film).unwrap();
     player.load(FOLLOWER, &film).unwrap();
     player.set_offset(FOLLOWER, 500.0).unwrap();
@@ -420,7 +428,7 @@ fn another_output_becomes_the_main_one_while_playing() {
 fn a_loaded_file_gets_a_waveform_and_keeps_it_in_the_cache() {
     let film = film("wave");
     let cache = stream_dir("wave-cache");
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     player.set_cache_dir(cache.clone());
     assert_eq!(player.waveform(MASTER).unwrap(), WaveformState::None);
     player.load(MASTER, &film).unwrap();
@@ -453,7 +461,7 @@ fn a_loaded_file_gets_a_waveform_and_keeps_it_in_the_cache() {
     // A second app finds it in the cache, without mpv.
     let files: Vec<_> = std::fs::read_dir(&cache).unwrap().flatten().collect();
     assert_eq!(files.len(), 1, "one cache file and no leftovers: {files:?}");
-    let other = Player::new(options()).unwrap();
+    let other = two_outputs(options());
     other.set_cache_dir(cache.clone());
     other.set_show_waveform(true).unwrap();
     other.load(MASTER, &film).unwrap();
@@ -475,7 +483,7 @@ fn a_browser_gets_the_sound_of_an_output_and_a_running_clock() {
 
     let film = film("listen");
     let dir = stream_dir("listen-files");
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     player.set_listen_dir(dir.clone());
     player.load(MASTER, &film).unwrap();
     // Not allowed yet: nothing is written.
@@ -545,7 +553,7 @@ fn a_browser_gets_the_sound_of_an_output_and_a_running_clock() {
 #[ignore = "needs mpv and ffmpeg"]
 fn settings_survive_and_bad_input_is_rejected() {
     let film = film("settings");
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     // Settings made before a file is loaded apply once it is.
     player.set_volume(FOLLOWER, 40.0).unwrap();
     player.set_muted(MASTER, true).unwrap();
@@ -576,7 +584,7 @@ fn settings_survive_and_bad_input_is_rejected() {
 #[test]
 #[ignore = "needs mpv and ffmpeg"]
 fn unreadable_and_silent_files_are_reported() {
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     let missing = std::env::temp_dir().join("audio-sync-route-gibt-es-nicht.mkv");
     assert!(matches!(
         player.load(MASTER, &missing),
@@ -613,7 +621,7 @@ fn unreadable_and_silent_files_are_reported() {
 #[test]
 #[ignore = "needs mpv and ffmpeg"]
 fn devices_are_listed_and_can_be_tested() {
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     let devices = player.devices().unwrap();
     assert!(devices.iter().any(|d| d.name == "auto" && d.preferred));
     player.test_device("auto", 0).unwrap();
@@ -629,11 +637,10 @@ fn devices_are_listed_and_can_be_tested() {
 fn an_output_without_a_device_keeps_step_silently() {
     let path = film("no-device");
     // No `--ao=null` here: the device alone must keep every output silent.
-    let player = Player::new(MpvOptions {
+    let player = two_outputs(MpvOptions {
         extra_args: vec!["--vo=null".to_string()],
         ..MpvOptions::default()
-    })
-    .unwrap();
+    });
     player.set_device(MASTER, "none").unwrap();
     player.load(MASTER, &path).unwrap();
     player.load(FOLLOWER, &path).unwrap();
@@ -661,7 +668,7 @@ fn an_output_without_a_device_keeps_step_silently() {
 #[ignore = "needs mpv and ffmpeg"]
 fn a_further_picture_window_follows_the_film() {
     let film = film("pictures");
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     assert!(player.add_picture().is_err(), "nothing is loaded yet");
     player.load(0, &film).unwrap();
     let state = player.add_picture().unwrap();
@@ -714,7 +721,7 @@ fn a_stream_plays_like_a_film() {
     assert!(status.success(), "ffmpeg could not create the test stream");
     let url = format!("{}/master.m3u8", serve(&dir));
 
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     player.open(MASTER, &url).unwrap();
     let state = player.open(FOLLOWER, &url).unwrap();
     let a = &state.slots[MASTER];
@@ -795,7 +802,7 @@ fn a_playlist_plays_its_first_entry_and_browsers_hear_the_same() {
     .unwrap();
     let url = format!("{address}/list.m3u");
 
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     let sounds = stream_dir("playlist-sounds");
     player.set_listen_dir(sounds.clone());
     player.set_allow_listening(true).unwrap();
@@ -832,7 +839,7 @@ fn a_playlist_of_a_video_site_reaches_the_browser() {
         return;
     };
     let (sounds, pictures) = (stream_dir("site-sounds"), stream_dir("site-pictures"));
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     player.set_listen_dir(sounds.clone());
     player.set_picture_dir(pictures.clone());
     let videos = stream_dir("site-videos");
@@ -971,7 +978,7 @@ fn a_video_of_a_site_is_fetched_once_and_plays_meanwhile() {
         ..options()
     };
     let calls = || std::fs::read_to_string(dir.join("calls")).unwrap();
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     player.set_download_dir(videos.clone());
     player.set_listen_dir(sounds.clone());
     player.set_allow_listening(true).unwrap();
@@ -1042,7 +1049,7 @@ fn a_video_of_a_site_is_fetched_once_and_plays_meanwhile() {
     drop(player);
 
     // Neither does the next session.
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     player.set_download_dir(videos);
     let state = player.open(MASTER, &url).unwrap();
     assert!(state.slots[MASTER].fetched && state.download.is_none());
@@ -1056,7 +1063,7 @@ fn a_video_of_a_site_is_fetched_once_and_plays_meanwhile() {
 fn outputs_play_tracks_from_the_pool() {
     let film = film("pool");
     let text = film.display().to_string();
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     let missing = "/gibt/es/nicht.mp3".to_string();
     player.add_to_pool(&[text.clone(), missing, text]).unwrap();
     let state = wait_for(&player, Duration::from_secs(10), |s| {
@@ -1107,11 +1114,10 @@ fn a_video_of_a_site_goes_on_in_another_quality() {
     let dir = stream_dir("quality");
     let (ytdl, url) = fake_site(&dir);
     let calls = || std::fs::read_to_string(dir.join("calls")).unwrap();
-    let player = Player::new(MpvOptions {
+    let player = two_outputs(MpvOptions {
         ytdl: Some(ytdl),
         ..options()
-    })
-    .unwrap();
+    });
     player.set_download_dir(dir.join("videos"));
     player.open(MASTER, &url).unwrap();
     let state = player.open(FOLLOWER, &url).unwrap();
@@ -1146,9 +1152,47 @@ fn a_video_of_a_site_goes_on_in_another_quality() {
 
 #[test]
 #[ignore = "needs mpv and ffmpeg"]
+fn the_last_state_comes_back_with_its_film() {
+    let film = film("last");
+    let dir = stream_dir("last");
+    let player = two_outputs(options());
+    let last = Last::new(&dir);
+    last.restore(&player);
+    player.load(MASTER, &film).unwrap();
+    player.load(FOLLOWER, &film).unwrap();
+    player.set_offset(FOLLOWER, 300.0).unwrap();
+    player.seek(12.0).unwrap();
+    last.keep(&player);
+    drop(player);
+
+    let player = two_outputs(options());
+    Last::new(&dir).restore(&player);
+    let state = player.state();
+    assert!(
+        !state.playing && state.notice.is_none(),
+        "{:?}",
+        state.notice
+    );
+    assert!((state.position - 12.0).abs() < 0.1, "{}", state.position);
+    assert_eq!(
+        (state.slots[0].track, state.slots[1].track),
+        (Some(1), Some(2))
+    );
+    player.play().unwrap();
+    let state = wait_for(&player, STREAM_PATIENCE, |s| {
+        s.position > 13.0 && in_sync(s)
+    });
+    assert!(in_sync(&state), "{:?}{}", drifts(&state), trace(&player));
+    drop(player);
+    let _ = std::fs::remove_file(film);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
 fn everything_plays_at_the_chosen_speed() {
     let film = film("speed");
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     player.load(MASTER, &film).unwrap();
     player.load(FOLLOWER, &film).unwrap();
     player.set_offset(FOLLOWER, 300.0).unwrap();
@@ -1194,11 +1238,10 @@ fn a_site_that_refuses_is_named_with_its_reason_and_opening_can_be_cancelled() {
         std::fs::write(&ytdl, script).unwrap();
         std::fs::set_permissions(&ytdl, std::fs::Permissions::from_mode(0o755)).unwrap();
     };
-    let player = Player::new(MpvOptions {
+    let player = two_outputs(MpvOptions {
         ytdl: Some(ytdl.clone()),
         ..options()
-    })
-    .unwrap();
+    });
     player.set_download_dir(dir.join("videos"));
     write("#!/bin/sh\necho 'ERROR: [site] 1: Too many requests' >&2\nexit 1\n");
     let error = player.open(MASTER, &url).unwrap_err();
@@ -1243,7 +1286,7 @@ fn outputs_that_join_a_live_stream_at_different_times_agree() {
         sleep(Duration::from_millis(100));
     }
 
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     player.open(MASTER, &url).unwrap();
     // The second output joins later and therefore at a later point of the stream.
     sleep(Duration::from_secs(4));
@@ -1267,7 +1310,7 @@ fn outputs_that_join_a_live_stream_at_different_times_agree() {
 #[test]
 #[ignore = "needs mpv and ffmpeg"]
 fn sources_that_are_not_files_or_streams_are_refused() {
-    let player = Player::new(options()).unwrap();
+    let player = two_outputs(options());
     for source in ["av://lavfi:sine", "file:///etc/hostname", "edl://x", ""] {
         let error = player.open(MASTER, source).unwrap_err();
         assert!(
@@ -1285,12 +1328,11 @@ fn sources_that_are_not_files_or_streams_are_refused() {
 
 #[test]
 fn missing_mpv_is_reported_as_such() {
-    let player = Player::new(MpvOptions {
+    let player = two_outputs(MpvOptions {
         binary: PathBuf::from("mpv-das-es-nicht-gibt"),
         extra_args: Vec::new(),
         video_window: None,
         ytdl: None,
-    })
-    .unwrap();
+    });
     assert!(matches!(player.devices(), Err(AppError::MpvNotFound)));
 }

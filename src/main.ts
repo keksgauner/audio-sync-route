@@ -27,8 +27,9 @@ import {
   sortByFileName,
 } from './sources.ts';
 import { getLanguage, isLanguage, locale, setLanguage, t, translatePage, type Language } from './i18n.ts';
-import { SPEEDS, heightChoices } from './listen.ts';
-import { createBrowserPicture } from './browser-picture.ts';
+import { SPEEDS, heightChoices, pictureSource } from './listen.ts';
+import { createBrowserPicture, pictureViewText } from './browser-picture.ts';
+import { linkPictureWindow } from './picture-link.ts';
 import { createListening } from './listening.ts';
 import { createLogView } from './log-view.ts';
 import { createPool, currentChoice, parseChoice, poolChoices, type DropTarget, type PoolPick } from './pool.ts';
@@ -251,6 +252,7 @@ const openSummary = $('#open-summary');
 const pictureBox = $('#picture');
 const picturePanel = $('#picture-panel');
 const detachButton = $<HTMLButtonElement>('#detach-picture');
+const hidePictureButton = $<HTMLButtonElement>('#hide-picture');
 const pictureTiles = $('#picture-tiles');
 const pictureNote = $('#picture-note');
 const downloadBox = $('#download');
@@ -1665,8 +1667,8 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
 
   view.clearFileButton.hidden = main;
   view.clearFileButton.disabled = slot.path === null || busy;
-  // The backend keeps the main output and at least two outputs.
-  view.removeSlotButton.hidden = main || current.slots.length <= MIN_OUTPUTS;
+  // The backend keeps the main output.
+  view.removeSlotButton.hidden = main;
   view.removeSlotButton.disabled = busy;
   view.moveSlotButton.hidden = false;
   view.moveSlotButton.disabled = busy;
@@ -2086,7 +2088,73 @@ function openUpdate(): void {
   void backend.openProject(update?.url ?? null).catch(reportError);
 }
 
+/** Browser only: whether this device shows the picture, kept for next time. */
+const PICTURE_HIDDEN_KEY = 'audiosyncroute.pictureHidden';
+
+function rememberedPictureHidden(): boolean {
+  try {
+    return localStorage.getItem(PICTURE_HIDDEN_KEY) === 'true';
+  } catch {
+    // Storage can be switched off; then the picture shows.
+    return false;
+  }
+}
+
+let pictureHidden = !backend.isDesktop && rememberedPictureHidden();
+/** Browser only: the picture in a browser window of its own. */
+const pictureLink = backend.isDesktop ? null : linkPictureWindow(() => render());
+/** On a phone a window of its own would only be another tab over this one. */
+const canDetachInBrowser = !backend.isDesktop && !window.matchMedia('(pointer: coarse)').matches;
+
+if (pictureLink !== null) {
+  detachButton.addEventListener('click', () => {
+    if (pictureLink.detached) pictureLink.close();
+    else if (!pictureLink.open()) reportError(new Error(t('pictureWindowBlocked')));
+  });
+  hidePictureButton.addEventListener('click', () => {
+    pictureHidden = !pictureHidden;
+    try {
+      localStorage.setItem(PICTURE_HIDDEN_KEY, String(pictureHidden));
+    } catch {
+      // Not being able to remember the choice is no reason to fail.
+    }
+    render();
+  });
+}
+
 let pictureTilesSignature = '';
+
+/** A tile that stands for a picture window, with a button that closes it if it can be. */
+function pictureTile(label: string, closeLabel: string, close: (() => void) | null): HTMLElement {
+  const box = document.createElement('div');
+  box.className = 'picture-tile';
+  const name = document.createElement('span');
+  name.textContent = label;
+  box.append(name);
+  if (close === null) return box;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'close';
+  button.textContent = '×';
+  button.title = closeLabel;
+  button.setAttribute('aria-label', closeLabel);
+  button.addEventListener('click', close);
+  box.append(button);
+  return box;
+}
+
+/** The browser's one picture window as a tile. Tells whether it is open. */
+function renderBrowserTile(): boolean {
+  const shown = pictureLink?.detached === true;
+  pictureTiles.hidden = !shown;
+  const signature = JSON.stringify([getLanguage(), shown]);
+  if (signature === pictureTilesSignature) return shown;
+  pictureTilesSignature = signature;
+  const tile = pictureTile(t('pictureWindow', { n: 1 }), t('attachPicture'), () => pictureLink?.close());
+  tile.title = t('pictureElsewhereBrowser');
+  pictureTiles.replaceChildren(...(shown ? [tile] : []));
+  return shown;
+}
 
 /**
  * The picture windows as tiles, each with a button that closes it, and one
@@ -2108,33 +2176,20 @@ function renderPictureTiles(current: PlayerState | null): boolean {
   const place = inside ? pictureBox : picturePanel;
   if (pictureTiles.parentElement !== place) place.append(pictureTiles);
   const ids = current.pictures.map((picture) => picture.id);
-  const signature = JSON.stringify([getLanguage(), pictureDetached, ids, film, possible, sourcesBusy()]);
+  const signature = JSON.stringify([getLanguage(), pictureEmbedded, pictureDetached, ids, film, possible, sourcesBusy()]);
   if (signature === pictureTilesSignature) return inside;
   pictureTilesSignature = signature;
-  const tile = (label: string, closeLabel: string, close: () => void): HTMLElement => {
-    const box = document.createElement('div');
-    box.className = 'picture-tile';
-    const name = document.createElement('span');
-    name.textContent = label;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'close';
-    button.textContent = '×';
-    button.title = closeLabel;
-    button.setAttribute('aria-label', closeLabel);
-    button.addEventListener('click', close);
-    box.append(name, button);
-    return box;
-  };
   const tilesNow: HTMLElement[] = [];
-  if (pictureDetached) {
-    const main = tile(t('pictureWindow', { n: 1 }), t('mainPictureBack'), () => void backend.setPictureDetached(false).catch(reportError));
+  if (inside && film) {
+    // Where the app cannot show the picture itself, it has nowhere to go back to.
+    const back = pictureEmbedded ? () => void backend.setPictureDetached(false).catch(reportError) : null;
+    const main = pictureTile(t('pictureWindow', { n: 1 }), t('mainPictureBack'), back);
     main.title = t('pictureElsewhere');
     tilesNow.push(main);
   }
   for (const id of ids) {
     tilesNow.push(
-      tile(t('pictureWindow', { n: id }), t('closePictureWindow', { n: id }), () => void run(() => backend.removePicture(id))),
+      pictureTile(t('pictureWindow', { n: id }), t('closePictureWindow', { n: id }), () => void run(() => backend.removePicture(id))),
     );
   }
   const add = document.createElement('button');
@@ -2183,15 +2238,23 @@ function renderSource(current: PlayerState | null): void {
   if (busy) openMenu.open = false;
   // The preview always carries the title. Its picture is there from the
   // start, not only once a film is loaded, unless it is switched off.
-  const browserView = browserPicture?.update(current) ?? 'none';
-  const tilesInside = renderPictureTiles(current);
-  pictureBox.hidden = backend.isDesktop ? !tilesInside && !(pictureEmbedded && current !== null && current.showVideo) : browserView === 'none';
+  const inBrowserWindow = pictureLink?.detached === true;
+  // Hidden or in its own window, the picture is not loaded here as well.
+  const browserView = browserPicture?.update(pictureHidden || inBrowserWindow ? null : current) ?? 'none';
+  const tilesInside = backend.isDesktop ? renderPictureTiles(current) : renderBrowserTile();
+  pictureBox.hidden = !tilesInside && (backend.isDesktop ? !(pictureEmbedded && current !== null && current.showVideo) : browserView === 'none');
   pictureNote.hidden = tilesInside;
   renderDownload(current);
-  pictureBox.classList.toggle('detached', browserView === 'unplayable' || browserView === 'fetching' || browserView === 'failed');
-  detachButton.hidden = !pictureEmbedded || pictureBox.hidden;
-  setAttr(detachButton, 'aria-pressed', String(pictureDetached));
-  const detachLabel = pictureDetached ? t('attachPicture') : t('detachPicture');
+  pictureBox.classList.toggle('detached', tilesInside || browserView === 'unplayable' || browserView === 'fetching' || browserView === 'failed');
+  const forBrowser = !backend.isDesktop && pictureSource(current) !== null;
+  detachButton.hidden = backend.isDesktop ? !pictureEmbedded || pictureBox.hidden : !inBrowserWindow && !(canDetachInBrowser && forBrowser);
+  hidePictureButton.hidden = !forBrowser || inBrowserWindow;
+  setAttr(hidePictureButton, 'aria-pressed', String(pictureHidden));
+  const hideLabel = pictureHidden ? t('unhidePicture') : t('hidePicture');
+  setAttr(hidePictureButton, 'aria-label', hideLabel);
+  setAttr(hidePictureButton, 'title', hideLabel);
+  setAttr(detachButton, 'aria-pressed', String(pictureDetached || inBrowserWindow));
+  const detachLabel = pictureDetached || inBrowserWindow ? t('attachPicture') : t('detachPicture');
   setAttr(detachButton, 'aria-label', detachLabel);
   setAttr(detachButton, 'title', detachLabel);
   if (backend.isDesktop) pictureBox.classList.toggle('detached', pictureDetached || tilesInside);
@@ -2200,7 +2263,7 @@ function renderSource(current: PlayerState | null): void {
   picturePanel.hidden = !backend.isDesktop && progress === null && master?.path == null;
   setText(
     pictureNote,
-    browserView === 'fetching' ? t('pictureFetching') : browserView === 'failed' ? t('pictureFetchFailed') : browserView === 'loading' ? t('pictureLoading') : browserView === 'unplayable' ? t('pictureUnplayable') : pictureDetached ? t('pictureElsewhere') : master?.hasVideo === true ? '' : master?.path == null ? t('pictureHere') : t('noPicture'),
+    browserView !== 'none' ? pictureViewText(browserView) : pictureDetached ? t('pictureElsewhere') : master?.hasVideo === true ? '' : master?.path == null ? t('pictureHere') : t('noPicture'),
   );
   showVideoInput.disabled = current === null;
   if (current !== null && !showVideoPending) showVideoInput.checked = current.showVideo;
@@ -2832,7 +2895,7 @@ document.addEventListener('keydown', (event) => {
 const startLanguage = rememberedLanguage();
 if (startLanguage !== null && startLanguage !== getLanguage()) applyLanguage(startLanguage);
 
-// Two rows from the start, so the page does not jump when the first state arrives.
+// A row from the start, so the page does not jump when the first state arrives.
 syncSlotViews(MIN_OUTPUTS);
 requestAnimationFrame(animate);
 void refreshDevices();

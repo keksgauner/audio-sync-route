@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <title>Video Audio Sync Route</title>
+    <script type="module" src="/src/picture-page.ts" defer></script>
+  </head>
+  <!-- Browser remote only: the film's picture in a window of its own. -->
+  <body class="picture-page">
+    <video id="picture-video" class="picture-video" muted playsinline hidden></video>
+    <p id="picture-note" class="picture-note" role="status"></p>
+  </body>
+</html>

@@ -10,6 +10,8 @@ export default defineConfig(() => ({
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
+  // Pages of their own: the picture's window in a browser, and the controls in its window on Windows.
+  build: { rollupOptions: { input: ["index.html", "picture.html", "controls.html"] } },
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
     port: 1420,

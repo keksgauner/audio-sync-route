@@ -5,7 +5,7 @@
 import { t } from './i18n.ts';
 
 /** The backend never has fewer outputs than this. */
-export const MIN_OUTPUTS = 2;
+export const MIN_OUTPUTS = 1;
 /** The backend refuses to add more outputs than this. */
 export const MAX_OUTPUTS = 8;
 
@@ -66,9 +66,8 @@ export interface OutputPlan {
 
 /**
  * How to get from `outputs` outputs to one per source. A single source plays
- * on all outputs there are, so nothing changes then. There are never fewer
- * than two outputs and never more than eight. The main output, at `master`,
- * always stays.
+ * on all outputs there are, so nothing changes then. There are never more
+ * than eight outputs. The main one, at `master`, always stays.
  */
 export function planOutputs(outputs: number, sources: number, master = 0): OutputPlan {
   if (sources <= 1) return { remove: [], add: 0 };

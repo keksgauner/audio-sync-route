@@ -148,16 +148,18 @@ test('planOutputs: one source plays on the outputs there are', () => {
   assert.deepEqual(planOutputs(2, 0), { remove: [], add: 0 });
 });
 
-test('planOutputs: never below two and never above eight outputs', () => {
-  assert.equal(MIN_OUTPUTS, 2);
+test('planOutputs: never without and never above eight outputs', () => {
+  assert.equal(MIN_OUTPUTS, 1);
+  assert.deepEqual(planOutputs(1, 1), { remove: [], add: 0 });
+  assert.deepEqual(planOutputs(1, 3), { remove: [], add: 2 });
   assert.deepEqual(planOutputs(2, 2), { remove: [], add: 0 });
   assert.deepEqual(planOutputs(2, 12), { remove: [], add: 6 });
   assert.deepEqual(planOutputs(8, 12), { remove: [], add: 0 });
-  for (let outputs = 2; outputs <= 8; outputs++) {
+  for (let outputs = 1; outputs <= 8; outputs++) {
     for (let sources = 0; sources <= 10; sources++) {
       const plan = planOutputs(outputs, sources);
       const result = outputs - plan.remove.length + plan.add;
-      assert.ok(result >= 2 && result <= 8, `${outputs} outputs, ${sources} sources`);
+      assert.ok(result >= 1 && result <= 8, `${outputs} outputs, ${sources} sources`);
       assert.ok(plan.remove.length === 0 || plan.add === 0);
       assert.ok(plan.remove.every((index) => index >= 2), 'outputs 1 and 2 always stay');
       if (sources >= 2 && sources <= 8) assert.equal(result, sources);

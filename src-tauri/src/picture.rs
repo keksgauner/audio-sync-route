@@ -1,6 +1,7 @@
 //! Shows the film's picture inside the app window, above the outputs.
 //!
-//! mpv can draw into a window it is given (`--wid`). On Linux that only works
+//! mpv can draw into a window it is given (`--wid`). On Windows that is a child
+//! window of the app window, see `picture_windows.rs`. On Linux it only works
 //! with X11 windows, so the app runs on X11 (through XWayland on a Wayland
 //! desktop) and keeps a child window of its own for mpv. The web UI reserves
 //! the place and reports where it is; the child window is laid exactly over
@@ -39,13 +40,13 @@ pub struct Rect {
 
 impl Rect {
     /// The rows of the picture that can be seen, as (first, count).
-    fn visible_rows(self) -> (i32, i32) {
+    pub(crate) fn visible_rows(self) -> (i32, i32) {
         let first = self.clip_top.clamp(0, self.height.max(0));
         let last = (self.height - self.clip_bottom.max(0)).max(first);
         (first, last - first)
     }
 
-    fn is_empty(self) -> bool {
+    pub(crate) fn is_empty(self) -> bool {
         self.width <= 0 || self.visible_rows().1 <= 0
     }
 }
@@ -56,7 +57,8 @@ const WHEEL_STEP: f64 = 100.0;
 
 /// Script that scrolls the web UI by a wheel movement over the picture.
 /// `None` if there is nothing to scroll.
-fn scroll_script(dx: f64, dy: f64) -> Option<String> {
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+pub(crate) fn scroll_script(dx: f64, dy: f64) -> Option<String> {
     if !dx.is_finite() || !dy.is_finite() || (dx == 0.0 && dy == 0.0) {
         return None;
     }
@@ -75,10 +77,19 @@ pub fn detached() -> bool {
     DETACHED.load(Ordering::Relaxed)
 }
 
+/// Script that tells the web UI whether the picture is in its own window.
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+fn detached_script() -> String {
+    format!(
+        "window.dispatchEvent(new CustomEvent('picture-detached', {{ detail: {} }}))",
+        detached()
+    )
+}
+
 /// The screen to show a detached picture on: one the app is not on, given
 /// the number of screens and the app's own.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn other_screen(count: i32, own: i32) -> Option<i32> {
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+pub(crate) fn other_screen(count: i32, own: i32) -> Option<i32> {
     (0..count).find(|index| *index != own)
 }
 
@@ -92,6 +103,10 @@ pub fn prepare() {
         unsafe { std::env::set_var("GDK_BACKEND", "x11") };
     }
 }
+
+#[cfg(windows)]
+#[path = "picture_windows.rs"]
+mod windows;
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -213,10 +228,7 @@ mod linux {
             } else {
                 attach_to_app(area);
             }
-            let _ = area.app.eval(format!(
-                "window.dispatchEvent(new CustomEvent('picture-detached', {{ detail: {} }}))",
-                super::detached()
-            ));
+            let _ = area.app.eval(super::detached_script());
         });
     }
 
@@ -336,7 +348,15 @@ pub fn embed(window: &tauri::WebviewWindow, player: &Arc<Player>) {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+pub fn embed(window: &tauri::WebviewWindow, player: &Arc<Player>) {
+    if let Some(id) = windows::create(window) {
+        player.set_video_window(Some(id));
+        EMBEDDED.store(true, Ordering::Relaxed);
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn embed(_window: &tauri::WebviewWindow, _player: &Arc<Player>) {}
 
 /// Lays the picture over `rect` of the web UI. Safe to call from any thread.
@@ -345,7 +365,11 @@ pub fn place(app: &tauri::AppHandle, rect: Rect) {
     {
         let _ = app.run_on_main_thread(move || linux::place(rect));
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        let _ = app.run_on_main_thread(move || windows::place(rect));
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = (app, rect);
     }
@@ -357,9 +381,26 @@ pub fn set_detached(app: &tauri::AppHandle, detached: bool) {
     {
         let _ = app.run_on_main_thread(move || linux::set_detached(detached));
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        let _ = app.run_on_main_thread(move || windows::set_detached(detached));
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = (app, detached);
+    }
+}
+
+/// Switches full screen of the picture's own window on Windows, where its
+/// controls are a page: on or off, or off only. The window on Linux does this itself.
+pub fn toggle_fullscreen(app: &tauri::AppHandle, only_leave: bool) {
+    #[cfg(windows)]
+    {
+        let _ = app.run_on_main_thread(move || windows::toggle_fullscreen(only_leave));
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, only_leave);
     }
 }
 

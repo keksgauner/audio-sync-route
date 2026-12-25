@@ -295,7 +295,18 @@ summary.menu-button[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 }
 /* The picture is in its own window: only the note is left here. */
 .picture.detached { aspect-ratio: auto; max-height: none; padding: 14px 0; }
-#detach-picture { width: 32px; height: 32px; }
+#detach-picture, #hide-picture { width: 32px; height: 32px; }
+#hide-picture:not([aria-pressed="true"]) .struck { display: none; }
+/* The picture's own window in a browser: nothing but the picture. */
+.picture-page { margin: 0; padding: 0; height: 100vh; display: grid; place-items: center; background: #000; overflow: hidden; }
+/* The controls at the lower edge of the picture's own window on Windows. The picture
+   covers the rest; `BAR` in picture_windows.rs is their height. */
+.picture-controls { position: fixed; inset: auto 0 0; height: 64px; box-sizing: border-box; padding: 0 14px; display: flex; align-items: center; gap: 10px; background: #14171d; color: #e8eaee; }
+.picture-controls button { min-height: 40px; background: #2b303a; border-color: #3a4150; color: #e8eaee; }
+.picture-controls #position { flex: 1; min-width: 60px; }
+.picture-controls #volume { width: 90px; }
+.picture-controls #time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.picture-controls .playing .icon-play, .picture-controls :not(.playing) > .icon-pause { display: none; }
 /* One tile per picture window, and a dashed one that opens another. */
 .picture-tiles { display: flex; flex-wrap: wrap; gap: 10px; }
 .picture > .picture-tiles { justify-content: center; padding: 0 14px; }

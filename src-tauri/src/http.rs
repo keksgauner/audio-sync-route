@@ -1241,13 +1241,16 @@ mod tests {
 
     fn player() -> Player {
         // No mpv is started by the routes these tests call.
-        Player::new(MpvOptions {
+        let player = Player::new(MpvOptions {
             binary: "mpv-das-es-nicht-gibt".into(),
             extra_args: Vec::new(),
             video_window: None,
             ytdl: None,
         })
-        .unwrap()
+        .unwrap();
+        // Two outputs, for what concerns more than the main one.
+        player.add_slot(false).unwrap();
+        player
     }
 
     fn assets() -> Assets {
@@ -1720,21 +1723,21 @@ mod tests {
     }
 
     #[test]
-    fn a_reset_brings_back_the_first_outputs() {
+    fn a_reset_brings_back_the_first_output() {
         let player = player();
         call(&player, "POST", "/api/slots", r#"{"copy":false}"#);
         call(
             &player,
             "PATCH",
-            "/api/slots/1",
+            "/api/slots/0",
             r#"{"volume":20,"name":"Kitchen"}"#,
         );
         call(&player, "PUT", "/api/volume", r#"{"volume":30}"#);
         let (status, state) = call(&player, "POST", "/api/reset", "");
         assert_eq!(status, 200);
-        assert_eq!(state["slots"].as_array().map(Vec::len), Some(2));
-        assert_eq!(state["slots"][1]["volume"], 60.0);
-        assert_eq!(state["slots"][1]["name"], Value::Null);
+        assert_eq!(state["slots"].as_array().map(Vec::len), Some(1));
+        assert_eq!(state["slots"][0]["volume"], 60.0);
+        assert_eq!(state["slots"][0]["name"], Value::Null);
         assert_eq!(state["volume"], 100.0);
     }
 
@@ -1866,8 +1869,8 @@ mod tests {
     #[test]
     fn outputs_are_added_and_removed() {
         let player = player();
-        // With two outputs none can go.
-        assert_eq!(call(&player, "DELETE", "/api/slots/1", "").0, 422);
+        // The main one stays.
+        assert_eq!(call(&player, "DELETE", "/api/slots/0", "").0, 422);
         let (status, state) = call(&player, "POST", "/api/slots", "");
         assert_eq!(
             (status, state["slots"].as_array().map(Vec::len)),
