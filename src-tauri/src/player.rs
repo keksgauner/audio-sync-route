@@ -15,6 +15,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::error::{AppError, Result};
+use crate::lang::Lang;
 use crate::mpv::process::{Mpv, locate_binary};
 use crate::mpv::protocol::{
     AUTO_DEVICE, AudioTrack, OutputDevice, has_video, parse_audio_tracks, parse_devices,
@@ -193,10 +194,10 @@ impl Slot {
     }
 
     /// What to call this output in a message; `index` is its place in the list.
-    fn label(&self, index: usize) -> String {
+    fn label(&self, index: usize, lang: Lang) -> String {
         self.name
             .clone()
-            .unwrap_or_else(|| format!("Ausgabe {}", index + 1))
+            .unwrap_or_else(|| format!("{} {}", lang.pick("Ausgabe", "Output"), index + 1))
     }
 
     /// How far this instance's own start lies after its timeline zero.
@@ -285,6 +286,8 @@ pub struct PlayerState {
     pub show_video: bool,
     /// Whether the clips show the waveform of their audio track.
     pub show_waveform: bool,
+    /// The language of the interface and of every message.
+    pub language: Lang,
     /// Something the user should know, e.g. that the player window was closed.
     pub notice: Option<String>,
 }
@@ -296,6 +299,7 @@ struct Inner {
     master: usize,
     show_video: bool,
     show_waveform: bool,
+    language: Lang,
     playing: bool,
     position: f64,
     notice: Option<String>,
@@ -466,7 +470,10 @@ impl Inner {
             format!("--vid={}", if video { "auto" } else { "no" }),
             // Cover art must not open a window.
             "--audio-display=no".to_string(),
-            "--title=Audio Sync Route – Bild".to_string(),
+            format!(
+                "--title=Audio Sync Route – {}",
+                self.language.pick("Bild", "Picture")
+            ),
         ];
         if let Some(window) = self.options.video_window.filter(|_| index == self.master) {
             args.push(format!("--wid={window}"));
@@ -737,6 +744,7 @@ impl Inner {
         self.position = position;
         self.playing = playing;
 
+        let language = self.language;
         for (index, slot) in followers {
             slot.drift_ms = None;
             slot.refresh_duration();
@@ -763,10 +771,13 @@ impl Inner {
                 }
                 Err(_) => {
                     slot.unload();
-                    self.notice = Some(format!(
-                        "{} wurde beendet. „Wiedergabe“ startet sie neu.",
-                        slot.label(index)
-                    ));
+                    let label = slot.label(index, language);
+                    self.notice = Some(match language {
+                        Lang::De => {
+                            format!("{label} wurde beendet. „Wiedergabe“ startet sie neu.")
+                        }
+                        Lang::En => format!("{label} has ended. “Play” starts it again."),
+                    });
                 }
             }
         }
@@ -784,7 +795,11 @@ impl Inner {
             }
             self.playing = false;
             self.notice = Some(
-                "Das Wiedergabefenster wurde geschlossen. „Wiedergabe“ öffnet es wieder."
+                self.language
+                    .pick(
+                        "Das Wiedergabefenster wurde geschlossen. „Wiedergabe“ öffnet es wieder.",
+                        "The playback window was closed. “Play” opens it again.",
+                    )
                     .to_string(),
             );
         }
@@ -800,6 +815,7 @@ impl Inner {
             live: self.slots[self.master].live,
             show_video: self.show_video,
             show_waveform: self.show_waveform,
+            language: self.language,
             notice: self.notice.clone(),
         }
     }
@@ -836,6 +852,7 @@ impl Player {
             show_video: true,
             // Working it out costs time and a pass through the whole file.
             show_waveform: false,
+            language: Lang::default(),
             playing: false,
             position: 0.0,
             notice: None,
@@ -915,7 +932,7 @@ impl Player {
             inner.check_slot(slot)?;
             let slot = &mut inner.slots[slot];
             if !slot.tracks.iter().any(|t| t.id == track) {
-                return Err(AppError::Mpv(format!("Tonspur {track} gibt es nicht")));
+                return Err(AppError::BadTrack(track));
             }
             if let Some(mpv) = slot.mpv.as_mut() {
                 mpv.set("aid", track)?;
@@ -996,7 +1013,7 @@ impl Player {
                 let index = inner.slots.len() - 1;
                 // The output exists even if its file fails to load.
                 if let Err(error) = inner.load(index, &path, None) {
-                    inner.notice = Some(error.to_string());
+                    inner.notice = Some(error.message(inner.language));
                 }
                 if was_playing {
                     inner.play()?;
@@ -1153,12 +1170,16 @@ impl Player {
                 let loaded =
                     Source::parse(text).and_then(|source| inner.load(index, &source, saved.track));
                 if let Err(error) = loaded {
-                    failed.push(error.to_string());
+                    failed.push(error.message(inner.language));
                 }
             }
-            inner.notice = failed
-                .first()
-                .map(|error| format!("Nicht alles ließ sich laden. {error}"));
+            inner.notice = failed.first().map(|error| {
+                let lead = inner.language.pick(
+                    "Nicht alles ließ sich laden.",
+                    "Not everything could be loaded.",
+                );
+                format!("{lead} {error}")
+            });
             Ok(())
         })
     }
@@ -1214,6 +1235,19 @@ impl Player {
     /// time that output loads something.
     pub fn set_video_window(&self, window: Option<u64>) {
         lock(&self.inner).options.video_window = window;
+    }
+
+    /// The language messages are written in.
+    pub fn language(&self) -> Lang {
+        self.state().language
+    }
+
+    /// Sets the language of the interface and of the messages from now on.
+    pub fn set_language(&self, language: Lang) -> Result<PlayerState> {
+        self.with(|inner| {
+            inner.language = language;
+            Ok(())
+        })
     }
 
     /// Switches the waveforms in the clips on or off. Off, none is worked out.
@@ -1398,6 +1432,25 @@ mod tests {
         );
         assert!(player.set_name(1, "   ").unwrap().slots[1].name.is_none());
         assert!(matches!(player.set_name(9, "x"), Err(AppError::BadSlot(9))));
+    }
+
+    #[test]
+    fn the_language_is_part_of_the_state_and_names_the_outputs() {
+        let options = MpvOptions {
+            binary: "mpv-is-not-needed-here".into(),
+            ..MpvOptions::default()
+        };
+        let player = Player::new(options).unwrap();
+        assert_eq!(player.language(), Lang::De);
+        assert_eq!(player.set_language(Lang::En).unwrap().language, Lang::En);
+        assert_eq!(player.language(), Lang::En);
+
+        let mut slot = Slot::new();
+        assert_eq!(slot.label(1, Lang::De), "Ausgabe 2");
+        assert_eq!(slot.label(1, Lang::En), "Output 2");
+        // A name the user gave is the same in every language.
+        slot.name = Some("Kopfhörer".to_string());
+        assert_eq!(slot.label(1, Lang::En), "Kopfhörer");
     }
 
     #[test]

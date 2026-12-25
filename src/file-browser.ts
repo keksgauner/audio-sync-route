@@ -2,6 +2,7 @@
 // runs the application, so the folders are listed by the backend.
 
 import { listDir, type FilePicker } from './backend.ts';
+import { t } from './i18n.ts';
 import { compareNames } from './sources.ts';
 import type { DirEntry, DirListing } from './types.ts';
 
@@ -18,7 +19,7 @@ function required<T extends HTMLElement>(root: ParentNode, selector: string): T 
 /**
  * Wires up the dialog and returns the function that opens it. For one file a
  * click on it closes the dialog; for several each file has a checkbox and
- * "Öffnen" closes the dialog. Ticked files stay ticked across folders.
+ * "Open" closes the dialog. Ticked files stay ticked across folders.
  */
 export function createFileBrowser(dialog: HTMLDialogElement): FilePicker {
   const title = required<HTMLElement>(dialog, '#browser-title');
@@ -40,7 +41,7 @@ export function createFileBrowser(dialog: HTMLDialogElement): FilePicker {
   let requestId = 0;
 
   function renderCount(): void {
-    countText.textContent = ticked.size === 0 ? 'Keine ausgewählt' : `${ticked.size} ausgewählt`;
+    countText.textContent = ticked.size === 0 ? t('noneChosen') : t('chosenCount', { count: ticked.size });
     openButton.disabled = ticked.size === 0;
   }
 
@@ -57,7 +58,7 @@ export function createFileBrowser(dialog: HTMLDialogElement): FilePicker {
     button.type = 'button';
     button.className = `entry ${kind}`;
     button.append(nameSpan(label));
-    if (kind === 'dir') button.setAttribute('aria-label', `Ordner ${label}`);
+    if (kind === 'dir') button.setAttribute('aria-label', t('folder', { name: label }));
     button.addEventListener('click', onClick);
     item.append(button);
     return item;
@@ -91,7 +92,7 @@ export function createFileBrowser(dialog: HTMLDialogElement): FilePicker {
     pathText.textContent = listing.path;
     const rows: HTMLLIElement[] = [];
     const parent = listing.parent;
-    if (parent !== null) rows.push(row('Übergeordneter Ordner', 'up', () => void show(parent, false)));
+    if (parent !== null) rows.push(row(t('parentFolder'), 'up', () => void show(parent, false)));
     const dirs = listing.entries.filter((entry) => entry.isDir).sort(byName);
     const files = listing.entries.filter((entry) => !entry.isDir).sort(byName);
     for (const dir of dirs) rows.push(row(dir.name, 'dir', () => void show(dir.path, false)));
@@ -105,7 +106,7 @@ export function createFileBrowser(dialog: HTMLDialogElement): FilePicker {
             }),
       );
     }
-    if (dirs.length + files.length === 0) rows.push(note('Dieser Ordner enthält keine passenden Dateien.'));
+    if (dirs.length + files.length === 0) rows.push(note(t('emptyFolder')));
     list.replaceChildren(...rows);
     list.scrollTop = 0;
     // The clicked row is gone; keep the keyboard focus inside the list.
@@ -152,12 +153,12 @@ export function createFileBrowser(dialog: HTMLDialogElement): FilePicker {
     multiple = options.multiple;
     chosen = null;
     ticked.clear();
-    title.textContent = multiple ? 'Dateien auf dem Rechner wählen' : 'Datei auf dem Rechner wählen';
+    title.textContent = multiple ? t('browseMany') : t('browseOne');
     countText.hidden = !multiple;
     openButton.hidden = !multiple;
     renderCount();
     pathText.textContent = '';
-    const loading = note('Lade …');
+    const loading = note(t('loading'));
     loading.classList.add('browser-loading');
     list.replaceChildren(loading);
     dialog.showModal();

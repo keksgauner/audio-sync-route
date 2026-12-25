@@ -6,7 +6,8 @@ Plays several audio tracks at the same time, each on its own speakers or headpho
 A film can run in German on the speakers while someone else hears it in English on
 headphones.
 
-For Linux and Windows. The app's interface is in German.
+For Linux and Windows. The interface is in German or English; the language is
+chosen at the top of the settings (“Sprache / Language”).
 
 ![Audio Sync Route with a film: the preview with the picture above three outputs in German, English and French](docs/screenshot.png)
 

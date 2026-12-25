@@ -55,7 +55,26 @@ Oberfläche (src/, TypeScript)          gleiche Oberfläche im Browser
 | `settings.rs` | Dauerhafte Einstellungen. |
 | `waveform.rs` | Wellenformen für die Clips: berechnen, im Speicher halten, im Cache ablegen. |
 | `setup.rs` | Projektdatei: der Aufbau der Ausgaben, gespeichert in eine Datei und daraus geladen (die zwei Knöpfe neben „Öffnen“). |
-| `error.rs` | Fehlertyp mit den Meldungen für den Anwender. |
+| `error.rs` | Fehlertyp mit den Meldungen für den Anwender, deutsch und englisch. |
+| `lang.rs` | Die Sprache der Oberfläche: `de` oder `en`. |
+
+## Sprache
+
+Die Oberfläche gibt es auf Deutsch und Englisch; umgestellt wird in den Einstellungen
+(`language` in `settings.json`, am Anfang `de`). Die App hat eine Sprache für alle: Das
+Fenster und jeder Browser an der Fernbedienung zeigen dieselbe. Sie steht im Zustand
+unter `language`, und die Oberfläche folgt ihr.
+
+- Alle Texte der Oberfläche stehen in `src/i18n.ts`, je Text beide Fassungen
+  nebeneinander. Feste Texte im HTML nennen ihren Schlüssel in `data-i18n` (Inhalt),
+  `data-i18n-title` (Tooltip) und `data-i18n-label` (`aria-label`); beim Umstellen
+  werden sie neu gesetzt. Texte, die vom Zustand abhängen, holt sich `main.ts` mit `t()`.
+- Meldungen des Backends (Fehler, Hinweise) gibt es in `error.rs` und `player.rs` in
+  beiden Sprachen. Die REST-Schnittstelle antwortet in der Sprache der App. Ein
+  Tauri-Command, der scheitert, liefert beide Fassungen (`{"de": …, "en": …}`), und
+  das Fenster zeigt die seiner Sprache.
+- Die Namen der Tonspur-Sprachen ("Deutsch", "German") und das Dezimalzeichen
+  richten sich ebenfalls nach der Sprache.
 
 ## Wellenform in den Clips
 

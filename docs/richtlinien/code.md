@@ -3,7 +3,10 @@
 ## Sprache
 
 - Bezeichner, Commit-Betreff und Code-Kommentare: Englisch.
-- Texte der Oberfläche und Dokumentation: Deutsch.
+- Dokumentation: Deutsch. Die README ist englisch.
+- Texte der Oberfläche: Deutsch und Englisch. Jeder neue Text bekommt beide Fassungen,
+  in der Oberfläche in `src/i18n.ts`, bei Fehlern in `src-tauri/src/error.rs`. Im HTML
+  steht die deutsche Fassung und der Schlüssel des Textes (`data-i18n…`).
 
 ## Rust (`src-tauri/`)
 

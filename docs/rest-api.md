@@ -29,7 +29,8 @@ im Browser ausgehen. Skripte und `curl` sind davon nicht betroffen.
   anderen richten sich nach ihr. Am Anfang ist das Ausgabe 1; welche es ist, steht im
   Zustand unter `master`.
 - Fast alle Aufrufe antworten mit dem vollständigen Zustand (siehe unten).
-- Fehler kommen mit passendem Statuscode und `{"error": "Text"}`:
+- Fehler kommen mit passendem Statuscode und `{"error": "Text"}`, der Text in der
+  Sprache der App (`language` im Zustand):
   400 fehlerhafte Eingabe, 403 fremde Webseite, 404 unbekannte Adresse oder Ausgabe,
   422 nicht ausführbar (z. B. keine Datei geladen), 500 Problem mit mpv.
 
@@ -48,6 +49,7 @@ im Browser ausgehen. Skripte und `curl` sind davon nicht betroffen.
 | POST | `/api/slots/{n}/move` | `{"to": 1}` | Ausgabe an eine andere Stelle setzen; die dazwischen rücken auf. Die Haupttonspur bleibt Haupttonspur, wohin sie auch rückt |
 | PUT | `/api/master` | `{"slot": 1}` | Ausgabe zur Haupttonspur machen. Der Versatz aller Ausgaben wird auf sie umgerechnet, sodass alles so klingt wie zuvor |
 | DELETE | `/api/slots/{n}` | – | Ausgabe entfernen; spätere rücken auf. Nicht für die Haupttonspur und nicht unter zwei Ausgaben (422) |
+| PUT | `/api/language` | `{"language": "en"}` | Sprache der Oberfläche und der Meldungen: `de` oder `en`. Gilt für das Fenster und alle Browser. Gemerkt wird wie beim Bild nur die Wahl aus den Einstellungen der App |
 | PUT | `/api/waveform` | `{"show": true}` | Wellenformen in den Clips ein- oder ausschalten; am Anfang sind sie aus. Gemerkt wird wie beim Bild nur die Wahl aus den Einstellungen der App |
 | PUT | `/api/video` | `{"show": false}` | Bild ein- oder ausblenden. Die App merkt sich nur die Wahl aus ihren eigenen Einstellungen, nicht die über diese Adresse |
 | POST | `/api/play` | – | Wiedergabe starten |
@@ -102,6 +104,7 @@ Die Wellenform einer Datei wird im Hintergrund berechnet. Die Antwort hat ein Fe
   "live": false,
   "showVideo": true,
   "showWaveform": false,
+  "language": "de",
   "notice": null
 }
 ```

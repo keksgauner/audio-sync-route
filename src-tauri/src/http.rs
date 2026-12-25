@@ -18,6 +18,7 @@ use tiny_http::{Header, Method, Response, Server};
 
 use crate::error::AppError;
 use crate::files;
+use crate::lang::Lang;
 use crate::player::Player;
 
 pub const DEFAULT_PORT: u16 = 7420;
@@ -97,7 +98,10 @@ pub struct ApiResponse {
 }
 
 enum ApiError {
-    BadRequest(String),
+    /// The body is not JSON.
+    BadJson,
+    /// A field of the body, by its name, is missing or of the wrong type.
+    BadField(String),
     NotFound,
     Forbidden,
     App(AppError),
@@ -116,12 +120,11 @@ fn to_json<T: Serialize>(value: T) -> ApiResult {
 }
 
 fn parse_body(body: &str) -> Result<Value, ApiError> {
-    serde_json::from_str(body)
-        .map_err(|_| ApiError::BadRequest("Der Inhalt ist kein gültiges JSON.".to_string()))
+    serde_json::from_str(body).map_err(|_| ApiError::BadJson)
 }
 
 fn missing(key: &str) -> ApiError {
-    ApiError::BadRequest(format!("Das Feld „{key}“ fehlt oder hat den falschen Typ."))
+    ApiError::BadField(key.to_string())
 }
 
 fn text<'a>(body: &'a Value, key: &str) -> Result<&'a str, ApiError> {
@@ -263,6 +266,12 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
             }
             to_json(player.set_master(slot as usize)?)
         }
+        ("PUT", ["language"]) => {
+            let body = parse_body(request.body)?;
+            let language =
+                Lang::parse(text(&body, "language")?).ok_or_else(|| missing("language"))?;
+            to_json(player.set_language(language)?)
+        }
         ("PUT", ["waveform"]) => {
             to_json(player.set_show_waveform(flag(&parse_body(request.body)?, "show")?)?)
         }
@@ -289,13 +298,35 @@ fn json_response(status: u16, value: &Value) -> ApiResponse {
     }
 }
 
-fn error_response(error: ApiError) -> ApiResponse {
+fn error_response(error: ApiError, lang: Lang) -> ApiResponse {
     let (status, message) = match error {
-        ApiError::BadRequest(message) => (400, message),
-        ApiError::NotFound => (404, "Diese Adresse gibt es nicht.".to_string()),
+        ApiError::BadJson => (
+            400,
+            lang.pick(
+                "Der Inhalt ist kein gültiges JSON.",
+                "The body is not valid JSON.",
+            )
+            .to_string(),
+        ),
+        ApiError::BadField(key) => (
+            400,
+            match lang {
+                Lang::De => format!("Das Feld „{key}“ fehlt oder hat den falschen Typ."),
+                Lang::En => format!("The field “{key}” is missing or has the wrong type."),
+            },
+        ),
+        ApiError::NotFound => (
+            404,
+            lang.pick("Diese Adresse gibt es nicht.", "There is no such address.")
+                .to_string(),
+        ),
         ApiError::Forbidden => (
             403,
-            "Aufrufe von fremden Webseiten sind nicht erlaubt.".to_string(),
+            lang.pick(
+                "Aufrufe von fremden Webseiten sind nicht erlaubt.",
+                "Calls from other websites are not allowed.",
+            )
+            .to_string(),
         ),
         ApiError::App(error) => {
             let status = match error {
@@ -307,7 +338,7 @@ fn error_response(error: ApiError) -> ApiResponse {
                 AppError::BadSlot(_) => 404,
                 _ => 422,
             };
-            (status, error.to_string())
+            (status, error.message(lang))
         }
     };
     json_response(status, &json!({ "error": message }))
@@ -320,11 +351,11 @@ pub fn handle(player: &Player, assets: &Assets, request: &ApiRequest) -> ApiResp
     if let Some(("api", rest)) = segments.split_first().map(|(first, rest)| (*first, rest)) {
         return match api(player, request, rest, query) {
             Ok(value) => json_response(200, &value),
-            Err(error) => error_response(error),
+            Err(error) => error_response(error, player.language()),
         };
     }
     if request.method != "GET" {
-        return error_response(ApiError::NotFound);
+        return error_response(ApiError::NotFound, player.language());
     }
     let asset_path = if segments.is_empty() {
         "index.html".to_string()
@@ -337,7 +368,7 @@ pub fn handle(player: &Player, assets: &Assets, request: &ApiRequest) -> ApiResp
             content_type,
             body,
         },
-        None => error_response(ApiError::NotFound),
+        None => error_response(ApiError::NotFound, player.language()),
     }
 }
 
@@ -482,11 +513,15 @@ impl Remote {
     }
 
     fn start(&self, endpoint: Endpoint) -> Result<Running, String> {
-        let server = bind(endpoint).map_err(|e| {
-            format!(
+        let server = bind(endpoint).map_err(|e| match self.player.language() {
+            Lang::De => format!(
                 "Die Fernbedienung konnte unter {} nicht gestartet werden: {e}",
                 endpoint.socket()
-            )
+            ),
+            Lang::En => format!(
+                "The remote control could not be started at {}: {e}",
+                endpoint.socket()
+            ),
         })?;
         let server = Arc::new(server);
         let stop = Arc::new(AtomicBool::new(false));
@@ -552,7 +587,11 @@ impl Remote {
                         *endpoint = next;
                     }
                     Err(message) => {
-                        *error = Some(format!("{message} Es bleibt bei {}.", previous.socket()));
+                        let stays = match self.player.language() {
+                            Lang::De => format!("Es bleibt bei {}.", previous.socket()),
+                            Lang::En => format!("It stays at {}.", previous.socket()),
+                        };
+                        *error = Some(format!("{message} {stays}"));
                         *running = self.start(previous).ok();
                     }
                 }
@@ -634,6 +673,44 @@ mod tests {
         assert!(state["slots"][1]["driftMs"].is_null());
         assert_eq!(state["slots"][1]["device"], "auto");
         assert!(state["slots"][0]["fileName"].is_null());
+    }
+
+    #[test]
+    fn the_language_is_switched_and_errors_follow_it() {
+        let player = player();
+        let (_, state) = call(&player, "GET", "/api/state", "");
+        assert_eq!(state["language"], "de");
+        let (status, error) = call(&player, "GET", "/api/nichts", "");
+        assert_eq!(
+            (status, &error["error"]),
+            (404, &json!("Diese Adresse gibt es nicht."))
+        );
+
+        let (status, state) = call(&player, "PUT", "/api/language", r#"{"language":"en"}"#);
+        assert_eq!((status, &state["language"]), (200, &json!("en")));
+        let (status, error) = call(&player, "GET", "/api/nichts", "");
+        assert_eq!(
+            (status, &error["error"]),
+            (404, &json!("There is no such address."))
+        );
+        let (status, error) = call(&player, "PATCH", "/api/slots/0", r#"{"offsetMs":5}"#);
+        assert_eq!(
+            (status, &error["error"]),
+            (
+                422,
+                &json!("The main track sets the clock and has no offset.")
+            )
+        );
+        let (status, error) = call(&player, "PUT", "/api/language", r#"{"language":"fr"}"#);
+        assert_eq!(
+            (status, &error["error"]),
+            (
+                400,
+                &json!("The field “language” is missing or has the wrong type.")
+            )
+        );
+        assert_eq!(call(&player, "PUT", "/api/language", "{}").0, 400);
+        assert_eq!(call(&player, "GET", "/api/state", "").1["language"], "en");
     }
 
     #[test]

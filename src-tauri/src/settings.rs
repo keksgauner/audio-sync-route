@@ -6,6 +6,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::lang::Lang;
+
 const FILE_NAME: &str = "settings.json";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -20,6 +22,8 @@ pub struct Settings {
     pub show_video: bool,
     /// Whether the clips show the waveform of their audio track.
     pub show_waveform: bool,
+    /// The language of the interface: `de` or `en`.
+    pub language: Lang,
 }
 
 impl Default for Settings {
@@ -31,6 +35,7 @@ impl Default for Settings {
             remote_port: 7420,
             show_video: true,
             show_waveform: false,
+            language: Lang::De,
         }
     }
 }
@@ -103,6 +108,7 @@ mod tests {
         assert!(!defaults.remote_enabled);
         assert!(defaults.show_video);
         assert!(!defaults.show_waveform);
+        assert_eq!(defaults.language, Lang::De);
         // A file from before the picture setting existed keeps the picture on.
         let dir = scratch("older");
         fs::create_dir_all(&dir).unwrap();

@@ -4,6 +4,8 @@
 //
 // Times are seconds unless a name ends in `Ms`. A scale is pixels per second.
 
+import { decimalSeparator } from './i18n.ts';
+
 /** A span of time shown on the timeline. */
 export interface TimeRange {
   start: number;
@@ -165,12 +167,12 @@ function clock(totalSeconds: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
 }
 
-/** Label of a ruler tick: "1:30:00", "2:05", and "0:01,5" when ticks are closer than a second. */
+/** Label of a ruler tick: "1:30:00", "2:05", and "0:01,5" ("0:01.5" in English) when ticks are closer than a second. */
 export function formatTick(time: number, major: number): string {
   const sign = time < -1e-9 ? '−' : '';
   const tenths = Math.round(Math.abs(time) * 10);
   const whole = Math.floor(tenths / 10);
-  const fraction = major < 1 ? `,${tenths % 10}` : '';
+  const fraction = major < 1 ? `${decimalSeparator()}${tenths % 10}` : '';
   return `${sign}${clock(whole)}${fraction}`;
 }
 
@@ -238,11 +240,11 @@ export function draggedStartMs(originMs: number, deltaPx: number, scale: number,
   return clampStartMs(originMs + (deltaPx / scale) * 1000, limitMs);
 }
 
-/** German readout of a start position: "0,120 s", "−1,500 s". */
+/** Readout of a start position: "0,120 s", "−1,500 s"; with a point in English. */
 export function formatStart(ms: number): string {
   const rounded = Math.round(ms) + 0;
   const sign = rounded < 0 ? '−' : '';
-  return `${sign}${(Math.abs(rounded) / 1000).toFixed(3).replace('.', ',')} s`;
+  return `${sign}${(Math.abs(rounded) / 1000).toFixed(3).replace('.', decimalSeparator())} s`;
 }
 
 /** Value of the start input (seconds, three decimals, as a number input wants it). */

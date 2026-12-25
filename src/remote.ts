@@ -1,5 +1,7 @@
 // Address and port of the remote control: what the settings offer and accept.
 
+import { t } from './i18n.ts';
+
 /** Stands for all addresses of the machine. */
 export const EVERY_ADDRESS = '0.0.0.0';
 /** Reachable from the machine itself only. */
@@ -20,12 +22,12 @@ export interface AddressChoice {
  */
 export function addressChoices(addresses: readonly string[], current: string): AddressChoice[] {
   const choices: AddressChoice[] = [
-    { value: EVERY_ADDRESS, label: 'Alle Netzwerke' },
+    { value: EVERY_ADDRESS, label: t('allNetworks') },
     ...addresses.map((address) => ({ value: address, label: address })),
-    { value: THIS_MACHINE, label: `Nur dieser Rechner (${THIS_MACHINE})` },
+    { value: THIS_MACHINE, label: t('thisMachine', { address: THIS_MACHINE }) },
   ];
   if (current !== '' && !choices.some((choice) => choice.value === current)) {
-    choices.push({ value: current, label: `${current} (nicht vorhanden)` });
+    choices.push({ value: current, label: t('addressMissing', { address: current }) });
   }
   return choices;
 }
@@ -41,6 +43,6 @@ export function parsePort(text: string): number | null {
 /** Who can open the address shown, in words. */
 export function reachHint(address: string): string {
   return address === THIS_MACHINE || address === '::1'
-    ? 'Nur von diesem Rechner aus erreichbar.'
-    : 'Diese Adresse im Browser eines anderen Geräts im selben Netzwerk öffnen.';
+    ? t('reachLocal')
+    : t('reachNetwork');
 }

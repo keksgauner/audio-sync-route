@@ -1,0 +1,261 @@
+// The texts of the interface in German and English, and the language in use.
+// Each text stands with both versions side by side, so none can be forgotten.
+// No DOM at load time, so Node can run this file directly in the tests.
+
+export type Language = 'de' | 'en';
+
+export const LANGUAGES: readonly Language[] = ['de', 'en'];
+
+/** `{name}` in a text is filled in by `t`. First German, then English. */
+export const TEXTS = {
+  // Header
+  back: ['Zurück', 'Back'],
+  open: ['Öffnen', 'Open'],
+  openFilm: ['Film öffnen', 'Open film'],
+  openFilmHint: [
+    'Eine Datei mit mehreren Tonspuren. Jede Ausgabe bekommt eine andere Sprache.',
+    'One file with several audio tracks. Each output gets a different language.',
+  ],
+  openFiles: ['Einzelne Dateien', 'Separate files'],
+  openFilesHint: ['Mehrere Audiodateien, eine je Ausgabe.', 'Several audio files, one per output.'],
+  openStream: ['Stream öffnen', 'Open stream'],
+  openStreamHint: ['Eine Adresse aus dem Netzwerk oder Internet.', 'An address from the network or the internet.'],
+  saveSetup: ['Ausgaben in eine Datei speichern', 'Save the outputs to a file'],
+  loadSetup: ['Ausgaben aus einer Datei laden', 'Load the outputs from a file'],
+  settings: ['Einstellungen', 'Settings'],
+
+  // Sources
+  noSource: ['Keine Quelle geladen', 'No source loaded'],
+  noSourceShort: ['Keine Quelle', 'No source'],
+  unnamedSource: ['Quelle ohne Namen', 'Unnamed source'],
+  noTrack: ['Keine Tonspur gefunden', 'No audio track found'],
+  loading: ['Lade …', 'Loading …'],
+  loadingOutput: ['Lade {name} …', 'Loading {name} …'],
+  loadingStep: ['Lade Ausgabe {step} von {total} …', 'Loading output {step} of {total} …'],
+  loadingOutputs: ['Lade Ausgaben …', 'Loading outputs …'],
+  preparingOutputs: ['Bereite Ausgaben vor …', 'Preparing outputs …'],
+  droppedOne: [
+    'Es sind höchstens {max} Ausgaben möglich. Geöffnet werden die ersten {max}. Eine weitere Quelle wurde ausgelassen.',
+    'At most {max} outputs are possible. The first {max} are opened. One more source was left out.',
+  ],
+  droppedMany: [
+    'Es sind höchstens {max} Ausgaben möglich. Geöffnet werden die ersten {max}. {count} weitere Quellen wurden ausgelassen.',
+    'At most {max} outputs are possible. The first {max} are opened. {count} more sources were left out.',
+  ],
+  pictureHere: ['Hier erscheint das Bild des Films.', 'The film’s picture appears here.'],
+  noPicture: ['Diese Quelle hat kein Bild.', 'This source has no picture.'],
+
+  // Timeline
+  timeline: ['Zeitleiste', 'Timeline'],
+  zoomGroup: ['Zoom der Zeitleiste', 'Timeline zoom'],
+  zoomOut: ['Verkleinern', 'Zoom out'],
+  zoomOutLabel: ['Zeitleiste verkleinern', 'Zoom out of the timeline'],
+  zoomIn: ['Vergrößern', 'Zoom in'],
+  zoomInLabel: ['Zeitleiste vergrößern', 'Zoom into the timeline'],
+  zoomFit: ['Alles', 'All'],
+  zoomFitTitle: ['Alles zeigen', 'Show everything'],
+  overviewTitle: ['Ziehen, um den sichtbaren Ausschnitt zu verschieben', 'Drag to move the part in view'],
+  outputs: ['Ausgaben', 'Outputs'],
+  addOutput: ['Ausgabe hinzufügen', 'Add an output'],
+
+  // One output
+  output: ['Ausgabe {number}', 'Output {number}'],
+  outputName: ['Name der Ausgabe', 'Name of the output'],
+  moveOutput: ['Ausgabe verschieben', 'Move the output'],
+  moveOutputTitle: [
+    'Ziehen, um die Ausgabe zu verschieben. Pfeiltasten: nach oben oder unten.',
+    'Drag to move the output. Arrow keys: up or down.',
+  ],
+  removeOutput: ['Ausgabe entfernen', 'Remove the output'],
+  mainTrack: ['Haupttonspur', 'Main track'],
+  makeMain: ['Als Haupttonspur festlegen', 'Make this the main track'],
+  clockHint: [
+    'Haupttonspur: Sie gibt den Takt vor, die anderen Ausgaben richten sich nach ihr.',
+    'Main track: it sets the clock, the other outputs follow it.',
+  ],
+  testTone: ['Testton', 'Test tone'],
+  testResult: ['Testton – {result}', 'Test tone – {result}'],
+  deviceWorks: ['Gerät funktioniert', 'The device works'],
+  mute: ['Stumm', 'Mute'],
+  track: ['Tonspur', 'Audio track'],
+  trackNumber: ['Spur {number}', 'Track {number}'],
+  channels: ['{count} Kanäle', '{count} channels'],
+  device: ['Ausgabegerät', 'Output device'],
+  systemDefault: ['Systemstandard', 'System default'],
+  deviceUnavailable: ['{name} (nicht verfügbar)', '{name} (not available)'],
+  refreshDevices: ['Geräte neu einlesen', 'Reload the devices'],
+  start: ['Start', 'Start'],
+  startAt: ['Start {value}', 'Start {value}'],
+  startEarlier: ['Start 10 ms früher', 'Start 10 ms earlier'],
+  startLater: ['Start 10 ms später', 'Start 10 ms later'],
+  startReset: ['Start zurücksetzen', 'Reset the start'],
+  more: ['Mehr', 'More'],
+  chooseFile: ['Datei wählen', 'Choose a file'],
+  streamAddress: ['Stream-Adresse', 'Stream address'],
+  streamAddressFor: ['Stream-Adresse für {name}', 'Stream address for {name}'],
+  removeSource: ['Quelle entfernen', 'Remove the source'],
+  volume: ['Lautstärke', 'Volume'],
+  drift: ['Aktuelle Abweichung: {value}', 'Current deviation: {value}'],
+  clipMain: ['{name}, Haupttonspur', '{name}, main track'],
+  clipStart: ['{name}, Start {value}', '{name}, start {value}'],
+  clipDragHint: [
+    'Ziehen, um den Start zu verschieben. Pfeiltasten: 10 ms, mit Umschalt 100 ms.',
+    'Drag to move the start. Arrow keys: 10 ms, with Shift 100 ms.',
+  ],
+
+  // Transport
+  playback: ['Wiedergabe', 'Playback'],
+  play: ['Wiedergabe', 'Play'],
+  pause: ['Pause', 'Pause'],
+  stop: ['Stopp', 'Stop'],
+  position: ['Position', 'Position'],
+  timeOf: ['{time} von {total}', '{time} of {total}'],
+  timeLive: ['{time}, live', '{time}, live'],
+
+  // Settings
+  pictureTitle: ['Bild', 'Picture'],
+  showVideo: ['Bild des Films immer anzeigen', 'Always show the film’s picture'],
+  showVideoHint: [
+    'Das Feld für das Bild steht über den Ausgaben, auch bevor etwas geladen ist.',
+    'The picture area sits above the outputs, even before anything is loaded.',
+  ],
+  waveformTitle: ['Wellenform', 'Waveform'],
+  showWaveform: ['Wellenform in den Clips anzeigen', 'Show the waveform in the clips'],
+  showWaveformHint: [
+    'Zeigt in jedem Clip, wo es laut und leise ist. Das hilft beim Ausrichten. Bei einem langen Film dauert die Berechnung beim ersten Mal etwa eine halbe Minute.',
+    'Shows in each clip where the sound is loud and where it is quiet. That helps to line the tracks up. For a long film, working it out takes about half a minute the first time.',
+  ],
+  languageHint: [
+    'Gilt für das Fenster und die Fernbedienung im Browser.',
+    'Applies to the window and to the remote control in the browser.',
+  ],
+  remoteTitle: ['Fernbedienung im Netzwerk', 'Remote control on the network'],
+  remoteEnabled: ['Im lokalen Netzwerk erreichbar', 'Reachable on the local network'],
+  address: ['Adresse', 'Address'],
+  port: ['Port', 'Port'],
+  allNetworks: ['Alle Netzwerke', 'All networks'],
+  thisMachine: ['Nur dieser Rechner ({address})', 'This computer only ({address})'],
+  addressMissing: ['{address} (nicht vorhanden)', '{address} (not present)'],
+  reachLocal: ['Nur von diesem Rechner aus erreichbar.', 'Reachable from this computer only.'],
+  reachNetwork: [
+    'Diese Adresse im Browser eines anderen Geräts im selben Netzwerk öffnen.',
+    'Open this address in the browser of another device on the same network.',
+  ],
+  remoteNoLogin: [
+    'Es gibt keine Anmeldung: Wer die Adresse erreicht, kann die Wiedergabe steuern.',
+    'There is no login: whoever reaches the address can control playback.',
+  ],
+  remoteNote: [
+    'Wird am Rechner selbst eingestellt, auf dem Audio Sync Route läuft.',
+    'This is set on the computer that runs Audio Sync Route.',
+  ],
+  openInBrowser: ['Im Browser öffnen', 'Open in the browser'],
+  badPort: ['Der Port muss eine Zahl von 1024 bis 65535 sein.', 'The port must be a number from 1024 to 65535.'],
+  aboutTitle: ['Über', 'About'],
+  aboutText: [
+    'Spielt mehrere Tonspuren gleichzeitig, jede auf einem eigenen Ausgabegerät.',
+    'Plays several audio tracks at once, each on its own output device.',
+  ],
+
+  // Dialogs
+  cancel: ['Abbrechen', 'Cancel'],
+  browseOne: ['Datei auf dem Rechner wählen', 'Choose a file on the computer'],
+  browseMany: ['Dateien auf dem Rechner wählen', 'Choose files on the computer'],
+  noneChosen: ['Keine ausgewählt', 'None selected'],
+  chosenCount: ['{count} ausgewählt', '{count} selected'],
+  folder: ['Ordner {name}', 'Folder {name}'],
+  parentFolder: ['Übergeordneter Ordner', 'Parent folder'],
+  emptyFolder: ['Dieser Ordner enthält keine passenden Dateien.', 'This folder has no matching files.'],
+  streamHint: [
+    'Eine Adresse: alle Ausgaben spielen denselben Stream, jede mit ihrer Tonspur. Mehrere Zeilen: eine Adresse je Ausgabe.',
+    'One address: all outputs play the same stream, each with its own audio track. Several lines: one address per output.',
+  ],
+  streamDrm: ['Kopiergeschützte Streams (DRM) lassen sich nicht abspielen.', 'Copy-protected streams (DRM) cannot be played.'],
+  notAnAddress: ['Das ist keine Stream-Adresse.', 'This is not a stream address.'],
+  lineError: ['Zeile {line}: {text}', 'Line {line}: {text}'],
+  enterAddress: ['Bitte eine Adresse eintragen.', 'Please enter an address.'],
+  saveDialogTitle: ['Ausgaben speichern', 'Save outputs'],
+  saveDefaultName: ['Ausgaben.asproj', 'Outputs.asproj'],
+  loadDialogTitle: ['Ausgaben laden', 'Load outputs'],
+  mediaFiles: ['Film und Audio', 'Film and audio'],
+  allFiles: ['Alle Dateien', 'All files'],
+
+  // Errors made up here; those of the backend come translated.
+  noConnection: ['Keine Verbindung zur Anwendung.', 'No connection to the application.'],
+  httpError: ['Die Anwendung meldet einen Fehler (HTTP {status}).', 'The application reports an error (HTTP {status}).'],
+  noPicker: ['Die Dateiauswahl ist nicht verfügbar.', 'The file picker is not available.'],
+} as const satisfies Record<string, readonly [string, string]>;
+
+export type TextKey = keyof typeof TEXTS;
+
+let language: Language = 'de';
+
+export function getLanguage(): Language {
+  return language;
+}
+
+export function isLanguage(value: unknown): value is Language {
+  return value === 'de' || value === 'en';
+}
+
+/** Switches the language of every text asked for from now on. */
+export function setLanguage(next: Language): void {
+  language = next;
+}
+
+/** The locale for numbers, names of languages and the like. */
+export function locale(): string {
+  return language === 'de' ? 'de-DE' : 'en-GB';
+}
+
+/** "," in German, "." in English. */
+export function decimalSeparator(): string {
+  return language === 'de' ? ',' : '.';
+}
+
+/** The text in the language in use, with `{name}` replaced from `values`. */
+export function t(key: TextKey, values?: Record<string, string | number>): string {
+  const text: string = TEXTS[key][language === 'de' ? 0 : 1];
+  if (values === undefined) return text;
+  return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in values ? String(values[name]) : whole));
+}
+
+/**
+ * A command that fails rejects with its message in every language
+ * (`{ de, en }`); Tauri itself rejects with a plain string.
+ */
+export function commandError(error: unknown, language: Language): string {
+  if (typeof error === 'string') return error;
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'object' && error !== null) {
+    const messages = error as Record<string, unknown>;
+    const message = messages[language] ?? messages.de;
+    if (typeof message === 'string') return message;
+  }
+  return String(error);
+}
+
+function isTextKey(key: string | null): key is TextKey {
+  return key !== null && Object.prototype.hasOwnProperty.call(TEXTS, key);
+}
+
+/** What `data-i18n…` attributes there are, and what each one sets. */
+const TARGETS: ReadonlyArray<readonly [attribute: string, apply: (el: Element, text: string) => void]> = [
+  ['data-i18n', (el, text) => void (el.textContent = text)],
+  ['data-i18n-title', (el, text) => el.setAttribute('title', text)],
+  ['data-i18n-label', (el, text) => el.setAttribute('aria-label', text)],
+];
+
+/**
+ * Puts the texts of the language in use into the page. An element names its
+ * text with `data-i18n` (its content), `data-i18n-title` (its tooltip) and
+ * `data-i18n-label` (its `aria-label`).
+ */
+export function translatePage(root: ParentNode): void {
+  for (const [attribute, apply] of TARGETS) {
+    for (const el of root.querySelectorAll(`[${attribute}]`)) {
+      const key = el.getAttribute(attribute);
+      if (isTextKey(key)) apply(el, t(key));
+    }
+  }
+}

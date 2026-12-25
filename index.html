@@ -10,7 +10,7 @@
   </head>
   <body>
     <header>
-      <button id="settings-back" class="icon-button" type="button" aria-label="Zurück" title="Zurück" hidden>
+      <button id="settings-back" class="icon-button" type="button" aria-label="Zurück" title="Zurück" data-i18n-label="back" data-i18n-title="back" hidden>
         <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5l-7 7 7 7M4.5 12H20" /></svg>
       </button>
       <h1><img class="logo" src="/logo.svg" alt="" width="28" height="28" /><span class="app-name">Audio Sync Route</span></h1>
@@ -18,42 +18,42 @@
         <details id="open-menu" class="open-menu">
           <summary id="open-summary" class="open-button" aria-disabled="true">
             <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4.2l2 2.2H19A1.5 1.5 0 0 1 20.5 9.2V17a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 17z" /></svg>
-            <span class="open-label">Öffnen</span>
+            <span class="open-label" data-i18n="open">Öffnen</span>
             <svg class="icon icon-small icon-line caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
           </summary>
           <div class="ways">
           <div class="way">
             <button id="open-film" class="way-button" type="button" aria-describedby="open-film-hint" disabled>
               <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7.5 5v14M16.5 5v14M3 9.7h4.5M3 14.3h4.5M16.5 9.7H21M16.5 14.3H21" /></svg>
-              Film öffnen
+              <span data-i18n="openFilm">Film öffnen</span>
             </button>
-            <p id="open-film-hint" class="hint">Eine Datei mit mehreren Tonspuren. Jede Ausgabe bekommt eine andere Sprache.</p>
+            <p id="open-film-hint" class="hint" data-i18n="openFilmHint">Eine Datei mit mehreren Tonspuren. Jede Ausgabe bekommt eine andere Sprache.</p>
           </div>
           <div class="way">
             <button id="open-files" class="way-button" type="button" aria-describedby="open-files-hint" disabled>
               <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h7l4 4v9.5a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM16 3v4h4M4.5 7.5V20a1 1 0 0 0 1 1H15" /></svg>
-              Einzelne Dateien
+              <span data-i18n="openFiles">Einzelne Dateien</span>
             </button>
-            <p id="open-files-hint" class="hint">Mehrere Audiodateien, eine je Ausgabe.</p>
+            <p id="open-files-hint" class="hint" data-i18n="openFilesHint">Mehrere Audiodateien, eine je Ausgabe.</p>
           </div>
           <div class="way">
             <button id="open-stream" class="way-button" type="button" aria-describedby="open-stream-hint" disabled>
               <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none" /><path d="M8.6 8.6a4.8 4.8 0 0 0 0 6.8M15.4 8.6a4.8 4.8 0 0 1 0 6.8M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8" /></svg>
-              Stream öffnen
+              <span data-i18n="openStream">Stream öffnen</span>
             </button>
-            <p id="open-stream-hint" class="hint">Eine Adresse aus dem Netzwerk oder Internet.</p>
+            <p id="open-stream-hint" class="hint" data-i18n="openStreamHint">Eine Adresse aus dem Netzwerk oder Internet.</p>
           </div>
           </div>
         </details>
         <!-- Desktop only: the file lies on the machine the app runs on. -->
-        <button id="save-setup" class="icon-button" type="button" aria-label="Ausgaben in eine Datei speichern" title="Ausgaben in eine Datei speichern" hidden disabled>
+        <button id="save-setup" class="icon-button" type="button" aria-label="Ausgaben in eine Datei speichern" title="Ausgaben in eine Datei speichern" data-i18n-label="saveSetup" data-i18n-title="saveSetup" hidden disabled>
           <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h10.5l3.5 3.5v11.5H5zM8.5 4.5v4.8h6V4.5M8 19.5v-6h8v6" /></svg>
         </button>
-        <button id="load-setup" class="icon-button" type="button" aria-label="Ausgaben aus einer Datei laden" title="Ausgaben aus einer Datei laden" hidden disabled>
+        <button id="load-setup" class="icon-button" type="button" aria-label="Ausgaben aus einer Datei laden" title="Ausgaben aus einer Datei laden" data-i18n-label="loadSetup" data-i18n-title="loadSetup" hidden disabled>
           <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h7.5l4 4v13H6.5zM14 3.5v4h4M12.2 17.5v-6M9.7 13.8l2.5-2.5 2.5 2.5" /></svg>
         </button>
       </div>
-      <button id="settings-toggle" class="icon-button toggle" type="button" aria-pressed="false" aria-controls="view-settings" aria-label="Einstellungen" title="Einstellungen">
+      <button id="settings-toggle" class="icon-button toggle" type="button" aria-pressed="false" aria-controls="view-settings" aria-label="Einstellungen" title="Einstellungen" data-i18n-label="settings" data-i18n-title="settings">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M10.1 5.16l.38-2.74h3.04l.38 2.74 1.6.66 2.2-1.67 2.15 2.15-1.67 2.2.66 1.6 2.74.38v3.04l-2.74.38-.66 1.6 1.67 2.2-2.15 2.15-2.2-1.67-1.6.66-.38 2.74h-3.04l-.38-2.74-1.6-.66-2.2 1.67-2.15-2.15 1.67-2.2-.66-1.6-2.74-.38v-3.04l2.74-.38.66-1.6-1.67-2.2L6.3 4.15l2.2 1.67zM12 8.7a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z" /></svg>
       </button>
     </header>
@@ -66,7 +66,7 @@
         <section id="picture-panel" class="panel preview" aria-labelledby="source-name">
           <h2 class="loaded">
             <span id="source-busy" class="spinner" aria-hidden="true" hidden></span>
-            <span id="source-name" class="file-name" role="status">Keine Quelle geladen</span>
+            <span id="source-name" class="file-name" role="status" data-i18n="noSource">Keine Quelle geladen</span>
             <span id="source-stream" class="tag" hidden>Stream</span>
             <span id="source-live" class="tag live" hidden>Live</span>
           </h2>
@@ -75,22 +75,22 @@
           </div>
         </section>
 
-        <section class="panel timeline" aria-label="Zeitleiste">
+        <section class="panel timeline" aria-label="Zeitleiste" data-i18n-label="timeline">
           <!-- The zoom bar: the strip stands for the whole length, its window for the part in view. -->
-          <div class="zoom-bar" role="group" aria-label="Zoom der Zeitleiste">
-            <button id="zoom-out" type="button" aria-label="Zeitleiste verkleinern" title="Verkleinern" disabled>−</button>
+          <div class="zoom-bar" role="group" aria-label="Zoom der Zeitleiste" data-i18n-label="zoomGroup">
+            <button id="zoom-out" type="button" aria-label="Zeitleiste verkleinern" title="Verkleinern" data-i18n-label="zoomOutLabel" data-i18n-title="zoomOut" disabled>−</button>
             <!-- Pointer-only: the lanes below scroll with the keyboard as well. -->
-            <div id="overview" class="overview" aria-hidden="true" title="Ziehen, um den sichtbaren Ausschnitt zu verschieben">
+            <div id="overview" class="overview" aria-hidden="true" title="Ziehen, um den sichtbaren Ausschnitt zu verschieben" data-i18n-title="overviewTitle">
               <div id="overview-window" class="overview-window"></div>
               <div id="overview-playhead" class="overview-playhead" hidden></div>
             </div>
-            <button id="zoom-in" type="button" aria-label="Zeitleiste vergrößern" title="Vergrößern" disabled>+</button>
-            <button id="zoom-fit" class="toggle" type="button" aria-pressed="true" title="Alles zeigen" disabled>Alles</button>
+            <button id="zoom-in" type="button" aria-label="Zeitleiste vergrößern" title="Vergrößern" data-i18n-label="zoomInLabel" data-i18n-title="zoomIn" disabled>+</button>
+            <button id="zoom-fit" class="toggle" type="button" aria-pressed="true" title="Alles zeigen" data-i18n-title="zoomFitTitle" data-i18n="zoomFit" disabled>Alles</button>
           </div>
           <div id="tl-scroll" class="tl-scroll">
             <div id="tl-grid" class="tl-grid">
               <div class="tl-corner">
-                <span class="tl-corner-title">Ausgaben</span>
+                <span class="tl-corner-title" data-i18n="outputs">Ausgaben</span>
               </div>
               <!-- Pointer-only shortcut for seeking; the position slider below is the accessible control. -->
               <div id="tl-ruler" class="tl-ruler" aria-hidden="true"></div>
@@ -101,7 +101,7 @@
           </div>
           <div class="timeline-foot">
             <div class="rail">
-              <button id="add-slot" class="rail-button" type="button" aria-label="Ausgabe hinzufügen" title="Ausgabe hinzufügen" disabled>
+              <button id="add-slot" class="rail-button" type="button" aria-label="Ausgabe hinzufügen" title="Ausgabe hinzufügen" data-i18n-label="addOutput" data-i18n-title="addOutput" disabled>
                 <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
               </button>
             </div>
@@ -110,62 +110,73 @@
       </div>
 
       <div id="view-settings" class="view" hidden>
-        <h2 class="view-title">Einstellungen</h2>
+        <h2 class="view-title" data-i18n="settings">Einstellungen</h2>
+
+        <!-- First, and named in both languages, so that it is found without reading German. -->
+        <section class="panel setting" aria-labelledby="language-title">
+          <h3 id="language-title">Sprache / Language</h3>
+          <select id="language" aria-labelledby="language-title" disabled>
+            <option value="de" lang="de">Deutsch</option>
+            <option value="en" lang="en">English</option>
+          </select>
+          <p class="hint" data-i18n="languageHint">Gilt für das Fenster und die Fernbedienung im Browser.</p>
+        </section>
 
         <section id="picture-setting" class="panel setting" aria-labelledby="picture-title" hidden>
-          <h3 id="picture-title">Bild</h3>
-          <label class="check"><input id="show-video" type="checkbox" checked disabled /> Bild des Films immer anzeigen</label>
-          <p class="hint">Das Feld für das Bild steht über den Ausgaben, auch bevor etwas geladen ist.</p>
+          <h3 id="picture-title" data-i18n="pictureTitle">Bild</h3>
+          <label class="check"><input id="show-video" type="checkbox" checked disabled /> <span data-i18n="showVideo">Bild des Films immer anzeigen</span></label>
+          <p class="hint" data-i18n="showVideoHint">Das Feld für das Bild steht über den Ausgaben, auch bevor etwas geladen ist.</p>
         </section>
 
         <section id="waveform-setting" class="panel setting" aria-labelledby="waveform-title" hidden>
-          <h3 id="waveform-title">Wellenform</h3>
-          <label class="check"><input id="show-waveform" type="checkbox" disabled /> Wellenform in den Clips anzeigen</label>
-          <p class="hint">Zeigt in jedem Clip, wo es laut und leise ist. Das hilft beim Ausrichten. Bei einem langen Film dauert die Berechnung beim ersten Mal etwa eine halbe Minute.</p>
+          <h3 id="waveform-title" data-i18n="waveformTitle">Wellenform</h3>
+          <label class="check"><input id="show-waveform" type="checkbox" disabled /> <span data-i18n="showWaveform">Wellenform in den Clips anzeigen</span></label>
+          <p class="hint" data-i18n="showWaveformHint">Zeigt in jedem Clip, wo es laut und leise ist. Das hilft beim Ausrichten. Bei einem langen Film dauert die Berechnung beim ersten Mal etwa eine halbe Minute.</p>
         </section>
 
         <section class="panel setting" aria-labelledby="remote-title">
-          <h3 id="remote-title">Fernbedienung im Netzwerk</h3>
+          <h3 id="remote-title" data-i18n="remoteTitle">Fernbedienung im Netzwerk</h3>
           <div id="remote-panel" hidden>
-            <label class="check"><input id="remote-enabled" type="checkbox" /> Im lokalen Netzwerk erreichbar</label>
+            <label class="check"><input id="remote-enabled" type="checkbox" /> <span data-i18n="remoteEnabled">Im lokalen Netzwerk erreichbar</span></label>
             <div class="endpoint">
-              <label for="remote-address">Adresse</label>
+              <label for="remote-address" data-i18n="address">Adresse</label>
               <select id="remote-address" disabled></select>
-              <label for="remote-port">Port</label>
+              <label for="remote-port" data-i18n="port">Port</label>
               <input id="remote-port" type="number" min="1024" max="65535" step="1" inputmode="numeric" disabled />
             </div>
             <div id="remote-details" hidden>
               <ul id="remote-urls" class="urls"></ul>
               <p class="hint">
-                <span id="remote-reach"></span> Es gibt keine Anmeldung: Wer die Adresse erreicht, kann die Wiedergabe steuern.
+                <span id="remote-reach"></span>
+                <span data-i18n="remoteNoLogin">Es gibt keine Anmeldung: Wer die Adresse erreicht, kann die Wiedergabe steuern.</span>
               </p>
             </div>
             <p id="remote-error" class="error-text" role="status"></p>
           </div>
-          <p id="remote-note" class="hint" hidden>Wird am Rechner selbst eingestellt, auf dem Audio Sync Route läuft.</p>
+          <p id="remote-note" class="hint" data-i18n="remoteNote" hidden>Wird am Rechner selbst eingestellt, auf dem Audio Sync Route läuft.</p>
         </section>
 
         <section class="panel setting" aria-labelledby="about-title">
-          <h3 id="about-title">Über</h3>
+          <h3 id="about-title" data-i18n="aboutTitle">Über</h3>
           <div class="about">
             <img src="/logo.svg" alt="" width="48" height="48" />
             <div>
               <p class="about-name">Audio Sync Route</p>
-              <p class="hint">Spielt mehrere Tonspuren gleichzeitig, jede auf einem eigenen Ausgabegerät.</p>
+              <p class="hint" data-i18n="aboutText">Spielt mehrere Tonspuren gleichzeitig, jede auf einem eigenen Ausgabegerät.</p>
             </div>
           </div>
         </section>
       </div>
 
-      <section class="panel transport" aria-label="Wiedergabe">
-        <button id="play" class="icon-button primary" type="button" aria-label="Wiedergabe" title="Wiedergabe" disabled>
+      <section class="panel transport" aria-label="Wiedergabe" data-i18n-label="playback">
+        <button id="play" class="icon-button primary" type="button" aria-label="Wiedergabe" title="Wiedergabe" data-i18n-label="play" data-i18n-title="play" disabled>
           <svg class="icon icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.6.6 0 0 0 .92.5l10.6-6.8a.6.6 0 0 0 0-1L8.92 4.7a.6.6 0 0 0-.92.5z" /></svg>
           <svg class="icon icon-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1" /><rect x="13.8" y="5" width="4.2" height="14" rx="1" /></svg>
         </button>
-        <button id="stop" class="icon-button" type="button" aria-label="Stopp" title="Stopp" disabled>
+        <button id="stop" class="icon-button" type="button" aria-label="Stopp" title="Stopp" data-i18n-label="stop" data-i18n-title="stop" disabled>
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" /></svg>
         </button>
-        <input id="position" type="range" min="0" max="0" step="1" value="0" aria-label="Position" disabled />
+        <input id="position" type="range" min="0" max="0" step="1" value="0" aria-label="Position" data-i18n-label="position" disabled />
         <span class="time-box">
           <span id="live-tag" class="tag live" hidden>Live</span>
           <span id="time">0:00 / 0:00</span>
@@ -174,33 +185,30 @@
     </main>
 
     <dialog id="file-browser" aria-labelledby="browser-title">
-      <h2 id="browser-title">Datei auf dem Rechner wählen</h2>
+      <h2 id="browser-title" data-i18n="browseOne">Datei auf dem Rechner wählen</h2>
       <p id="browser-path" class="browser-path"></p>
       <p id="browser-error" class="error-text" role="alert"></p>
       <ul id="browser-list" class="browser-list"></ul>
       <div class="dialog-actions">
         <span id="browser-count" class="browser-count" role="status" hidden></span>
-        <button id="browser-cancel" type="button">Abbrechen</button>
-        <button id="browser-open" class="primary" type="button" hidden disabled>Öffnen</button>
+        <button id="browser-cancel" type="button" data-i18n="cancel">Abbrechen</button>
+        <button id="browser-open" class="primary" type="button" data-i18n="open" hidden disabled>Öffnen</button>
       </div>
     </dialog>
 
     <dialog id="stream-dialog" aria-labelledby="stream-title">
       <form id="stream-form" class="dialog-form" novalidate>
-        <h2 id="stream-title">Stream öffnen</h2>
-        <label id="stream-label" class="field-label" for="stream-addresses">Adresse</label>
+        <h2 id="stream-title" data-i18n="openStream">Stream öffnen</h2>
+        <label id="stream-label" class="field-label" for="stream-addresses" data-i18n="address">Adresse</label>
         <!-- Several outputs at once use the text area, a single output the one-line field. -->
         <textarea id="stream-addresses" rows="4" placeholder="https://…/master.m3u8" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
         <input id="stream-address" type="text" inputmode="url" placeholder="https://…/master.m3u8" spellcheck="false" autocapitalize="off" autocomplete="off" hidden />
         <p id="stream-error" class="error-text" role="alert"></p>
-        <p id="stream-hint" class="dialog-text">
-          Eine Adresse: alle Ausgaben spielen denselben Stream, jede mit ihrer Tonspur. Mehrere Zeilen: eine Adresse je
-          Ausgabe.
-        </p>
-        <p class="hint">Kopiergeschützte Streams (DRM) lassen sich nicht abspielen.</p>
+        <p id="stream-hint" class="dialog-text" data-i18n="streamHint">Eine Adresse: alle Ausgaben spielen denselben Stream, jede mit ihrer Tonspur. Mehrere Zeilen: eine Adresse je Ausgabe.</p>
+        <p class="hint" data-i18n="streamDrm">Kopiergeschützte Streams (DRM) lassen sich nicht abspielen.</p>
         <div class="dialog-actions">
-          <button id="stream-cancel" type="button">Abbrechen</button>
-          <button class="primary" type="submit">Öffnen</button>
+          <button id="stream-cancel" type="button" data-i18n="cancel">Abbrechen</button>
+          <button class="primary" type="submit" data-i18n="open">Öffnen</button>
         </div>
       </form>
     </dialog>
@@ -209,25 +217,25 @@
       <section class="th">
         <!-- The bar at the left edge: move the output, make it the main one, remove it. -->
         <div class="rail">
-          <button class="move-slot rail-button" type="button" aria-label="Ausgabe verschieben" title="Ziehen, um die Ausgabe zu verschieben. Pfeiltasten: nach oben oder unten." hidden>
+          <button class="move-slot rail-button" type="button" aria-label="Ausgabe verschieben" title="Ziehen, um die Ausgabe zu verschieben. Pfeiltasten: nach oben oder unten." data-i18n-label="moveOutput" data-i18n-title="moveOutputTitle" hidden>
             <svg class="icon icon-small" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
           </button>
-          <button class="main-slot rail-button" type="button" aria-pressed="false" aria-label="Haupttonspur" title="Als Haupttonspur festlegen" disabled>
+          <button class="main-slot rail-button" type="button" aria-pressed="false" aria-label="Haupttonspur" title="Als Haupttonspur festlegen" data-i18n-label="mainTrack" disabled>
             <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
           </button>
-          <button class="remove-slot rail-button" type="button" aria-label="Ausgabe entfernen" title="Ausgabe entfernen" hidden>
+          <button class="remove-slot rail-button" type="button" aria-label="Ausgabe entfernen" title="Ausgabe entfernen" data-i18n-label="removeOutput" data-i18n-title="removeOutput" hidden>
             <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
           </button>
         </div>
         <div class="th-top">
           <div class="th-title">
             <span class="badge" aria-hidden="true"></span>
-            <input class="slot-name" type="text" maxlength="40" aria-label="Name der Ausgabe" title="Name der Ausgabe" spellcheck="false" autocomplete="off" />
+            <input class="slot-name" type="text" maxlength="40" aria-label="Name der Ausgabe" title="Name der Ausgabe" data-i18n-label="outputName" data-i18n-title="outputName" spellcheck="false" autocomplete="off" />
           </div>
-          <button class="test mini-button" type="button" aria-label="Testton" title="Testton" disabled>
+          <button class="test mini-button" type="button" aria-label="Testton" title="Testton" data-i18n-label="testTone" data-i18n-title="testTone" disabled>
             <svg class="icon icon-small" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.3" cy="17" r="3.3" /><path d="M9.6 17V4.2l8.4 2.5v3.6l-6.4-1.9V17z" /></svg>
           </button>
-          <button class="mute mini-button" type="button" aria-pressed="false" aria-label="Stumm" title="Stumm" disabled>
+          <button class="mute mini-button" type="button" aria-pressed="false" aria-label="Stumm" title="Stumm" data-i18n-label="mute" data-i18n-title="mute" disabled>
             <svg class="icon icon-small" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" />
               <path class="icon-waves" d="M15.5 8.8a4.5 4.5 0 0 1 0 6.4M18 6.3a8 8 0 0 1 0 11.4" />
@@ -237,23 +245,23 @@
         </div>
 
         <div class="th-selects">
-          <select class="track-select" aria-label="Tonspur" title="Tonspur" disabled>
-            <option>Keine Quelle geladen</option>
+          <select class="track-select" aria-label="Tonspur" title="Tonspur" data-i18n-label="track" data-i18n-title="track" disabled>
+            <option data-i18n="noSource">Keine Quelle geladen</option>
           </select>
-          <select class="device-select" aria-label="Ausgabegerät" title="Ausgabegerät" disabled></select>
-          <button class="refresh-devices mini-button" type="button" aria-label="Geräte neu einlesen" title="Geräte neu einlesen">
+          <select class="device-select" aria-label="Ausgabegerät" title="Ausgabegerät" data-i18n-label="device" data-i18n-title="device" disabled></select>
+          <button class="refresh-devices mini-button" type="button" aria-label="Geräte neu einlesen" title="Geräte neu einlesen" data-i18n-label="refreshDevices" data-i18n-title="refreshDevices">
             <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.4M4.5 3.8v3.6h3.6M4 13a8 8 0 0 0 14.3 4.4M19.5 20.2v-3.6h-3.6" /></svg>
           </button>
         </div>
 
         <!-- Not on the main output: it sets the clock, the others are placed against it. -->
         <div class="th-start">
-          <label class="start-label">Start</label>
+          <label class="start-label" data-i18n="start">Start</label>
           <input class="start-input" type="number" step="0.001" value="0.000" />
           <span aria-hidden="true">s</span>
-          <button type="button" data-nudge="-10" aria-label="Start 10 ms früher">−10 ms</button>
-          <button type="button" data-nudge="10" aria-label="Start 10 ms später">+10 ms</button>
-          <button type="button" class="start-reset mini-button" aria-label="Start zurücksetzen" title="Start zurücksetzen">
+          <button type="button" data-nudge="-10" aria-label="Start 10 ms früher" data-i18n-label="startEarlier">−10 ms</button>
+          <button type="button" data-nudge="10" aria-label="Start 10 ms später" data-i18n-label="startLater">+10 ms</button>
+          <button type="button" class="start-reset mini-button" aria-label="Start zurücksetzen" title="Start zurücksetzen" data-i18n-label="startReset" data-i18n-title="startReset">
             <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 1 0 2.2-5.1M4.5 4.5v3.8h3.8" /></svg>
           </button>
         </div>
@@ -262,21 +270,21 @@
 
         <div class="th-foot">
           <details class="more">
-            <summary><span>Mehr</span><span class="more-note"></span></summary>
+            <summary><span data-i18n="more">Mehr</span><span class="more-note"></span></summary>
             <div class="more-body">
               <p class="slot-source">
-                <span class="file-name slot-file">Keine Quelle geladen</span>
+                <span class="file-name slot-file" data-i18n="noSource">Keine Quelle geladen</span>
                 <span class="tag slot-stream" hidden>Stream</span>
               </p>
               <div class="file-row">
-                <button class="choose-file" type="button" disabled>Datei wählen</button>
-                <button class="choose-stream" type="button" disabled>Stream-Adresse</button>
-                <button class="clear-file mini-button" type="button" aria-label="Quelle entfernen" title="Quelle entfernen" disabled>
+                <button class="choose-file" type="button" data-i18n="chooseFile" disabled>Datei wählen</button>
+                <button class="choose-stream" type="button" data-i18n="streamAddress" disabled>Stream-Adresse</button>
+                <button class="clear-file mini-button" type="button" aria-label="Quelle entfernen" title="Quelle entfernen" data-i18n-label="removeSource" data-i18n-title="removeSource" disabled>
                   <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4.5h4V7M7 7l.9 12.5h8.2L17 7M10 11v5M14 11v5" /></svg>
                 </button>
               </div>
               <div class="volume-row">
-                <label class="volume-label">Lautstärke</label>
+                <label class="volume-label" data-i18n="volume">Lautstärke</label>
                 <input class="volume" type="range" min="0" max="100" step="1" value="100" disabled />
                 <output class="volume-out">100 %</output>
               </div>
@@ -287,7 +295,7 @@
       </section>
 
       <div class="lane">
-        <p class="lane-empty">Keine Quelle</p>
+        <p class="lane-empty" data-i18n="noSourceShort">Keine Quelle</p>
         <div class="clip" hidden>
           <!-- The waveform; only the part in view is drawn. -->
           <canvas class="clip-wave" aria-hidden="true"></canvas>

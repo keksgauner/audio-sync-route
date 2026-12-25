@@ -9,6 +9,7 @@ use tauri::{AppHandle, Manager, State};
 use crate::error::{AppError, Result};
 use crate::files::{self, DirListing};
 use crate::http::{Endpoint, Remote, RemoteInfo};
+use crate::lang::Lang;
 use crate::mpv::protocol::OutputDevice;
 use crate::picture;
 use crate::player::{Player, PlayerState};
@@ -114,10 +115,11 @@ pub fn get_waveform(player: Shared<'_>, slot: usize) -> Result<WaveformState> {
 #[tauri::command]
 pub async fn save_setup(player: Shared<'_>, path: String) -> Result<String> {
     blocking(&player, move |p| {
-        let written =
-            p.setup().stamped().save(Path::new(&path)).map_err(|e| {
-                AppError::Internal(format!("Die Datei wurde nicht gespeichert: {e}"))
-            })?;
+        let written = p
+            .setup()
+            .stamped()
+            .save(Path::new(&path))
+            .map_err(|e| AppError::SaveFailed(e.to_string()))?;
         Ok(written.display().to_string())
     })
     .await
@@ -150,13 +152,24 @@ pub async fn set_show_waveform(
     Ok(state)
 }
 
+/// Sets the language of the interface, in the window and on the remote control.
+#[tauri::command]
+pub async fn set_language(
+    app: AppHandle,
+    player: Shared<'_>,
+    language: Lang,
+) -> Result<PlayerState> {
+    let state = blocking(&player, move |p| p.set_language(language)).await?;
+    remember(&app, |settings| settings.language = language)?;
+    Ok(state)
+}
+
 /// Saves a changed setting for the next start.
 fn remember(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Result<()> {
     let Ok(dir) = app.path().app_config_dir() else {
         return Ok(());
     };
-    Settings::update(&dir, change)
-        .map_err(|e| AppError::Internal(format!("Einstellung nicht gespeichert: {e}")))
+    Settings::update(&dir, change).map_err(|e| AppError::SettingsNotSaved(e.to_string()))
 }
 
 #[tauri::command]

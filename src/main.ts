@@ -24,6 +24,7 @@ import {
   progressText,
   sortByFileName,
 } from './sources.ts';
+import { getLanguage, isLanguage, setLanguage, t, translatePage, type Language } from './i18n.ts';
 import { createStreamDialog } from './stream-dialog.ts';
 import {
   MAX_SCALE,
@@ -62,8 +63,6 @@ const POLL_HIDDEN_MS = 1000;
 const VOLUME_SEND_MS = 100;
 /** A slider counts as "in use" for this long after its last input event. */
 const SLIDER_SETTLE_MS = 600;
-const NO_SOURCE = 'Keine Quelle geladen';
-const CLOCK_HINT = 'Haupttonspur: Sie gibt den Takt vor, die anderen Ausgaben richten sich nach ihr.';
 /** A press on a clip becomes a drag once the pointer moved this many pixels. */
 const DRAG_THRESHOLD_PX = 3;
 /** Step of the arrow keys on a clip and of the "±10 ms" buttons; Shift multiplies by ten. */
@@ -116,6 +115,8 @@ let commandEpoch = 0;
 function setState(next: PlayerState): void {
   state = next;
   stateAt = performance.now();
+  // The app has one language for all; this page follows it.
+  if (isLanguage(next.language) && next.language !== getLanguage()) applyLanguage(next.language);
 }
 
 /** Sources cannot be opened, changed or removed while something of the kind is going on. */
@@ -245,6 +246,7 @@ const loadSetupButton = $<HTMLButtonElement>('#load-setup');
 /** Timer that takes the green light off the save button again. */
 let savedTimer: number | undefined;
 const showVideoInput = $<HTMLInputElement>('#show-video');
+const languageInput = $<HTMLSelectElement>('#language');
 const waveformSetting = $('#waveform-setting');
 const showWaveformInput = $<HTMLInputElement>('#show-waveform');
 const transportBar = $('.transport');
@@ -388,7 +390,7 @@ function mainSlot(current: PlayerState | null): SlotState | undefined {
 
 /** An output's number, used until the user names it. */
 function numberLabel(index: SlotIndex): string {
-  return `Ausgabe ${index + 1}`;
+  return t('output', { number: index + 1 });
 }
 
 /** What to call an output: its name, or else its number. */
@@ -403,7 +405,7 @@ function load(slot: SlotIndex, source: string): Promise<boolean> {
 /** Loads one source (a file path or a stream address) into one output. */
 async function loadInto(slot: SlotIndex, source: string | null): Promise<void> {
   if (source === null || sourcesBusy()) return;
-  progress = `Lade ${outputLabel(slot)} …`;
+  progress = t('loadingOutput', { name: outputLabel(slot) });
   render();
   try {
     await load(slot, source);
@@ -422,7 +424,7 @@ async function openSources(chosen: string[] | null): Promise<void> {
   if (chosen === null || chosen.length === 0 || state === null || sourcesBusy()) return;
   const { sources, dropped } = limitSources(chosen);
   sourceNotice = dropped > 0 ? droppedText(dropped) : null;
-  progress = 'Bereite Ausgaben vor …';
+  progress = t('preparingOutputs');
   render();
   try {
     const plan = planOutputs(state.slots.length, sources.length, state.master);
@@ -447,7 +449,7 @@ async function openSources(chosen: string[] | null): Promise<void> {
 
 // ---- Timeline geometry ----
 
-/** Scale the user chose, in pixels per second; null shows everything ("Alles"). */
+/** Scale the user chose, in pixels per second; null shows everything ("Alles", "All"). */
 let zoomScale: number | null = null;
 /** Time span of the lanes. Frozen while a clip is dragged, so the scale holds still. */
 let range: TimeRange = visibleRange([]);
@@ -856,15 +858,15 @@ const TEST_OK_MS = 4000;
 function clearTestStatus(view: SlotView): void {
   window.clearTimeout(view.testTimer);
   view.testButton.classList.remove('ok', 'failed');
-  view.testButton.title = 'Testton';
+  view.testButton.title = t('testTone');
   view.testStatus.textContent = '';
 }
 
 /** Lights the test tone button: green for a while if the tone played, red until the next try if not. */
 function showTestResult(view: SlotView, error: string | null): void {
   view.testButton.classList.add(error === null ? 'ok' : 'failed');
-  const text = error ?? 'Gerät funktioniert';
-  view.testButton.title = `Testton – ${text}`;
+  const text = error ?? t('deviceWorks');
+  view.testButton.title = t('testResult', { result: text });
   // Read out by screen readers; not shown, so nothing moves.
   view.testStatus.textContent = text;
   if (error === null) view.testTimer = window.setTimeout(() => clearTestStatus(view), TEST_OK_MS);
@@ -1148,7 +1150,7 @@ function buildSlot(index: SlotIndex): SlotView {
   chooseStreamButton.addEventListener('click', () => {
     const slot = state?.slots[index];
     const current = slot?.isStream ? (slot.path ?? '') : '';
-    void ask(() => streamDialog.askOne(`Stream-Adresse für ${outputLabel(index)}`, current)).then((address) => loadInto(index, address));
+    void ask(() => streamDialog.askOne(t('streamAddressFor', { name: outputLabel(index) }), current)).then((address) => loadInto(index, address));
   });
   clearFileButton.addEventListener('click', () => void run(() => backend.clearSlot(index)));
 
@@ -1284,13 +1286,13 @@ function renderBanner(): void {
 
 /** Name of what an output plays. The backend names files and streams alike. */
 function sourceLabel(slot: SlotState | undefined): string {
-  if (!slot || slot.path === null) return NO_SOURCE;
-  return slot.fileName ?? 'Quelle ohne Namen';
+  if (!slot || slot.path === null) return t('noSource');
+  return slot.fileName ?? t('unnamedSource');
 }
 
 function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force: boolean): void {
   if (slot.tracks.length === 0) {
-    const label = slot.path === null ? NO_SOURCE : 'Keine Tonspur gefunden';
+    const label = slot.path === null ? t('noSource') : t('noTrack');
     syncSelect(view.trackSelect, [{ value: '', label }], '', true);
     view.trackSelect.disabled = true;
   } else {
@@ -1328,7 +1330,7 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
   view.moveSlotButton.hidden = false;
   view.moveSlotButton.disabled = busy;
   setAttr(view.mainButton, 'aria-pressed', String(main));
-  setAttr(view.mainButton, 'title', main ? CLOCK_HINT : 'Als Haupttonspur festlegen');
+  setAttr(view.mainButton, 'title', main ? t('clockHint') : t('makeMain'));
   view.mainButton.disabled = busy;
   view.startRow.hidden = main;
   view.driftText.hidden = main;
@@ -1345,7 +1347,7 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
     const value = startInputValue(shownStartMs(view, slot));
     if (view.startInput.value !== value) view.startInput.value = value;
   }
-  setText(view.driftText, `Aktuelle Abweichung: ${slot.driftMs === null ? '–' : formatMs(slot.driftMs)}`);
+  setText(view.driftText, t('drift', { value: slot.driftMs === null ? '–' : formatMs(slot.driftMs) }));
 }
 
 // ---- Waveforms in the clips ----
@@ -1466,7 +1468,7 @@ function renderClip(view: SlotView, slot: SlotState, current: PlayerState, limit
   const trackIndex = slot.tracks.findIndex((track) => track.id === slot.track);
   const parts = [trackIndex >= 0 ? trackLabel(slot.tracks[trackIndex], trackIndex) : null];
   const main = current.master === view.index;
-  if (!main && startMs !== 0) parts.push(`Start ${formatStart(startMs)}`);
+  if (!main && startMs !== 0) parts.push(t('startAt', { value: formatStart(startMs) }));
   setText(view.clipMeta, parts.filter((part): part is string => part !== null).join(' · '));
 
   const label = slot.name ?? numberLabel(view.index);
@@ -1475,8 +1477,8 @@ function renderClip(view: SlotView, slot: SlotState, current: PlayerState, limit
   if (main) {
     // The main output sets the clock: its clip cannot be moved.
     setAttr(view.clip, 'role', 'img');
-    setAttr(view.clip, 'aria-label', `${label}, Haupttonspur`);
-    setAttr(view.clip, 'title', CLOCK_HINT);
+    setAttr(view.clip, 'aria-label', t('clipMain', { name: label }));
+    setAttr(view.clip, 'title', t('clockHint'));
     for (const name of ['tabindex', 'aria-orientation', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext']) {
       if (view.clip.hasAttribute(name)) view.clip.removeAttribute(name);
     }
@@ -1484,8 +1486,8 @@ function renderClip(view: SlotView, slot: SlotState, current: PlayerState, limit
     setAttr(view.clip, 'role', 'slider');
     setAttr(view.clip, 'tabindex', '0');
     setAttr(view.clip, 'aria-orientation', 'horizontal');
-    setAttr(view.clip, 'title', 'Ziehen, um den Start zu verschieben. Pfeiltasten: 10 ms, mit Umschalt 100 ms.');
-    setAttr(view.clip, 'aria-label', `${label}, Start ${formatStart(startMs)}`);
+    setAttr(view.clip, 'title', t('clipDragHint'));
+    setAttr(view.clip, 'aria-label', t('clipStart', { name: label, value: formatStart(startMs) }));
     setAttr(view.clip, 'aria-valuemin', String(-limitMs));
     setAttr(view.clip, 'aria-valuemax', String(limitMs));
     setAttr(view.clip, 'aria-valuenow', String(startMs));
@@ -1499,7 +1501,7 @@ function renderTransport(current: PlayerState): void {
   stopButton.disabled = !hasFile;
   positionInput.disabled = !hasFile;
   // One button for both; the style sheet shows the icon that fits the class.
-  const playLabel = current.playing ? 'Pause' : 'Wiedergabe';
+  const playLabel = current.playing ? t('pause') : t('play');
   playButton.classList.toggle('playing', current.playing);
   setAttr(playButton, 'aria-label', playLabel);
   setAttr(playButton, 'title', playLabel);
@@ -1515,7 +1517,9 @@ function renderTransport(current: PlayerState): void {
   // A live stream has no end; its length is only what has been played so far.
   liveTag.hidden = !current.live;
   setText(timeText, timeReadout(shown, duration, current.live));
-  const spoken = current.live ? `${formatTime(shown)}, live` : `${formatTime(shown)} von ${formatTime(duration)}`;
+  const spoken = current.live
+    ? t('timeLive', { time: formatTime(shown) })
+    : t('timeOf', { time: formatTime(shown), total: formatTime(duration) });
   setAttr(positionInput, 'aria-valuetext', spoken);
 }
 
@@ -1552,7 +1556,7 @@ function renderRemote(): void {
         const address = document.createElement('a');
         address.href = url;
         address.textContent = url;
-        address.title = 'Im Browser öffnen';
+        address.title = t('openInBrowser');
         address.addEventListener('click', (event) => {
           event.preventDefault();
           void backend.openRemote(url).then(
@@ -1580,12 +1584,14 @@ function renderSource(current: PlayerState | null): void {
   const master = mainSlot(current);
   setText(
     pictureNote,
-    master?.hasVideo === true ? '' : master?.path == null ? 'Hier erscheint das Bild des Films.' : 'Diese Quelle hat kein Bild.',
+    master?.hasVideo === true ? '' : master?.path == null ? t('pictureHere') : t('noPicture'),
   );
   showVideoInput.disabled = current === null;
   if (current !== null && !showVideoPending) showVideoInput.checked = current.showVideo;
   showWaveformInput.disabled = current === null;
   if (current !== null && !showWaveformPending) showWaveformInput.checked = current.showWaveform;
+  languageInput.disabled = current === null;
+  if (current !== null && !languagePending && languageInput.value !== current.language) languageInput.value = current.language;
   sourceBusy.hidden = progress === null;
   setAttr(picturePanel, 'aria-busy', String(progress !== null));
   if (current === null) return;
@@ -1653,6 +1659,54 @@ showVideoInput.addEventListener('change', () => {
   void run(() => backend.setShowVideo(show)).finally(() => {
     showVideoPending = false;
     render();
+  });
+});
+
+// ---- Language ----
+
+/** Where the language is kept, so that the page opens in it before the app has answered. */
+const LANGUAGE_KEY = 'audiosyncroute.language';
+
+function rememberedLanguage(): Language | null {
+  try {
+    const stored = localStorage.getItem(LANGUAGE_KEY);
+    return isLanguage(stored) ? stored : null;
+  } catch {
+    // Storage can be switched off; then the page starts in German.
+    return null;
+  }
+}
+
+/**
+ * Switches every text of the page. Texts that depend on the state are
+ * written by the next `render`, which every caller lets follow.
+ */
+function applyLanguage(next: Language): void {
+  setLanguage(next);
+  try {
+    localStorage.setItem(LANGUAGE_KEY, next);
+  } catch {
+    // Not being able to remember the language is no reason to fail.
+  }
+  document.documentElement.lang = next;
+  translatePage(document);
+  // Outputs added later are made from the template.
+  translatePage(slotTemplate.content);
+  // These lists carry texts but are only rebuilt when their signature changes.
+  remoteAddressSignature = '';
+  remoteUrlSignature = '';
+  renderRemote();
+}
+
+/** As `showVideoPending`, for the language. */
+let languagePending = false;
+languageInput.addEventListener('change', () => {
+  const chosen = languageInput.value;
+  if (!isLanguage(chosen)) return;
+  languagePending = true;
+  void run(() => backend.setLanguage(chosen)).finally(() => {
+    languagePending = false;
+    render(true);
   });
 });
 
@@ -1775,7 +1829,7 @@ async function saveSetup(): Promise<void> {
 async function loadSetup(): Promise<void> {
   const path = await ask(backend.pickSetupToLoad);
   if (path === null || sourcesBusy()) return;
-  progress = 'Lade Ausgaben …';
+  progress = t('loadingOutputs');
   render();
   try {
     await run(() => backend.loadSetup(path), true);
@@ -1810,7 +1864,7 @@ if (backend.isDesktop) {
   const applyEndpoint = (): void => {
     const port = parsePort(remotePort.value);
     if (port === null) {
-      if (remote !== null) remote = { ...remote, error: 'Der Port muss eine Zahl von 1024 bis 65535 sein.' };
+      if (remote !== null) remote = { ...remote, error: t('badPort') };
       remotePort.value = String(remote?.port ?? '');
       renderRemote();
       return;
@@ -1922,6 +1976,10 @@ document.addEventListener('keydown', (event) => {
 });
 
 // ---- Start ----
+
+// In the language of last time, until the app says which one it is set to.
+const startLanguage = rememberedLanguage();
+if (startLanguage !== null && startLanguage !== getLanguage()) applyLanguage(startLanguage);
 
 // Two rows from the start, so the page does not jump when the first state arrives.
 syncSlotViews(MIN_OUTPUTS);

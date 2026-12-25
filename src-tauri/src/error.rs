@@ -1,7 +1,11 @@
+use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
+use crate::lang::Lang;
+
 /// Everything that can go wrong between the UI and mpv. The messages are shown
-/// to the user as they are, hence German.
+/// to the user as they are. `Display` gives the German one, `message` the one
+/// of a language.
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
     #[error(
@@ -30,6 +34,8 @@ pub enum AppError {
         "Adressen mit „{0}://“ werden nicht geöffnet. Möglich sind http, https, rtsp, rtmp, srt, udp, rtp und mms."
     )]
     UnsupportedStream(String),
+    #[error("Tonspur {0} gibt es in dieser Quelle nicht.")]
+    BadTrack(i64),
     #[error("Für die Haupttonspur ist noch nichts geladen.")]
     NothingLoaded,
     #[error("Unbekannte Ausgabe: {0}")]
@@ -50,6 +56,10 @@ pub enum AppError {
     SetupUnreadable(String),
     #[error("Die Datei stammt von einer neueren Version der App.")]
     SetupTooNew,
+    #[error("Die Datei wurde nicht gespeichert: {0}")]
+    SaveFailed(String),
+    #[error("Die Einstellung wurde nicht gespeichert: {0}")]
+    SettingsNotSaved(String),
     #[error("„{0}“ ist keine IP-Adresse.")]
     BadAddress(String),
     #[error("Port {0} geht nicht. Möglich sind 1024 bis 65535.")]
@@ -60,10 +70,104 @@ pub enum AppError {
     Internal(String),
 }
 
+impl AppError {
+    /// The message in a language.
+    pub fn message(&self, lang: Lang) -> String {
+        match lang {
+            Lang::De => self.to_string(),
+            Lang::En => self.english(),
+        }
+    }
+
+    fn english(&self) -> String {
+        match self {
+            Self::MpvNotFound => "The player mpv was not found. Please install mpv (Linux: package “mpv”; Windows: put mpv.exe next to the application).".to_string(),
+            Self::Spawn(error) => format!("mpv could not be started: {error}"),
+            Self::Ipc(error) => format!("The connection to mpv was lost: {error}"),
+            Self::Mpv(text) => format!("mpv reports an error: {text}"),
+            Self::Protocol(text) => format!("Unexpected answer from mpv: {text}"),
+            Self::Unreadable(name) => format!("The file cannot be played: {name}"),
+            Self::NoAudio(name) => format!("The file has no audio track: {name}"),
+            Self::StreamFailed(name) => format!(
+                "The stream cannot be played: {name}. It cannot be reached, is not an audio or video stream, or is copy-protected."
+            ),
+            Self::BadSource => "This is neither a file nor a stream address.".to_string(),
+            Self::UnsupportedStream(scheme) => format!(
+                "Addresses with “{scheme}://” are not opened. Possible are http, https, rtsp, rtmp, srt, udp, rtp and mms."
+            ),
+            Self::BadTrack(track) => format!("This source has no audio track {track}."),
+            Self::NothingLoaded => "Nothing is loaded for the main track yet.".to_string(),
+            Self::BadSlot(slot) => format!("Unknown output: {slot}"),
+            Self::DeviceUnavailable(device) => {
+                format!("The output device cannot be opened: {device}")
+            }
+            Self::MasterOffset => {
+                "The main track sets the clock and has no offset.".to_string()
+            }
+            Self::TooManySlots(max) => format!("More than {max} outputs are not possible."),
+            Self::SlotRequired => "This output cannot be removed: the main track and at least two outputs stay.".to_string(),
+            Self::Folder(path) => format!("The folder cannot be read: {path}"),
+            Self::SetupUnreadable(path) => {
+                format!("This is not a file with saved outputs: {path}")
+            }
+            Self::SetupTooNew => "The file was written by a newer version of the app.".to_string(),
+            Self::SaveFailed(error) => format!("The file was not saved: {error}"),
+            Self::SettingsNotSaved(error) => format!("The setting was not saved: {error}"),
+            Self::BadAddress(text) => format!("“{text}” is not an IP address."),
+            Self::BadPort(port) => {
+                format!("Port {port} cannot be used. Possible are 1024 to 65535.")
+            }
+            Self::OpenFailed(error) => {
+                format!("The address cannot be opened in the browser: {error}")
+            }
+            Self::Internal(text) => format!("Internal error: {text}"),
+        }
+    }
+}
+
+/// A command that fails hands the window the message in every language; the
+/// window shows the one of its own. So no command needs to know the language.
 impl Serialize for AppError {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.to_string())
+        let mut messages = serializer.serialize_struct("AppError", 2)?;
+        messages.serialize_field("de", &self.message(Lang::De))?;
+        messages.serialize_field("en", &self.message(Lang::En))?;
+        messages.end()
     }
 }
 
 pub type Result<T> = std::result::Result<T, AppError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_message_comes_in_both_languages() {
+        let error = AppError::TooManySlots(8);
+        assert_eq!(
+            error.message(Lang::De),
+            "Mehr als 8 Ausgaben sind nicht möglich."
+        );
+        assert_eq!(
+            error.message(Lang::En),
+            "More than 8 outputs are not possible."
+        );
+        assert_eq!(error.to_string(), error.message(Lang::De));
+        assert_eq!(
+            AppError::BadTrack(5).message(Lang::En),
+            "This source has no audio track 5."
+        );
+    }
+
+    #[test]
+    fn a_failed_command_carries_both_messages() {
+        assert_eq!(
+            serde_json::to_value(AppError::MasterOffset).unwrap(),
+            serde_json::json!({
+                "de": "Die Haupttonspur gibt den Takt vor und hat keinen Versatz.",
+                "en": "The main track sets the clock and has no offset.",
+            })
+        );
+    }
+}

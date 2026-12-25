@@ -1,12 +1,11 @@
 // Dialog that asks for stream addresses: several lines for the whole set of
 // outputs, or one line for a single output.
 
+import { t } from './i18n.ts';
 import { parseAddresses } from './sources.ts';
 
 /** Where the addresses entered last are kept, to offer them again. */
 const STORAGE_KEY = 'audiosyncroute.streamAddresses';
-
-const NOT_AN_ADDRESS = 'Das ist keine Stream-Adresse.';
 
 function required<T extends HTMLElement>(root: ParentNode, selector: string): T {
   const el = root.querySelector<T>(selector);
@@ -62,11 +61,11 @@ export function createStreamDialog(dialog: HTMLDialogElement): StreamDialog {
     if (parsed.invalidLines.length > 0) {
       const entered = parsed.addresses.length + parsed.invalidLines.length;
       // With a single line there is no need to say which one is meant.
-      errorText.textContent = entered > 1 ? `Zeile ${parsed.invalidLines[0]}: ${NOT_AN_ADDRESS}` : NOT_AN_ADDRESS;
+      errorText.textContent = entered > 1 ? t('lineError', { line: parsed.invalidLines[0], text: t('notAnAddress') }) : t('notAnAddress');
       return null;
     }
     if (parsed.addresses.length === 0) {
-      errorText.textContent = 'Bitte eine Adresse eintragen.';
+      errorText.textContent = t('enterAddress');
       return null;
     }
     return parsed.addresses;
@@ -126,7 +125,7 @@ export function createStreamDialog(dialog: HTMLDialogElement): StreamDialog {
   }
 
   return {
-    askMany: () => ask('Stream öffnen', true, remembered()),
+    askMany: () => ask(t('openStream'), true, remembered()),
     askOne: async (heading, current) => (await ask(heading, false, current))?.[0] ?? null,
   };
 }

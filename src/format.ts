@@ -1,6 +1,7 @@
 // Pure display helpers. No DOM and no Tauri imports, so Node can run this file
 // directly in the tests.
 
+import { getLanguage, locale, t } from './i18n.ts';
 import type { AudioTrack, OutputDevice } from './types.ts';
 
 /** Name the backend uses for "whatever the system default output is". */
@@ -81,10 +82,10 @@ function nameIn(locale: string, tag: string): string | null {
   }
 }
 
-/** German display name of a language code, or null if there is none. */
+/** Name of a language code in the language of the interface, or null if there is none. */
 export function languageName(code: string | null | undefined): string | null {
   const tag = languageTag(code);
-  return tag === null ? null : nameIn('de', tag);
+  return tag === null ? null : nameIn(getLanguage(), tag);
 }
 
 export function channelLabel(channels: number | null | undefined): string | null {
@@ -99,7 +100,7 @@ export function channelLabel(channels: number | null | undefined): string | null
     case 8:
       return '7.1';
     default:
-      return `${channels} Kanäle`;
+      return t('channels', { count: channels });
   }
 }
 
@@ -121,7 +122,7 @@ export function trackLabel(track: AudioTrack, index: number): string {
     parts.push(language);
     if (title !== null && !titleRepeatsLanguage(title, track.lang)) parts.push(title);
   } else {
-    parts.push(title ?? `Spur ${index + 1}`);
+    parts.push(title ?? t('trackNumber', { number: index + 1 }));
   }
   const codec = track.codec?.trim();
   if (codec) parts.push(codec.toUpperCase());
@@ -131,7 +132,7 @@ export function trackLabel(track: AudioTrack, index: number): string {
 }
 
 export function deviceLabel(device: OutputDevice): string {
-  if (device.name === AUTO_DEVICE) return 'Systemstandard';
+  if (device.name === AUTO_DEVICE) return t('systemDefault');
   return device.description.trim() || device.name;
 }
 
@@ -159,16 +160,16 @@ export function deviceOptions(devices: OutputDevice[], selected: string[], curre
   const others = visibleDevices(devices, selected).filter((device) => device.name !== AUTO_DEVICE);
   const options = [auto, ...others].map((device) => ({ value: device.name, label: deviceLabel(device) }));
   if (!options.some((option) => option.value === current)) {
-    options.push({ value: current, label: `${current} (nicht verfügbar)` });
+    options.push({ value: current, label: t('deviceUnavailable', { name: current }) });
   }
   return options;
 }
 
-/** German number formatting with at most one decimal, e.g. "0,4 ms". */
+/** A number of milliseconds with at most one decimal, e.g. "0,4 ms" ("0.4 ms" in English). */
 export function formatMs(ms: number): string {
   // Adding 0 turns -0 into 0, so tiny negative values do not print as "-0".
   const rounded = Math.round(ms * 10) / 10 + 0;
-  return `${rounded.toLocaleString('de-DE', { maximumFractionDigits: 1 })} ms`;
+  return `${rounded.toLocaleString(locale(), { maximumFractionDigits: 1 })} ms`;
 }
 
 /**

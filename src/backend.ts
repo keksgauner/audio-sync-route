@@ -4,6 +4,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
+import { commandError, getLanguage, t, type Language } from './i18n.ts';
 import type { DirListing, OutputDevice, PlayerState, RemoteInfo, WaveformState } from './types.ts';
 
 /** Position of an output in `PlayerState.slots`. */
@@ -14,7 +15,7 @@ export const isDesktop: boolean = '__TAURI_INTERNALS__' in window;
 /** The application could not be reached at all (browser remote only). */
 export class ConnectionError extends Error {
   constructor() {
-    super('Keine Verbindung zur Anwendung.');
+    super(t('noConnection'));
     this.name = 'ConnectionError';
   }
 }
@@ -31,8 +32,7 @@ async function invokeCommand<T>(command: string, args?: Record<string, unknown>)
   try {
     return await invoke<T>(command, args);
   } catch (error) {
-    // Tauri rejects with the plain error string of the command.
-    throw new Error(typeof error === 'string' ? error : error instanceof Error ? error.message : String(error));
+    throw new Error(commandError(error, getLanguage()));
   }
 }
 
@@ -61,7 +61,7 @@ async function request<T>(route: Route): Promise<T> {
     payload = undefined;
   }
   if (!response.ok) {
-    throw new Error(errorText(payload) ?? `Die Anwendung meldet einen Fehler (HTTP ${response.status}).`);
+    throw new Error(errorText(payload) ?? t('httpError', { status: response.status }));
   }
   return payload as T;
 }
@@ -162,6 +162,11 @@ export function setShowWaveform(show: boolean): Promise<PlayerState> {
   return call('set_show_waveform', { show }, { method: 'PUT', path: '/api/waveform', body: { show } });
 }
 
+/** Sets the language of the interface for the window and the remote control. The desktop app remembers the choice. */
+export function setLanguage(language: Language): Promise<PlayerState> {
+  return call('set_language', { language }, { method: 'PUT', path: '/api/language', body: { language } });
+}
+
 /** Shows or hides the film's picture. The desktop app remembers the choice. */
 export function setShowVideo(show: boolean): Promise<PlayerState> {
   return call('set_show_video', { show }, { method: 'PUT', path: '/api/video', body: { show } });
@@ -215,7 +220,7 @@ function dialogError(error: unknown): Error {
 /** Desktop only. Lets the user say where to save the outputs. Resolves with the path, or null if cancelled. */
 export async function pickSetupToSave(): Promise<string | null> {
   try {
-    return await save({ title: 'Ausgaben speichern', defaultPath: 'Ausgaben.asproj', filters: SETUP_FILTERS });
+    return await save({ title: t('saveDialogTitle'), defaultPath: t('saveDefaultName'), filters: SETUP_FILTERS });
   } catch (error) {
     throw dialogError(error);
   }
@@ -224,8 +229,8 @@ export async function pickSetupToSave(): Promise<string | null> {
 /** Desktop only. Lets the user choose a file with saved outputs. Resolves with its path, or null if cancelled. */
 export async function pickSetupToLoad(): Promise<string | null> {
   try {
-    const filters = [...SETUP_FILTERS, { name: 'Alle Dateien', extensions: ['*'] }];
-    return await open({ title: 'Ausgaben laden', multiple: false, directory: false, filters });
+    const filters = [...SETUP_FILTERS, { name: t('allFiles'), extensions: ['*'] }];
+    return await open({ title: t('loadDialogTitle'), multiple: false, directory: false, filters });
   } catch (error) {
     throw dialogError(error);
   }
@@ -280,13 +285,13 @@ export function setBrowserFilePicker(picker: FilePicker): void {
 
 async function pick(multiple: boolean): Promise<string[] | null> {
   if (!isDesktop) {
-    if (!browserFilePicker) throw new Error('Die Dateiauswahl ist nicht verfügbar.');
+    if (!browserFilePicker) throw new Error(t('noPicker'));
     return browserFilePicker({ multiple });
   }
   try {
     const filters = [
-      { name: 'Film und Audio', extensions: MEDIA_EXTENSIONS },
-      { name: 'Alle Dateien', extensions: ['*'] },
+      { name: t('mediaFiles'), extensions: MEDIA_EXTENSIONS },
+      { name: t('allFiles'), extensions: ['*'] },
     ];
     // Two calls, because the plugin derives its return type from the literal.
     const chosen: string | string[] | null = multiple

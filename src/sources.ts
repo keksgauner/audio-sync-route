@@ -2,6 +2,8 @@
 // addresses, and planning which outputs to add, remove and load. No DOM and
 // no Tauri imports, so Node can run this file directly in the tests.
 
+import { t } from './i18n.ts';
+
 /** The backend never has fewer outputs than this. */
 export const MIN_OUTPUTS = 2;
 /** The backend refuses to add more outputs than this. */
@@ -96,11 +98,10 @@ export function planLoads(outputs: number, sources: string[], master = 0): LoadS
 
 /** "Lade Ausgabe 2 von 3 …"; `step` counts from 0. */
 export function progressText(step: number, total: number): string {
-  return total > 1 ? `Lade Ausgabe ${step + 1} von ${total} …` : 'Lade …';
+  return total > 1 ? t('loadingStep', { step: step + 1, total }) : t('loading');
 }
 
 /** Banner text after more sources were chosen than there can be outputs. */
 export function droppedText(dropped: number, max: number = MAX_OUTPUTS): string {
-  const rest = dropped === 1 ? 'Eine weitere Quelle wurde' : `${dropped} weitere Quellen wurden`;
-  return `Es sind höchstens ${max} Ausgaben möglich. Geöffnet werden die ersten ${max}. ${rest} ausgelassen.`;
+  return dropped === 1 ? t('droppedOne', { max }) : t('droppedMany', { max, count: dropped });
 }
