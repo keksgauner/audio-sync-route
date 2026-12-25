@@ -5,6 +5,8 @@ Changes per version, from the user's point of view. The format follows
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-25
+
 ### Added
 
 - Playback speed, from half to three times, next to the volume and in the picture's own
