@@ -91,12 +91,13 @@ jobs:
         shell: bash
         run: |
           file="mpv-${{ matrix.mpv_arch }}-$MPV_BUILD.7z"
-          curl -fsSL -o "$file" "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/$MPV_RELEASE/$file"
+          curl -fsSL --retry 5 --retry-all-errors -o "$file" "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/$MPV_RELEASE/$file"
           echo "${{ matrix.mpv_sha256 }}  $file" | sha256sum -c -
           7z x "$file" -osrc-tauri/mpv mpv.exe
-          curl -fsSL -o src-tauri/mpv/yt-dlp.exe "https://github.com/yt-dlp/yt-dlp/releases/download/$YTDLP_RELEASE/${{ matrix.ytdlp_file }}"
+          curl -fsSL --retry 5 --retry-all-errors -o src-tauri/mpv/yt-dlp.exe "https://github.com/yt-dlp/yt-dlp/releases/download/$YTDLP_RELEASE/${{ matrix.ytdlp_file }}"
           echo "${{ matrix.ytdlp_sha256 }}  src-tauri/mpv/yt-dlp.exe" | sha256sum -c -
-          curl -fsSL -o src-tauri/mpv/LICENSE.GPL https://raw.githubusercontent.com/mpv-player/mpv/master/LICENSE.GPL
+          # Kept in the repository: fetching it failed on the ARM runner.
+          cp src-tauri/licenses/mpv-LICENSE.GPL src-tauri/mpv/LICENSE.GPL
           cat > src-tauri/mpv/README.txt <<EOF
           mpv.exe in this folder is the media player mpv (https://mpv.io), which
           Video Audio Sync Route starts as a separate program to play sound and picture.
