@@ -2,19 +2,21 @@
 //! UI as the app window and maps each route onto a `Player` call.
 //!
 //! There is no login: whoever can reach the port can control playback and list
-//! folders. It is therefore off until the user switches it on.
+//! folders. It is therefore off until the user switches it on. Playing the
+//! sound in the browser is a further switch of its own, off as well.
 
-use std::io::Read;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use tiny_http::{Header, Method, Response, Server};
+use tiny_http::{Header, Method, Response, Server, StatusCode};
 
 use crate::error::AppError;
 use crate::files;
@@ -88,6 +90,8 @@ pub struct ApiRequest<'a> {
     pub body: &'a str,
     pub origin: Option<&'a str>,
     pub host: Option<&'a str>,
+    /// The `Range` header: which part of a file the browser wants.
+    pub range: Option<&'a str>,
 }
 
 #[derive(Debug)]
@@ -95,6 +99,98 @@ pub struct ApiResponse {
     pub status: u16,
     pub content_type: String,
     pub body: Vec<u8>,
+    /// A file to send in place of `body`: the sound for a listening browser.
+    pub file: Option<FilePart>,
+}
+
+/// The part of a file a browser asked for. Too large to hold in memory.
+#[derive(Debug)]
+pub struct FilePart {
+    pub file: File,
+    pub start: u64,
+    pub length: u64,
+    /// Length of the whole file.
+    pub total: u64,
+}
+
+/// Files being sent at the same time; a browser fetches as it plays, so one
+/// can take as long as the film. More than this many are turned away.
+const MAX_FILE_SENDS: usize = 16;
+static FILE_SENDS: AtomicUsize = AtomicUsize::new(0);
+
+/// What a `Range` header asks of a file of `total` bytes.
+#[derive(Debug, PartialEq, Eq)]
+enum Wanted {
+    Whole,
+    /// First and last byte, both within the file.
+    Part(u64, u64),
+    /// Nothing of the file lies in the range.
+    Nothing,
+}
+
+/// Reads `bytes=a-b`, `bytes=a-` and `bytes=-n`. Anything else, several
+/// ranges included, is answered with the whole file, as the standard allows.
+fn wanted(range: Option<&str>, total: u64) -> Wanted {
+    let Some((first, last)) = range
+        .and_then(|range| range.trim().strip_prefix("bytes="))
+        .filter(|spec| !spec.contains(','))
+        .and_then(|spec| spec.split_once('-'))
+    else {
+        return Wanted::Whole;
+    };
+    let (first, last) = (first.trim(), last.trim());
+    let number = |text: &str| text.parse::<u64>().ok();
+    match (first.is_empty(), last.is_empty()) {
+        // The last `n` bytes.
+        (true, false) => match number(last) {
+            Some(0) => Wanted::Nothing,
+            Some(count) if total > 0 => Wanted::Part(total.saturating_sub(count), total - 1),
+            Some(_) => Wanted::Nothing,
+            None => Wanted::Whole,
+        },
+        (false, _) => {
+            let Some(start) = number(first) else {
+                return Wanted::Whole;
+            };
+            if start >= total {
+                return Wanted::Nothing;
+            }
+            let end = if last.is_empty() {
+                total - 1
+            } else {
+                match number(last) {
+                    Some(end) if end >= start => end.min(total - 1),
+                    _ => return Wanted::Whole,
+                }
+            };
+            Wanted::Part(start, end)
+        }
+        (true, true) => Wanted::Whole,
+    }
+}
+
+/// The sound file a browser plays along with, or the part of it asked for.
+fn listen_response(player: &Player, name: &str, range: Option<&str>) -> ApiResponse {
+    let Some(file) = player.listen_file(name) else {
+        return error_response(ApiError::NotFound, player.language());
+    };
+    let total = file.metadata().map_or(0, |metadata| metadata.len());
+    let (status, start, length) = match wanted(range, total) {
+        Wanted::Whole => (200, 0, total),
+        Wanted::Part(start, end) => (206, start, end - start + 1),
+        Wanted::Nothing => (416, 0, 0),
+    };
+    ApiResponse {
+        status,
+        content_type: "audio/wav".to_string(),
+        body: Vec::new(),
+        file: Some(FilePart {
+            file,
+            start,
+            length,
+            total,
+        }),
+    }
 }
 
 enum ApiError {
@@ -200,6 +296,8 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
     match (request.method, segments) {
         ("GET", ["state"]) => to_json(player.state()),
         ("GET", ["devices"]) => to_json(player.devices()?),
+        ("GET", ["clock"]) => to_json(player.clock()),
+        ("GET", ["slots", slot, "listen"]) => to_json(player.listen(slot_index(slot)?)?),
         ("GET", ["slots", slot, "waveform"]) => to_json(player.waveform(slot_index(slot)?)?),
         ("POST", ["devices", "test"]) => {
             let body = parse_body(request.body)?;
@@ -295,6 +393,7 @@ fn json_response(status: u16, value: &Value) -> ApiResponse {
         status,
         content_type: "application/json".to_string(),
         body: value.to_string().into_bytes(),
+        file: None,
     }
 }
 
@@ -348,6 +447,9 @@ fn error_response(error: ApiError, lang: Lang) -> ApiResponse {
 pub fn handle(player: &Player, assets: &Assets, request: &ApiRequest) -> ApiResponse {
     let (path, query) = request.url.split_once('?').unwrap_or((request.url, ""));
     let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    if let (["api", "listen", name], "GET") = (segments.as_slice(), request.method) {
+        return listen_response(player, name, request.range);
+    }
     if let Some(("api", rest)) = segments.split_first().map(|(first, rest)| (*first, rest)) {
         return match api(player, request, rest, query) {
             Ok(value) => json_response(200, &value),
@@ -367,6 +469,7 @@ pub fn handle(player: &Player, assets: &Assets, request: &ApiRequest) -> ApiResp
             status: 200,
             content_type,
             body,
+            file: None,
         },
         None => error_response(ApiError::NotFound, player.language()),
     }
@@ -402,7 +505,7 @@ fn serve(server: &Server, stop: &AtomicBool, player: &Player, assets: &Assets) {
                 .find(|h| h.field.equiv(name))
                 .map(|h| h.value.as_str().to_string())
         };
-        let (origin, host) = (header("Origin"), header("Host"));
+        let (origin, host, range) = (header("Origin"), header("Host"), header("Range"));
         let url = request.url().to_string();
         let answer = handle(
             player,
@@ -413,19 +516,107 @@ fn serve(server: &Server, stop: &AtomicBool, player: &Player, assets: &Assets) {
                 body: &body,
                 origin: origin.as_deref(),
                 host: host.as_deref(),
+                range: range.as_deref(),
             },
         );
-        let mut response = Response::from_data(answer.body).with_status_code(answer.status);
-        for (name, value) in [
-            ("Content-Type", answer.content_type.as_str()),
-            ("Cache-Control", "no-store"),
-        ] {
-            if let Ok(header) = Header::from_bytes(name.as_bytes(), value.as_bytes()) {
-                response.add_header(header);
-            }
-        }
-        let _ = request.respond(response);
+        let Some(part) = answer.file else {
+            let headers = headers(&[
+                ("Content-Type", answer.content_type.as_str()),
+                ("Cache-Control", "no-store"),
+            ]);
+            let length = answer.body.len();
+            let body = std::io::Cursor::new(answer.body);
+            let _ = request.respond(Response::new(
+                StatusCode(answer.status),
+                headers,
+                body,
+                Some(length),
+                None,
+            ));
+            continue;
+        };
+        send_file(request, answer.status, &answer.content_type, part);
     }
+}
+
+fn headers(pairs: &[(&str, &str)]) -> Vec<Header> {
+    pairs
+        .iter()
+        .filter_map(|(name, value)| Header::from_bytes(name.as_bytes(), value.as_bytes()).ok())
+        .collect()
+}
+
+/// Counts one file being sent, until dropped.
+struct FileSend;
+
+impl FileSend {
+    fn begin() -> Option<Self> {
+        let count = FILE_SENDS.fetch_add(1, Ordering::Relaxed);
+        if count >= MAX_FILE_SENDS {
+            FILE_SENDS.fetch_sub(1, Ordering::Relaxed);
+            return None;
+        }
+        Some(Self)
+    }
+}
+
+impl Drop for FileSend {
+    fn drop(&mut self) {
+        FILE_SENDS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// Sends a part of a file on a thread of its own: the browser takes it as it
+/// plays, which can last as long as the film, and must not hold up a worker.
+fn send_file(request: tiny_http::Request, status: u16, content_type: &str, mut part: FilePart) {
+    let range = if status == 206 {
+        format!(
+            "bytes {}-{}/{}",
+            part.start,
+            part.start + part.length.saturating_sub(1),
+            part.total
+        )
+    } else {
+        format!("bytes */{}", part.total)
+    };
+    let mut pairs = vec![
+        ("Content-Type", content_type),
+        ("Accept-Ranges", "bytes"),
+        // The name stands for the content, so the browser may keep what it has.
+        ("Cache-Control", "private, max-age=86400"),
+    ];
+    if status != 200 {
+        pairs.push(("Content-Range", range.as_str()));
+    }
+    let headers = headers(&pairs);
+    let (Some(sending), Ok(_)) = (
+        FileSend::begin(),
+        part.file.seek(SeekFrom::Start(part.start)),
+    ) else {
+        let _ = request.respond(Response::empty(StatusCode(503)));
+        return;
+    };
+    let Ok(length) = usize::try_from(part.length) else {
+        let _ = request.respond(Response::empty(StatusCode(500)));
+        return;
+    };
+    let response = Response::new(
+        StatusCode(status),
+        headers,
+        part.file.take(part.length),
+        Some(length),
+        None,
+    )
+    // Always with its length: a browser wants to know how much is coming.
+    .with_chunked_threshold(usize::MAX);
+    let sent = thread::Builder::new()
+        .name("remote-file".to_string())
+        .spawn(move || {
+            let _sending = sending;
+            let _ = request.respond(response);
+        });
+    // If no thread can be started the request is dropped, which closes the connection.
+    drop(sent);
 }
 
 struct Running {
@@ -657,6 +848,7 @@ mod tests {
             body,
             origin: None,
             host: Some("192.168.1.5:7420"),
+            range: None,
         };
         let response = handle(player, &assets(), &request);
         let value = serde_json::from_slice(&response.body).unwrap_or(Value::Null);
@@ -711,6 +903,78 @@ mod tests {
         );
         assert_eq!(call(&player, "PUT", "/api/language", "{}").0, 400);
         assert_eq!(call(&player, "GET", "/api/state", "").1["language"], "en");
+    }
+
+    #[test]
+    fn a_range_header_is_read_as_the_standard_says() {
+        assert_eq!(wanted(None, 1000), Wanted::Whole);
+        assert_eq!(wanted(Some("bytes=0-"), 1000), Wanted::Part(0, 999));
+        assert_eq!(wanted(Some("bytes=200-299"), 1000), Wanted::Part(200, 299));
+        // Past the end, the end is the last byte there is.
+        assert_eq!(wanted(Some("bytes=900-5000"), 1000), Wanted::Part(900, 999));
+        assert_eq!(wanted(Some(" bytes=0-1 "), 1000), Wanted::Part(0, 1));
+        // The last 100 bytes; more than there are gives all.
+        assert_eq!(wanted(Some("bytes=-100"), 1000), Wanted::Part(900, 999));
+        assert_eq!(wanted(Some("bytes=-5000"), 1000), Wanted::Part(0, 999));
+        // Nothing of the file lies there.
+        assert_eq!(wanted(Some("bytes=1000-"), 1000), Wanted::Nothing);
+        assert_eq!(wanted(Some("bytes=-0"), 1000), Wanted::Nothing);
+        assert_eq!(wanted(Some("bytes=0-"), 0), Wanted::Nothing);
+        // What is not understood is answered with the whole file.
+        assert_eq!(wanted(Some("bytes=0-1,5-9"), 1000), Wanted::Whole);
+        assert_eq!(wanted(Some("items=0-1"), 1000), Wanted::Whole);
+        assert_eq!(wanted(Some("bytes=5-2"), 1000), Wanted::Whole);
+        assert_eq!(wanted(Some("bytes=a-b"), 1000), Wanted::Whole);
+        assert_eq!(wanted(Some("bytes=-"), 1000), Wanted::Whole);
+    }
+
+    #[test]
+    fn listening_is_off_until_allowed_at_the_computer() {
+        let player = player();
+        let (_, state) = call(&player, "GET", "/api/state", "");
+        assert_eq!(state["allowListening"], false);
+        // Not allowed, and nothing loaded: there is nothing to listen to.
+        let (status, sound) = call(&player, "GET", "/api/slots/0/listen", "");
+        assert_eq!((status, &sound), (200, &json!({ "status": "none" })));
+        assert_eq!(call(&player, "GET", "/api/slots/9/listen", "").0, 404);
+        assert_eq!(
+            call(&player, "GET", "/api/listen/0123456789abcdef.wav", "").0,
+            404
+        );
+        // The remote control cannot allow it itself.
+        assert_eq!(
+            call(&player, "PUT", "/api/listening", r#"{"allow":true}"#).0,
+            404
+        );
+        assert_eq!(
+            call(&player, "GET", "/api/state", "").1["allowListening"],
+            false
+        );
+        // Allowed, a name that is none of ours still finds nothing.
+        player.set_allow_listening(true).unwrap();
+        assert_eq!(
+            call(&player, "GET", "/api/state", "").1["allowListening"],
+            true
+        );
+        for name in [
+            "0123456789abcdef.wav",
+            "..%2Fsettings.json",
+            "x.wav",
+            "0123456789abcdef.wav.part",
+        ] {
+            let url = format!("/api/listen/{name}");
+            assert_eq!(call(&player, "GET", &url, "").0, 404, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_clock_stands_while_nothing_plays() {
+        let player = player();
+        let (status, clock) = call(&player, "GET", "/api/clock", "");
+        assert_eq!(
+            (status, &clock),
+            (200, &json!({ "playing": false, "position": 0.0 }))
+        );
     }
 
     #[test]
@@ -914,6 +1178,7 @@ mod tests {
             body: r#"{"offsetMs":5}"#,
             origin,
             host: Some("192.168.1.5:7420"),
+            range: None,
         };
         assert_eq!(
             handle(&player, &assets(), &request(Some("https://boese.example"))).status,
@@ -944,6 +1209,7 @@ mod tests {
                     body: "",
                     origin: None,
                     host: None,
+                    range: None,
                 },
             )
         };

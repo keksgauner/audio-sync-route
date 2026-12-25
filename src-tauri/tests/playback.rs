@@ -8,6 +8,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use audio_sync_route_lib::error::AppError;
+use audio_sync_route_lib::listen::ListenState;
 use audio_sync_route_lib::player::{FOLLOWER, MASTER, MpvOptions, Player, PlayerState};
 use audio_sync_route_lib::waveform::WaveformState;
 
@@ -462,6 +463,70 @@ fn a_loaded_file_gets_a_waveform_and_keeps_it_in_the_cache() {
     );
     let _ = std::fs::remove_file(film);
     let _ = std::fs::remove_dir_all(cache);
+}
+
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
+fn a_browser_gets_the_sound_of_an_output_and_a_running_clock() {
+    use std::io::Read;
+
+    let film = film("listen");
+    let dir = stream_dir("listen-files");
+    let player = Player::new(options()).unwrap();
+    player.set_listen_dir(dir.clone());
+    player.load(MASTER, &film).unwrap();
+    // Not allowed yet: nothing is written.
+    assert_eq!(player.listen(MASTER).unwrap(), ListenState::None);
+    player.set_allow_listening(true).unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let name = loop {
+        match player.listen(MASTER).unwrap() {
+            ListenState::Ready { file } => break file,
+            ListenState::Pending if Instant::now() < deadline => sleep(Duration::from_millis(50)),
+            other => panic!("no sound for the film: {other:?}"),
+        }
+    };
+    // 30 s of stereo at 48 kHz with 16 bit, and a header in front.
+    let mut file = player.listen_file(&name).expect("the file is there");
+    let length = file.metadata().unwrap().len();
+    let expected = 30 * 48_000 * 2 * 2;
+    assert!(
+        (expected - 200_000..expected + 200_000).contains(&length),
+        "{length} bytes"
+    );
+    let mut header = [0_u8; 12];
+    file.read_exact(&mut header).unwrap();
+    assert_eq!((&header[..4], &header[8..]), (&b"RIFF"[..], &b"WAVE"[..]));
+    let files: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
+    assert_eq!(files.len(), 1, "one file and no leftovers: {files:?}");
+    // Forbidden again, the file is no longer handed out.
+    player.set_allow_listening(false).unwrap();
+    assert!(player.listen_file(&name).is_none());
+
+    // The clock runs on between two sync steps instead of standing still.
+    player.play().unwrap();
+    wait_for(&player, Duration::from_secs(8), |state| {
+        state.playing && state.position > 0.5
+    });
+    let first = player.clock();
+    sleep(Duration::from_millis(20));
+    let second = player.clock();
+    assert!(first.playing && second.playing);
+    let step = second.position - first.position;
+    assert!(
+        (0.005..0.3).contains(&step),
+        "the clock moved {step} s in 20 ms"
+    );
+    let state = player.state();
+    assert!((player.clock().position - state.position).abs() < 1.1);
+    player.pause().unwrap();
+    wait_for(&player, Duration::from_secs(8), |state| !state.playing);
+    let (first, second) = (player.clock(), player.clock());
+    assert!(!first.playing);
+    assert_eq!(first.position, second.position);
+    let _ = std::fs::remove_file(film);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

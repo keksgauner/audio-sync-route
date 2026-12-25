@@ -75,6 +75,21 @@
           </div>
         </section>
 
+        <!-- Browser remote only, and only if allowed at the computer: this device plays what an output plays. -->
+        <section id="listen-panel" class="panel listen" aria-labelledby="listen-title" hidden>
+          <h2 id="listen-title" class="listen-title" data-i18n="listenTitle">Auf diesem Gerät mithören</h2>
+          <div class="listen-row">
+            <button id="listen-toggle" class="toggle" type="button" aria-pressed="false" data-i18n="listenToggle">Hier mithören</button>
+            <label for="listen-output" data-i18n="listenOutput">Ausgabe</label>
+            <select id="listen-output"></select>
+            <label for="listen-delay" data-i18n="listenDelay">Verzögerung dieses Geräts</label>
+            <span class="listen-delay"><input id="listen-delay" type="number" step="10" min="-5000" max="5000" value="0" inputmode="numeric" aria-describedby="listen-delay-hint" /> ms</span>
+          </div>
+          <p id="listen-status" class="listen-status" role="status"></p>
+          <p id="listen-delay-hint" class="hint" data-i18n="listenDelayHint">Höher stellen, wenn der Ton hier zu spät kommt, etwa mit Bluetooth-Kopfhörern. Niedriger, wenn er zu früh kommt.</p>
+          <audio id="listen-audio" preload="auto"></audio>
+        </section>
+
         <section class="panel timeline" aria-label="Zeitleiste" data-i18n-label="timeline">
           <!-- The zoom bar: the strip stands for the whole length, its window for the part in view. -->
           <div class="zoom-bar" role="group" aria-label="Zoom der Zeitleiste" data-i18n-label="zoomGroup">
@@ -151,6 +166,8 @@
                 <span data-i18n="remoteNoLogin">Es gibt keine Anmeldung: Wer die Adresse erreicht, kann die Wiedergabe steuern.</span>
               </p>
             </div>
+            <label class="check"><input id="allow-listening" type="checkbox" disabled /> <span data-i18n="allowListening">Mithören im Browser erlauben</span></label>
+            <p class="hint" data-i18n="allowListeningHint">Ein Handy oder Laptop an der Fernbedienung kann dann den Ton einer Ausgabe selbst abspielen, zum Beispiel über Kopfhörer. Wer die Adresse erreicht, kann mithören. Geht mit Dateien, nicht mit Streams.</p>
             <p id="remote-error" class="error-text" role="status"></p>
           </div>
           <p id="remote-note" class="hint" data-i18n="remoteNote" hidden>Wird am Rechner selbst eingestellt, auf dem Audio Sync Route läuft.</p>

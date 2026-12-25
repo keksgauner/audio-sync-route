@@ -57,6 +57,7 @@ Oberfläche (src/, TypeScript)          gleiche Oberfläche im Browser
 | `setup.rs` | Projektdatei: der Aufbau der Ausgaben, gespeichert in eine Datei und daraus geladen (die zwei Knöpfe neben „Öffnen“). |
 | `error.rs` | Fehlertyp mit den Meldungen für den Anwender, deutsch und englisch. |
 | `lang.rs` | Die Sprache der Oberfläche: `de` oder `en`. |
+| `listen.rs` | Ton für Browser, die mithören: die Tonspur als WAV-Datei schreiben und bereithalten. |
 
 ## Sprache
 
@@ -75,6 +76,28 @@ unter `language`, und die Oberfläche folgt ihr.
   das Fenster zeigt die seiner Sprache.
 - Die Namen der Tonspur-Sprachen ("Deutsch", "German") und das Dezimalzeichen
   richten sich ebenfalls nach der Sprache.
+
+## Mithören im Browser
+
+Ein Handy oder Laptop, der die Fernbedienung offen hat, kann den Ton einer Ausgabe
+selbst abspielen, etwa über Kopfhörer. Das ist am Anfang aus und wird am Rechner in den
+Einstellungen erlaubt (`allow_listening` in `settings.json`); die Fernbedienung kann es
+sich nicht selbst erlauben, weil sie keine Anmeldung hat.
+
+- `listen.rs` lässt mpv die Tonspur einmal in eine WAV-Datei schreiben (Stereo, 48 kHz),
+  im Hintergrund wie bei der Wellenform. `http.rs` liefert sie in Teilen aus (`Range`),
+  jede Antwort in einem eigenen Thread, damit ein langsamer Abruf die Fernbedienung
+  nicht aufhält.
+- Der Browser spielt die Datei mit einem `audio`-Element und hält sich selbst im Takt:
+  Er fragt zweimal je Sekunde `/api/clock`, schätzt daraus die Uhr der App (die
+  schnellsten Antworten zählen) und vergleicht sie mit seiner eigenen Stelle. Kleine
+  Abweichungen gleicht er über die Abspielgeschwindigkeit aus (höchstens 3 %), große
+  durch einen Sprung. Das ist dieselbe Idee wie bei den Ausgaben am Rechner
+  (`sync.rs`), nur im Browser (`src/listen.ts`, `src/listening.ts`).
+- Wie spät der Ton am Gerät wirklich ankommt, kann der Browser nicht messen. Dafür
+  gibt es je Gerät eine einstellbare Verzögerung, die der Browser sich merkt.
+- Grenzen: nur Dateien, keine Streams. Manche Handys halten den Ton an, wenn der
+  Bildschirm gesperrt ist.
 
 ## Wellenform in den Clips
 

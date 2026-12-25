@@ -42,6 +42,9 @@ im Browser ausgehen. Skripte und `curl` sind davon nicht betroffen.
 | GET | `/api/devices` | – | Ausgabegeräte auflisten |
 | POST | `/api/devices/test` | `{"name": "auto", "melody": 0}` | Testmelodie auf einem Gerät; `melody` (0 bis 7, freiwillig) wählt eine von acht, üblich ist die Nummer der Ausgabe. 422, wenn sich das Gerät nicht öffnen lässt |
 | GET | `/api/slots/{n}/waveform` | – | Wellenform dessen, was die Ausgabe spielt (siehe unten) |
+| GET | `/api/clock` | – | Wiedergabeposition in diesem Augenblick: `{"playing": true, "position": 12.34}`. Der Zustand nennt nur die Position der letzten Messung |
+| GET | `/api/slots/{n}/listen` | – | Ton dessen, was die Ausgabe spielt, als Datei für einen Browser (siehe „Mithören“) |
+| GET | `/api/listen/{datei}` | – | Die Tondatei (WAV). Versteht `Range`, damit der Browser springen kann |
 | PUT | `/api/slots/{n}/file` | `{"path": "/pfad/film.mkv"}` | Datei oder Stream in eine Ausgabe laden; `path` ist ein Pfad oder eine Stream-Adresse (`https://…`) |
 | DELETE | `/api/slots/{n}/file` | – | Ausgabe leeren |
 | PATCH | `/api/slots/{n}` | beliebig aus `track`, `device`, `volume`, `muted`, `offsetMs`, `name` | Tonspur, Gerät, Lautstärke (0 bis 100), Stumm, Versatz in Millisekunden, Name (höchstens 40 Zeichen; leer gibt der Ausgabe ihre Nummer zurück) |
@@ -71,6 +74,21 @@ Die Wellenform einer Datei wird im Hintergrund berechnet. Die Antwort hat ein Fe
   solange Wellenformen ausgeschaltet sind (`showWaveform` im Zustand).
 - `{"status": "ready", "bucketMs": 25, "peaks": "…"}`: `peaks` ist Base64 mit einem Byte
   je Stück von `bucketMs` Millisekunden, von `0` (still) bis `255` (voller Pegel).
+
+## Mithören
+
+Ein Browser an der Fernbedienung kann den Ton einer Ausgabe selbst abspielen. Das muss
+am Rechner in den Einstellungen erlaubt sein (`allowListening` im Zustand); über die
+REST-Schnittstelle lässt es sich nicht einschalten. Es geht mit Dateien, nicht mit Streams.
+
+`GET /api/slots/{n}/listen` antwortet mit einem Feld `status`:
+
+- `{"status": "pending"}`: Die Datei wird noch geschrieben; später erneut fragen.
+- `{"status": "none"}`: Es gibt keinen Ton: nicht erlaubt, ein Stream oder nichts geladen.
+- `{"status": "ready", "file": "….wav"}`: Die Datei liegt unter `/api/listen/….wav`.
+
+Die Datei beginnt am Anfang der Quelle. Die Stelle, die gerade zu hören sein soll, ist
+`position` aus `/api/clock` minus `offsetMs` der Ausgabe.
 
 ## Zustand
 
@@ -105,6 +123,7 @@ Die Wellenform einer Datei wird im Hintergrund berechnet. Die Antwort hat ein Fe
   "showVideo": true,
   "showWaveform": false,
   "language": "de",
+  "allowListening": false,
   "notice": null
 }
 ```

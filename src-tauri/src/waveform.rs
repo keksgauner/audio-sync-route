@@ -132,16 +132,11 @@ impl Waveforms {
 
 /// From the cache if the file is still the same, otherwise decoded now.
 fn produce(shared: &Shared, mpv: &Path, path: &Path, track: i64) -> Option<Vec<u8>> {
-    let metadata = fs::metadata(path).ok()?;
-    let modified = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |since| since.as_secs());
+    let key = track_key(path, track)?;
     let cache_dir = lock(&shared.cache_dir).clone();
     let cached = cache_dir
         .as_ref()
-        .map(|dir| dir.join(cache_name(path, track, metadata.len(), modified)));
+        .map(|dir| dir.join(format!("{key}.wave")));
     if let Some(peaks) = cached.as_deref().and_then(read_cache) {
         return Some(peaks);
     }
@@ -157,7 +152,8 @@ fn produce(shared: &Shared, mpv: &Path, path: &Path, track: i64) -> Option<Vec<u
         std::process::id(),
         TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
-    let peaks = decode(shared, mpv, path, track, &raw).and_then(|()| reduce_file(&raw).ok());
+    let peaks = decode(&shared.stop, mpv, path, track, &raw, &PEAK_SOUND)
+        .and_then(|()| reduce_file(&raw).ok());
     let _ = fs::remove_file(&raw);
     let peaks = peaks?;
     if let Some(file) = cached {
@@ -167,9 +163,34 @@ fn produce(shared: &Shared, mpv: &Path, path: &Path, track: i64) -> Option<Vec<u
     Some(peaks)
 }
 
-/// Lets mpv write the track as raw sound into `raw`. `None` if that failed or
-/// the app is closing.
-fn decode(shared: &Shared, mpv: &Path, path: &Path, track: i64, raw: &Path) -> Option<()> {
+/// The kind of sound mpv is asked to write into a file.
+pub(crate) struct Sound {
+    /// With a WAV header, so that a browser can play the file.
+    pub wave_header: bool,
+    /// mpv's name of the sample format.
+    pub format: &'static str,
+    pub channels: &'static str,
+    pub rate: u32,
+}
+
+/// Coarse and small: only the loudness is of interest.
+const PEAK_SOUND: Sound = Sound {
+    wave_header: false,
+    format: "u8",
+    channels: "mono",
+    rate: SAMPLE_RATE,
+};
+
+/// Lets mpv write the track as sound into `raw`, as fast as it can decode.
+/// `None` if that failed or `stop` was set, as it is when the app closes.
+pub(crate) fn decode(
+    stop: &AtomicBool,
+    mpv: &Path,
+    path: &Path,
+    track: i64,
+    raw: &Path,
+    sound: &Sound,
+) -> Option<()> {
     let mut command = Command::new(mpv);
     command
         .arg("--no-config")
@@ -180,10 +201,13 @@ fn decode(shared: &Shared, mpv: &Path, path: &Path, track: i64, raw: &Path) -> O
         // Writes to a file instead of a device, and as fast as it can decode.
         .arg("--ao=pcm")
         .arg(format!("--ao-pcm-file={}", raw.display()))
-        .arg("--ao-pcm-waveheader=no")
-        .arg("--audio-format=u8")
-        .arg("--audio-channels=mono")
-        .arg(format!("--audio-samplerate={SAMPLE_RATE}"))
+        .arg(format!(
+            "--ao-pcm-waveheader={}",
+            if sound.wave_header { "yes" } else { "no" }
+        ))
+        .arg(format!("--audio-format={}", sound.format))
+        .arg(format!("--audio-channels={}", sound.channels))
+        .arg(format!("--audio-samplerate={}", sound.rate))
         .arg("--keep-open=no")
         .arg("--idle=no")
         .arg(Source::file(path).location())
@@ -206,7 +230,7 @@ fn decode(shared: &Shared, mpv: &Path, path: &Path, track: i64, raw: &Path) -> O
                 return None;
             }
         }
-        if shared.stop.load(Ordering::Relaxed) {
+        if stop.load(Ordering::Relaxed) {
             let _ = child.kill();
             let _ = child.wait();
             return None;
@@ -274,15 +298,27 @@ fn fnv1a(parts: &[&[u8]]) -> u64 {
     hash
 }
 
-/// A changed file has another size or date and so another name here.
-fn cache_name(path: &Path, track: i64, size: u64, modified: u64) -> String {
+/// What stands for one audio track of one file as it is now, in 16 hex digits.
+/// A changed file has another size or date and so another key. `None` if the
+/// file cannot be looked at.
+pub(crate) fn track_key(path: &Path, track: i64) -> Option<String> {
+    let metadata = fs::metadata(path).ok()?;
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |since| since.as_secs());
+    Some(key_of(path, track, metadata.len(), modified))
+}
+
+fn key_of(path: &Path, track: i64, size: u64, modified: u64) -> String {
     let hash = fnv1a(&[
         path.to_string_lossy().as_bytes(),
         &track.to_le_bytes(),
         &size.to_le_bytes(),
         &modified.to_le_bytes(),
     ]);
-    format!("{hash:016x}.wave")
+    format!("{hash:016x}")
 }
 
 fn read_cache(file: &Path) -> Option<Vec<u8>> {
@@ -325,6 +361,10 @@ fn base64(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cache_name(path: &Path, track: i64, size: u64, modified: u64) -> String {
+        format!("{}.wave", key_of(path, track, size, modified))
+    }
 
     #[test]
     fn each_bucket_keeps_its_loudest_sample() {

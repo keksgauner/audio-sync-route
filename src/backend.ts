@@ -5,7 +5,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { commandError, getLanguage, t, type Language } from './i18n.ts';
-import type { DirListing, OutputDevice, PlayerState, RemoteInfo, WaveformState } from './types.ts';
+import type { Clock, DirListing, ListenState, OutputDevice, PlayerState, RemoteInfo, WaveformState } from './types.ts';
 
 /** Position of an output in `PlayerState.slots`. */
 export type SlotIndex = number;
@@ -160,6 +160,24 @@ export function moveSlot(slot: SlotIndex, to: SlotIndex): Promise<PlayerState> {
 /** Switches the waveforms in the clips on or off. The desktop app remembers the choice. */
 export function setShowWaveform(show: boolean): Promise<PlayerState> {
   return call('set_show_waveform', { show }, { method: 'PUT', path: '/api/waveform', body: { show } });
+}
+
+/**
+ * Desktop only: allows or forbids browsers on the remote control to play the
+ * sound themselves. The remote control cannot grant itself this.
+ */
+export function setAllowListening(allow: boolean): Promise<PlayerState> {
+  return invokeCommand('set_allow_listening', { allow });
+}
+
+/** Browser only: the app's playback position right now, to play along with. */
+export function getClock(): Promise<Clock> {
+  return request({ method: 'GET', path: '/api/clock' });
+}
+
+/** Browser only: the sound of what an output plays, as a file. Written in the background. */
+export function getListen(slot: SlotIndex): Promise<ListenState> {
+  return request({ method: 'GET', path: `/api/slots/${slot}/listen` });
 }
 
 /** Sets the language of the interface for the window and the remote control. The desktop app remembers the choice. */

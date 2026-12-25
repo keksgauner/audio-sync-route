@@ -3,6 +3,7 @@ pub mod error;
 pub mod files;
 pub mod http;
 pub mod lang;
+pub mod listen;
 pub mod mpv;
 pub mod picture;
 pub mod player;
@@ -54,6 +55,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::set_show_video,
             commands::set_show_waveform,
             commands::set_language,
+            commands::set_allow_listening,
             commands::play,
             commands::pause,
             commands::stop,
@@ -87,7 +89,9 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             }
             if let Ok(dir) = app.path().app_cache_dir() {
                 player.set_cache_dir(dir.join("waveforms"));
+                player.set_listen_dir(dir.join("listen"));
             }
+            let _ = player.set_allow_listening(settings.allow_listening);
             let _ = player.set_language(settings.language);
             if settings.show_waveform {
                 let _ = player.set_show_waveform(true);

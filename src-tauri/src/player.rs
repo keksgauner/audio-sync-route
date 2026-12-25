@@ -5,6 +5,7 @@
 //! clock. At first that is output 1; the user can choose another. Every other
 //! output follows the master's audio clock (see `sync`).
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -16,6 +17,7 @@ use serde_json::{Value, json};
 
 use crate::error::{AppError, Result};
 use crate::lang::Lang;
+use crate::listen::{ListenState, Listening};
 use crate::mpv::process::{Mpv, locate_binary};
 use crate::mpv::protocol::{
     AUTO_DEVICE, AudioTrack, OutputDevice, has_video, parse_audio_tracks, parse_devices,
@@ -271,6 +273,17 @@ pub struct SlotState {
     pub drift_ms: Option<f64>,
 }
 
+/// The clock never runs further than this past the last measurement, in seconds.
+const MAX_CLOCK_AHEAD: f64 = 1.0;
+
+/// The playback position right now; see `Player::clock`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Clock {
+    pub playing: bool,
+    /// Seconds on the main output's timeline.
+    pub position: f64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerState {
@@ -288,6 +301,11 @@ pub struct PlayerState {
     pub show_waveform: bool,
     /// The language of the interface and of every message.
     pub language: Lang,
+    /// Whether browsers on the remote control may play the sound themselves.
+    pub allow_listening: bool,
+    /// When `position` was true; the clock for listening browsers runs on from there.
+    #[serde(skip)]
+    pub measured_at: Instant,
     /// Something the user should know, e.g. that the player window was closed.
     pub notice: Option<String>,
 }
@@ -300,6 +318,9 @@ struct Inner {
     show_video: bool,
     show_waveform: bool,
     language: Lang,
+    allow_listening: bool,
+    /// When `position` was set last.
+    position_at: Instant,
     playing: bool,
     position: f64,
     notice: Option<String>,
@@ -613,7 +634,7 @@ impl Inner {
         slot.mpv = Some(mpv);
         self.rebase();
         if index == self.master {
-            self.position = 0.0;
+            self.set_position(0.0);
         }
         self.notice = None;
         Ok(())
@@ -637,7 +658,7 @@ impl Inner {
                     mpv.seek(resume_at)?;
                     wait_seek(mpv)?;
                 }
-                self.position = resume_at;
+                self.set_position(resume_at);
             }
         }
         Ok(())
@@ -697,7 +718,7 @@ impl Inner {
             }
         }
         self.playing = true;
-        self.position = position;
+        self.set_position(position);
         self.notice = None;
         Ok(())
     }
@@ -719,7 +740,7 @@ impl Inner {
             }
             slot.settle_until = settle_until;
         }
-        self.position = seconds;
+        self.set_position(seconds);
         Ok(())
     }
 
@@ -741,7 +762,9 @@ impl Inner {
             None => master.get_f64("time-pos")?.unwrap_or(master_base),
         } - master_base;
         let playing = !paused && !ended;
+        // Not through `set_position`: the outputs are borrowed here.
         self.position = position;
+        self.position_at = Instant::now();
         self.playing = playing;
 
         let language = self.language;
@@ -805,6 +828,12 @@ impl Inner {
         }
     }
 
+    /// Sets the position and notes when it was true.
+    fn set_position(&mut self, position: f64) {
+        self.position = position;
+        self.position_at = Instant::now();
+    }
+
     fn state(&self) -> PlayerState {
         PlayerState {
             slots: self.slots.iter().map(Slot::state).collect(),
@@ -816,6 +845,8 @@ impl Inner {
             show_video: self.show_video,
             show_waveform: self.show_waveform,
             language: self.language,
+            allow_listening: self.allow_listening,
+            measured_at: self.position_at,
             notice: self.notice.clone(),
         }
     }
@@ -831,6 +862,7 @@ pub struct Player {
     /// waits for a source that is still loading.
     binary: PathBuf,
     waveforms: Waveforms,
+    listening: Listening,
 }
 
 fn publish(snapshot: &Mutex<PlayerState>, state: PlayerState) {
@@ -853,6 +885,9 @@ impl Player {
             // Working it out costs time and a pass through the whole file.
             show_waveform: false,
             language: Lang::default(),
+            // Sound leaves the machine only once that was asked for.
+            allow_listening: false,
+            position_at: Instant::now(),
             playing: false,
             position: 0.0,
             notice: None,
@@ -878,6 +913,7 @@ impl Player {
             stop,
             binary,
             waveforms: Waveforms::default(),
+            listening: Listening::default(),
         })
     }
 
@@ -917,7 +953,7 @@ impl Player {
             inner.check_slot(slot)?;
             if slot == inner.master {
                 inner.pause_all();
-                inner.position = 0.0;
+                inner.set_position(0.0);
             }
             inner.slots[slot].unload();
             inner.slots[slot].source = None;
@@ -1076,7 +1112,7 @@ impl Player {
             for index in [old, slot] {
                 inner.slots[index].mpv = None;
             }
-            inner.position = position;
+            inner.set_position(position);
             inner.ensure_loaded()?;
             inner.rebase();
             if inner.slots[slot].mpv.is_some() {
@@ -1085,7 +1121,7 @@ impl Player {
                     inner.play()?;
                 }
             } else {
-                inner.position = 0.0;
+                inner.set_position(0.0);
             }
             Ok(())
         })
@@ -1156,7 +1192,7 @@ impl Player {
                 })
                 .collect();
             inner.master = master;
-            inner.position = 0.0;
+            inner.set_position(0.0);
 
             let mut failed = Vec::new();
             let order = std::iter::once(master).chain((0..count).filter(|index| *index != master));
@@ -1286,7 +1322,7 @@ impl Player {
             if inner.slots[inner.master].mpv.is_some() {
                 inner.seek(0.0)?;
             }
-            inner.position = 0.0;
+            inner.set_position(0.0);
             Ok(())
         })
     }
@@ -1343,6 +1379,63 @@ impl Player {
         self.waveforms.set_cache_dir(dir);
     }
 
+    /// Where the sound for listening browsers is written; emptied now.
+    pub fn set_listen_dir(&self, dir: PathBuf) {
+        self.listening.set_dir(dir);
+    }
+
+    /// Allows or forbids browsers on the remote control to play the sound themselves.
+    pub fn set_allow_listening(&self, allow: bool) -> Result<PlayerState> {
+        self.with(|inner| {
+            inner.allow_listening = allow;
+            Ok(())
+        })
+    }
+
+    /// The playback position at this very moment, for browsers that play
+    /// along. The state only holds the position of the last sync step.
+    pub fn clock(&self) -> Clock {
+        let state = self.state();
+        let since = if state.playing {
+            // Without a fresh measurement the clock must not run away.
+            state
+                .measured_at
+                .elapsed()
+                .as_secs_f64()
+                .min(MAX_CLOCK_AHEAD)
+        } else {
+            0.0
+        };
+        Clock {
+            playing: state.playing,
+            position: state.position + since,
+        }
+    }
+
+    /// The sound of what an output plays, as a file for a browser. Written
+    /// in the background: `Pending` until it is there. Only for files, and
+    /// only while listening is allowed.
+    pub fn listen(&self, slot: usize) -> Result<ListenState> {
+        let state = self.state();
+        let output = state.slots.get(slot).ok_or(AppError::BadSlot(slot))?;
+        if !state.allow_listening {
+            return Ok(ListenState::None);
+        }
+        let (Some(path), Some(track), false) = (&output.path, output.track, output.is_stream)
+        else {
+            return Ok(ListenState::None);
+        };
+        Ok(self.listening.get(&self.binary, Path::new(path), track))
+    }
+
+    /// Opens a file `listen` named. `None` if there is none or listening is not allowed.
+    pub fn listen_file(&self, name: &str) -> Option<File> {
+        if !self.state().allow_listening {
+            return None;
+        }
+        self.listening.open(name)
+    }
+
     /// The waveform of what an output plays, for its clip on the timeline.
     /// Worked out in the background: `Pending` until it is there. Streams
     /// have none, and neither has anything while waveforms are switched off.
@@ -1362,6 +1455,7 @@ impl Player {
     pub fn shutdown(&self) {
         self.stop.store(true, Ordering::Relaxed);
         self.waveforms.stop();
+        self.listening.stop();
         let mut inner = lock(&self.inner);
         for slot in &mut inner.slots {
             slot.unload();

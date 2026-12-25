@@ -51,6 +51,10 @@ chosen at the top of the settings (“Sprache / Language”).
 - A zoom bar above the timeline: plus and minus to zoom, and a strip that shows which
   part is in view and can be dragged.
 - The picture can be switched off in the settings.
+- Listening in the browser: if you allow it in the settings, a phone or laptop that has
+  the remote control open can play the sound of an output itself, for example on
+  headphones. It keeps itself in step with the film; a delay per device evens out late
+  headphones. Works with files, not with streams.
 - Remote control: if you switch it on in the settings, the app can be operated from a
   phone or another computer on the same network, in the browser. Address and port can
   be chosen. There is no login, so it is off until you switch it on.

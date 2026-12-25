@@ -33,6 +33,9 @@ Pfade werden nie fest eingetragen, sondern über die Pfad-Schnittstelle von Taur
 
 - Der Cache darf jederzeit gelöscht werden; die App baut ihn neu auf. Wellenformen
   liegen dort unter `waveforms/`, eine Datei je Quelle und Tonspur.
+- Unter `listen/` liegt der Ton für Browser, die mithören: je Quelle und Tonspur eine
+  WAV-Datei, etwa 700 MB je Stunde. Diese Dateien gehören zur Sitzung: Beim Start der
+  App wird der Ordner geleert, und es bleiben höchstens drei Dateien liegen.
 - Die App schreibt nichts in ihr Installationsverzeichnis.
 
 ## Projektdateien

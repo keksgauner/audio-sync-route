@@ -24,6 +24,8 @@ pub struct Settings {
     pub show_waveform: bool,
     /// The language of the interface: `de` or `en`.
     pub language: Lang,
+    /// Whether browsers on the remote control may play the sound themselves.
+    pub allow_listening: bool,
 }
 
 impl Default for Settings {
@@ -36,6 +38,8 @@ impl Default for Settings {
             show_video: true,
             show_waveform: false,
             language: Lang::De,
+            // Sound leaves the machine only once that was asked for.
+            allow_listening: false,
         }
     }
 }
@@ -109,6 +113,7 @@ mod tests {
         assert!(defaults.show_video);
         assert!(!defaults.show_waveform);
         assert_eq!(defaults.language, Lang::De);
+        assert!(!defaults.allow_listening);
         // A file from before the picture setting existed keeps the picture on.
         let dir = scratch("older");
         fs::create_dir_all(&dir).unwrap();

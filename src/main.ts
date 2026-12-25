@@ -25,6 +25,7 @@ import {
   sortByFileName,
 } from './sources.ts';
 import { getLanguage, isLanguage, setLanguage, t, translatePage, type Language } from './i18n.ts';
+import { createListening } from './listening.ts';
 import { createStreamDialog } from './stream-dialog.ts';
 import {
   MAX_SCALE,
@@ -247,6 +248,7 @@ const loadSetupButton = $<HTMLButtonElement>('#load-setup');
 let savedTimer: number | undefined;
 const showVideoInput = $<HTMLInputElement>('#show-video');
 const languageInput = $<HTMLSelectElement>('#language');
+const allowListeningInput = $<HTMLInputElement>('#allow-listening');
 const waveformSetting = $('#waveform-setting');
 const showWaveformInput = $<HTMLInputElement>('#show-waveform');
 const transportBar = $('.transport');
@@ -286,6 +288,8 @@ const timeText = $('#time');
 const liveTag = $('#live-tag');
 
 const streamDialog = createStreamDialog($<HTMLDialogElement>('#stream-dialog'));
+/** Only in the browser: the window sits at the computer, whose devices the outputs use already. */
+const listening = backend.isDesktop ? null : createListening($('#listen-panel'), (index) => outputLabel(index));
 
 const positionInUse = trackSliderUse(positionInput);
 
@@ -1590,6 +1594,8 @@ function renderSource(current: PlayerState | null): void {
   if (current !== null && !showVideoPending) showVideoInput.checked = current.showVideo;
   showWaveformInput.disabled = current === null;
   if (current !== null && !showWaveformPending) showWaveformInput.checked = current.showWaveform;
+  allowListeningInput.disabled = current === null;
+  if (current !== null && !allowListeningPending) allowListeningInput.checked = current.allowListening;
   languageInput.disabled = current === null;
   if (current !== null && !languagePending && languageInput.value !== current.language) languageInput.value = current.language;
   sourceBusy.hidden = progress === null;
@@ -1611,6 +1617,7 @@ function renderSource(current: PlayerState | null): void {
 function render(force = false): void {
   renderBanner();
   const current = state;
+  listening?.render(current);
   renderSource(current);
   renderSetup();
   if (current === null) return;
@@ -1707,6 +1714,17 @@ languageInput.addEventListener('change', () => {
   void run(() => backend.setLanguage(chosen)).finally(() => {
     languagePending = false;
     render(true);
+  });
+});
+
+/** As `showVideoPending`, for the permission to listen in the browser. */
+let allowListeningPending = false;
+allowListeningInput.addEventListener('change', () => {
+  const allow = allowListeningInput.checked;
+  allowListeningPending = true;
+  void run(() => backend.setAllowListening(allow)).finally(() => {
+    allowListeningPending = false;
+    render();
   });
 });
 

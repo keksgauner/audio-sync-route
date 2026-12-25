@@ -12,7 +12,7 @@ export interface SlotState { name: string | null; path: string | null; fileName:
  * `master`: place of the main output in `slots`; it sets the clock and shows the picture.
  * `live`: the main output plays a live stream without a fixed end; `duration` keeps growing then.
  */
-export interface PlayerState { slots: SlotState[]; master: number; playing: boolean; position: number; duration: number; live: boolean; showVideo: boolean; showWaveform: boolean; language: Language; notice: string | null }
+export interface PlayerState { slots: SlotState[]; master: number; playing: boolean; position: number; duration: number; live: boolean; showVideo: boolean; showWaveform: boolean; language: Language; allowListening: boolean; notice: string | null }
 export interface DirEntry { name: string; path: string; isDir: boolean }
 export interface DirListing { path: string; parent: string | null; entries: DirEntry[] }
 export interface RemoteInfo { enabled: boolean; address: string; port: number; addresses: string[]; urls: string[]; error: string | null }
@@ -22,3 +22,11 @@ export interface RemoteInfo { enabled: boolean; address: string; port: number; a
  * one byte per piece of `bucketMs`, 0 silent to 255 full.
  */
 export type WaveformState = { status: 'none' | 'pending' } | { status: 'ready'; bucketMs: number; peaks: string };
+/** The app's playback position at the moment of the answer; `position` in seconds on the main timeline. */
+export interface Clock { playing: boolean; position: number }
+/**
+ * The sound of what an output plays, for a browser that plays along. `none`: there
+ * is none (not allowed, a stream, nothing loaded). `pending`: the file is being
+ * written, ask again. `ready`: `file` is the name to fetch below `/api/listen/`.
+ */
+export type ListenState = { status: 'none' | 'pending' } | { status: 'ready'; file: string };

@@ -816,3 +816,14 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   .transport .time-box { margin-left: auto; }
   .transport #time { min-width: 0; }
 }
+
+/* ---- Listening on the device that has the remote control open ---- */
+.listen { display: grid; gap: 8px; }
+.listen-title { margin: 0; font-size: 0.95rem; font-weight: 600; }
+.listen-row { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; }
+.listen-row label { color: var(--muted); }
+.listen-row select { max-width: 100%; margin-right: 6px; }
+.listen-delay { display: inline-flex; align-items: center; gap: 6px; }
+.listen-delay input { width: 6.5em; }
+.listen-status { margin: 0; min-height: 1.3em; font-variant-numeric: tabular-nums; }
+.listen-status:empty { display: none; }

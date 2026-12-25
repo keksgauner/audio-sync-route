@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  DEAD_BAND_S,
+  MAX_RATE_CHANGE,
+  MAX_SAMPLES,
+  SEEK_ABOVE_S,
+  addSample,
+  clockOffset,
+  listenTarget,
+  nextSeekLead,
+  parseDelay,
+  positionAt,
+  steer,
+} from '../src/listen.ts';
+
+/** An answer for local time `at` ms that took `trip` ms; the app is `offset` s ahead of local time. */
+function answer(at, trip, offset, { playing = true, skew = 0 } = {}) {
+  // `skew` moves the moment the app answered away from the middle, as a slow way back does.
+  return { sentAt: at - trip / 2, receivedAt: at + trip / 2, position: offset + (at + skew) / 1000, playing };
+}
+
+const close = (actual, expected, tolerance, label) =>
+  assert.ok(Math.abs(actual - expected) <= tolerance, `${label ?? ''} ${actual} is not within ${tolerance} of ${expected}`);
+
+test('clockOffset: the answers that came back fastest count', () => {
+  assert.equal(clockOffset([]), null);
+  const samples = [
+    answer(1000, 4, 100),
+    // Slow and off: held up on the way.
+    answer(1500, 180, 100, { skew: 70 }),
+    answer(2000, 6, 100),
+    answer(2500, 5, 100),
+    answer(3000, 90, 100, { skew: -40 }),
+  ];
+  close(clockOffset(samples), 100, 0.001);
+  close(positionAt(samples, 5000), 105, 0.001);
+});
+
+test('addSample: keeps the last few, starts afresh after a seek, a pause or a start', () => {
+  let samples = [];
+  for (let i = 0; i < MAX_SAMPLES + 5; i++) samples = addSample(samples, answer(1000 + i * 500, 5, 100));
+  assert.equal(samples.length, MAX_SAMPLES);
+  assert.equal(samples.at(-1).sentAt, 1000 + (MAX_SAMPLES + 4) * 500 - 2.5);
+  // A little late is no jump.
+  samples = addSample(samples, answer(9000, 5, 100.02));
+  assert.equal(samples.length, MAX_SAMPLES);
+  // A slow answer may be off by half its trip without counting as a jump.
+  samples = addSample(samples, answer(9500, 600, 100, { skew: 250 }));
+  assert.equal(samples.length, MAX_SAMPLES);
+  // Sought forward by a minute.
+  samples = addSample(samples, answer(10000, 5, 160));
+  assert.equal(samples.length, 1);
+  close(positionAt(samples, 10000), 170, 0.001);
+  // Paused: the position stands, whatever the time.
+  samples = addSample(samples, { sentAt: 10498, receivedAt: 10502, position: 170.5, playing: false });
+  assert.equal(samples.length, 1);
+  assert.equal(positionAt(samples, 99999), 170.5);
+  samples = addSample(samples, { sentAt: 10998, receivedAt: 11002, position: 170.5, playing: false });
+  assert.equal(samples.length, 2);
+  // Sought while paused.
+  samples = addSample(samples, { sentAt: 11498, receivedAt: 11502, position: 30, playing: false });
+  assert.equal(samples.length, 1);
+  assert.equal(positionAt(samples, 99999), 30);
+  // Started again.
+  samples = addSample(samples, answer(12000, 4, 18));
+  assert.equal(samples.length, 1);
+  assert.equal(positionAt([], 0), null);
+});
+
+test('listenTarget: the start of the output and the delay of this device', () => {
+  assert.equal(listenTarget(60, 0, 0), 60);
+  // The output starts 4 s into the timeline.
+  assert.equal(listenTarget(60, 4000, 0), 56);
+  assert.equal(listenTarget(60, -500, 0), 60.5);
+  // Headphones that sound 200 ms late are fed 200 ms ahead.
+  assert.equal(listenTarget(60, 4000, 200), 56.2);
+});
+
+test('steer: jump for big gaps, a little faster or slower for small ones, nothing when close', () => {
+  assert.deepEqual(steer(0), { kind: 'rate', rate: 1 });
+  assert.deepEqual(steer(DEAD_BAND_S), { kind: 'rate', rate: 1 });
+  assert.deepEqual(steer(-DEAD_BAND_S), { kind: 'rate', rate: 1 });
+  // Behind: faster. Ahead: slower.
+  const behind = steer(-0.02);
+  assert.equal(behind.kind, 'rate');
+  close(behind.rate, 1.01, 1e-9);
+  close(steer(0.02).rate, 0.99, 1e-9);
+  // Never more than the limit.
+  close(steer(-0.1).rate, 1 + MAX_RATE_CHANGE, 1e-9);
+  close(steer(0.1).rate, 1 - MAX_RATE_CHANGE, 1e-9);
+  assert.deepEqual(steer(SEEK_ABOVE_S + 0.01), { kind: 'seek' });
+  assert.deepEqual(steer(-3), { kind: 'seek' });
+  assert.deepEqual(steer(Number.NaN), { kind: 'seek' });
+});
+
+test('nextSeekLead: learns how long a jump takes on this device', () => {
+  // 120 ms behind after a jump: aim 120 ms further ahead next time.
+  close(nextSeekLead(0.1, -0.12), 0.22, 1e-9);
+  // Ahead: less lead, but never negative.
+  close(nextSeekLead(0.1, 0.04), 0.06, 1e-9);
+  assert.equal(nextSeekLead(0.1, 0.5), 0);
+  assert.equal(nextSeekLead(1.9, -3), 2);
+  assert.equal(nextSeekLead(0.3, Number.NaN), 0.3);
+});
+
+test('parseDelay: whole milliseconds within bounds, 0 for anything else', () => {
+  assert.equal(parseDelay('120'), 120);
+  assert.equal(parseDelay(' -80 '), -80);
+  assert.equal(parseDelay('12,6'), 13);
+  assert.equal(parseDelay(''), 0);
+  assert.equal(parseDelay('abc'), 0);
+  assert.equal(parseDelay('99999'), 5000);
+  assert.equal(parseDelay('-99999'), -5000);
+});

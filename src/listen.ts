@@ -1,0 +1,115 @@
+// Keeping this device's own playback in step with the app: reading the app's
+// clock over the network and deciding how to steer the audio element. No DOM
+// and no Tauri imports, so Node can run this file directly in the tests.
+
+/** One answer of the app's clock. Times are `performance.now()` in ms, the position is in seconds. */
+export interface ClockSample {
+  sentAt: number;
+  receivedAt: number;
+  position: number;
+  playing: boolean;
+}
+
+/** Answers kept for the estimate. */
+export const MAX_SAMPLES = 10;
+/** Of those, the ones that came back fastest are averaged. */
+const BEST_SAMPLES = 3;
+/** A clock that is this far from where it was expected has jumped: someone sought. */
+const JUMP_S = 0.15;
+
+/** Bigger gaps than this are closed by jumping, smaller ones by playing a little faster or slower. */
+export const SEEK_ABOVE_S = 0.12;
+/** Within this the playback is left alone; steering all the time would be heard. */
+export const DEAD_BAND_S = 0.006;
+/** A gap is closed over about this long. */
+const CORRECT_OVER_S = 2;
+/** Never faster or slower than this share; more would be heard as a change of pitch. */
+export const MAX_RATE_CHANGE = 0.03;
+
+function roundTrip(sample: ClockSample): number {
+  return sample.receivedAt - sample.sentAt;
+}
+
+/**
+ * What one answer says about the clock: the app's position minus this
+ * device's time, in seconds. The answer is taken to have been written half
+ * way between asking and receiving.
+ */
+function offsetOf(sample: ClockSample): number {
+  return sample.position - (sample.sentAt + sample.receivedAt) / 2000;
+}
+
+/**
+ * The app's position minus this device's time in seconds, from the answers
+ * that came back fastest: those were held up least on the way. Only
+ * meaningful while playing. `null` without answers.
+ */
+export function clockOffset(samples: readonly ClockSample[]): number | null {
+  if (samples.length === 0) return null;
+  const best = [...samples].sort((a, b) => roundTrip(a) - roundTrip(b)).slice(0, BEST_SAMPLES);
+  return best.reduce((sum, sample) => sum + offsetOf(sample), 0) / best.length;
+}
+
+/**
+ * Adds an answer to the ones kept. They start afresh when playback started or
+ * stopped, or when the position is not where the clock so far puts it:
+ * someone sought, and the old answers say nothing about the new place.
+ */
+export function addSample(samples: readonly ClockSample[], sample: ClockSample): ClockSample[] {
+  const last = samples[samples.length - 1];
+  if (!last || last.playing !== sample.playing) return [sample];
+  const expected = sample.playing ? clockOffset(samples) : null;
+  const moved = sample.playing
+    ? expected !== null && Math.abs(offsetOf(sample) - expected) > Math.max(JUMP_S, roundTrip(sample) / 1000)
+    : sample.position !== last.position;
+  if (moved) return [sample];
+  return [...samples, sample].slice(-MAX_SAMPLES);
+}
+
+/** The app's position at `now` (`performance.now()`), in seconds. `null` without answers. */
+export function positionAt(samples: readonly ClockSample[], now: number): number | null {
+  const last = samples[samples.length - 1];
+  if (!last) return null;
+  // Paused, the position stands; the last answer names it.
+  if (!last.playing) return last.position;
+  const offset = clockOffset(samples);
+  return offset === null ? null : offset + now / 1000;
+}
+
+/**
+ * Where in the sound file this device should be. `offsetMs` is the start of
+ * the output on the timeline. `deviceMs` is how late this device sounds (its
+ * own delay, as with Bluetooth headphones): it plays that much ahead.
+ */
+export function listenTarget(position: number, offsetMs: number, deviceMs: number): number {
+  return position - offsetMs / 1000 + deviceMs / 1000;
+}
+
+export type Steer = { kind: 'seek' } | { kind: 'rate'; rate: number };
+
+/** How to close `drift`: seconds this device is ahead (positive) or behind (negative). */
+export function steer(drift: number): Steer {
+  if (!Number.isFinite(drift) || Math.abs(drift) > SEEK_ABOVE_S) return { kind: 'seek' };
+  if (Math.abs(drift) <= DEAD_BAND_S) return { kind: 'rate', rate: 1 };
+  const change = Math.min(Math.max(-drift / CORRECT_OVER_S, -MAX_RATE_CHANGE), MAX_RATE_CHANGE);
+  return { kind: 'rate', rate: 1 + change };
+}
+
+/** Longest lead a jump is given. */
+const MAX_SEEK_LEAD_S = 2;
+
+/**
+ * A jump takes a moment, so it aims a little ahead. After each jump the lead
+ * is brought closer to what was needed: `drift` is what was left of the gap.
+ */
+export function nextSeekLead(lead: number, drift: number): number {
+  if (!Number.isFinite(drift)) return lead;
+  return Math.min(Math.max(lead - drift, 0), MAX_SEEK_LEAD_S);
+}
+
+/** The delay of this device as typed, in ms; anything that is no sensible number is 0. */
+export function parseDelay(text: string): number {
+  const value = Number(text.trim().replace(',', '.'));
+  if (!Number.isFinite(value)) return 0;
+  return Math.min(Math.max(Math.round(value), -5000), 5000);
+}

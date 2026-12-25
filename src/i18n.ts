@@ -144,6 +144,36 @@ export const TEXTS = {
     'Es gibt keine Anmeldung: Wer die Adresse erreicht, kann die Wiedergabe steuern.',
     'There is no login: whoever reaches the address can control playback.',
   ],
+  allowListening: ['Mithören im Browser erlauben', 'Allow listening in the browser'],
+  allowListeningHint: [
+    'Ein Handy oder Laptop an der Fernbedienung kann dann den Ton einer Ausgabe selbst abspielen, zum Beispiel über Kopfhörer. Wer die Adresse erreicht, kann mithören. Geht mit Dateien, nicht mit Streams.',
+    'A phone or laptop on the remote control can then play the sound of an output itself, for example on headphones. Whoever reaches the address can listen. Works with files, not with streams.',
+  ],
+
+  // Listening on the device that has the remote control open
+  listenTitle: ['Auf diesem Gerät mithören', 'Listen on this device'],
+  listenToggle: ['Hier mithören', 'Listen here'],
+  listenOutput: ['Ausgabe', 'Output'],
+  listenDelay: ['Verzögerung dieses Geräts', 'Delay of this device'],
+  listenDelayHint: [
+    'Höher stellen, wenn der Ton hier zu spät kommt, etwa mit Bluetooth-Kopfhörern. Niedriger, wenn er zu früh kommt.',
+    'Raise it if the sound comes late here, as with Bluetooth headphones. Lower it if the sound comes early.',
+  ],
+  listenPreparing: ['Bereite den Ton vor …', 'Preparing the sound …'],
+  listenStarting: ['Gleich läuft der Ton …', 'The sound is about to play …'],
+  listenRunning: ['Läuft. Abweichung: {drift}', 'Playing. Deviation: {drift}'],
+  listenPaused: ['Wartet auf die Wiedergabe.', 'Waiting for playback.'],
+  listenOutside: ['Diese Ausgabe hat an dieser Stelle keinen Ton.', 'This output has no sound at this point.'],
+  listenNothing: ['Für diese Ausgabe ist nichts geladen.', 'Nothing is loaded for this output.'],
+  listenNoStream: [
+    'Diese Ausgabe spielt einen Stream. Mithören geht nur mit Dateien.',
+    'This output plays a stream. Listening only works with files.',
+  ],
+  listenFailed: ['Der Ton ließ sich nicht vorbereiten.', 'The sound could not be prepared.'],
+  listenBlocked: [
+    'Der Browser hat den Ton angehalten. Bitte „Hier mithören“ aus- und wieder einschalten.',
+    'The browser has stopped the sound. Please switch “Listen here” off and on again.',
+  ],
   remoteNote: [
     'Wird am Rechner selbst eingestellt, auf dem Audio Sync Route läuft.',
     'This is set on the computer that runs Audio Sync Route.',

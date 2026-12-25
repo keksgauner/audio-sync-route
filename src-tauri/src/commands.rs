@@ -152,6 +152,19 @@ pub async fn set_show_waveform(
     Ok(state)
 }
 
+/// Allows or forbids browsers on the remote control to play the sound
+/// themselves. Only from the window: the remote control cannot grant itself this.
+#[tauri::command]
+pub async fn set_allow_listening(
+    app: AppHandle,
+    player: Shared<'_>,
+    allow: bool,
+) -> Result<PlayerState> {
+    let state = blocking(&player, move |p| p.set_allow_listening(allow)).await?;
+    remember(&app, |settings| settings.allow_listening = allow)?;
+    Ok(state)
+}
+
 /// Sets the language of the interface, in the window and on the remote control.
 #[tauri::command]
 pub async fn set_language(
