@@ -109,6 +109,15 @@ pub struct OutputDevice {
 /// The system default device.
 pub const AUTO_DEVICE: &str = "auto";
 
+/// No device: the output runs along silently, for browsers that listen to it.
+pub const NO_DEVICE: &str = "none";
+
+/// What mpv's `audio-device` is set to for one of our device names. Its null
+/// driver keeps the audio clock running without making a sound.
+pub fn mpv_device(device: &str) -> &str {
+    if device == NO_DEVICE { "null" } else { device }
+}
+
 /// Sound systems in the order we prefer them when a device shows up under several.
 const BACKENDS: [&str; 4] = ["pipewire/", "pulse/", "wasapi/", "coreaudio/"];
 
@@ -149,6 +158,13 @@ pub fn parse_devices(device_list: &Value) -> Vec<OutputDevice> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_device_is_the_null_driver_and_others_keep_their_name() {
+        assert_eq!(mpv_device(NO_DEVICE), "null");
+        assert_eq!(mpv_device(AUTO_DEVICE), "auto");
+        assert_eq!(mpv_device("pipewire/speakers"), "pipewire/speakers");
+    }
 
     #[test]
     fn command_is_one_json_line() {

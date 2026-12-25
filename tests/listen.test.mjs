@@ -8,11 +8,14 @@ import {
   SEEK_ABOVE_S,
   addSample,
   clockOffset,
+  linkedVolume,
   listenTarget,
   nextSeekLead,
   parseDelay,
   positionAt,
   steer,
+  parseVolume,
+  playableSinks,
 } from '../src/listen.ts';
 
 /** An answer for local time `at` ms that took `trip` ms; the app is `offset` s ahead of local time. */
@@ -113,4 +116,37 @@ test('parseDelay: whole milliseconds within bounds, 0 for anything else', () => 
   assert.equal(parseDelay('abc'), 0);
   assert.equal(parseDelay('99999'), 5000);
   assert.equal(parseDelay('-99999'), -5000);
+});
+
+test('parseVolume: 0 to 100, full for anything else', () => {
+  assert.equal(parseVolume('35'), 35);
+  assert.equal(parseVolume('0'), 0);
+  assert.equal(parseVolume('140'), 100);
+  assert.equal(parseVolume('-3'), 0);
+  assert.equal(parseVolume(''), 100);
+  assert.equal(parseVolume('laut'), 100);
+});
+
+test('playableSinks: outputs one can choose, without the stand-ins for the default', () => {
+  const device = (kind, deviceId, label = '') => ({ kind, deviceId, label });
+  const headset = device('audiooutput', 'abc', 'Kopfhörer');
+  assert.deepEqual(
+    playableSinks([
+      device('audioinput', 'mic', 'Mikrofon'),
+      device('audiooutput', 'default', 'Standard'),
+      device('audiooutput', 'communications', 'Kommunikation'),
+      device('audiooutput', ''),
+      headset,
+    ]),
+    [headset],
+  );
+});
+
+test('linkedVolume: both volumes together, on the curve mpv uses', () => {
+  assert.equal(linkedVolume(100, 100), 1);
+  assert.equal(linkedVolume(50, 100), 0.125);
+  assert.equal(linkedVolume(100, 50), 0.125);
+  assert.equal(linkedVolume(0, 100), 0);
+  assert.equal(linkedVolume(100, 0), 0);
+  assert.equal(linkedVolume(Number.NaN, 100), 1);
 });

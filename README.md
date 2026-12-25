@@ -17,9 +17,11 @@ chosen at the top of the settings (“Sprache / Language”).
    - **Film** ("Film öffnen"): one file with several audio tracks. Each output gets a
      different language.
    - **Separate files** ("Einzelne Dateien"): several audio files, one per output.
+     A single file goes to a free output and leaves the others as they are.
    - **Stream** ("Stream öffnen"): an address on the network or the internet, live
      streams included.
-2. Pick the audio track (language) and the device for each output. The round arrow next
+2. Pick the audio track (language) and the device for each output. Output 1 starts on the
+   system default, the others without sound until you choose a device. The round arrow next
    to the device list reads the devices again, for headphones you have just plugged in.
 3. Check with the test melody (the note button) that the device plays: the button
    lights up green, or red if the device cannot be opened. Every output has its own
@@ -51,10 +53,12 @@ chosen at the top of the settings (“Sprache / Language”).
 - A zoom bar above the timeline: plus and minus to zoom, and a strip that shows which
   part is in view and can be dragged.
 - The picture can be switched off in the settings.
-- Listening in the browser: if you allow it in the settings, a phone or laptop that has
-  the remote control open can play the sound of an output itself, for example on
+- Linking a browser: if you allow it in the settings, a phone or laptop that has the
+  remote control open can link to an output and play its sound itself, for example on
   headphones. It keeps itself in step with the film; a delay per device evens out late
-  headphones. Works with files, not with streams.
+  headphones, and it has its own volume. Muting the output or changing its volume in the app applies
+  to the linked browsers too. Set the output to "No sound on the computer"
+  ("Kein Ton am Rechner") if only the browser should play it. Works with files, not with streams.
 - Remote control: if you switch it on in the settings, the app can be operated from a
   phone or another computer on the same network, in the browser. Address and port can
   be chosen. There is no login, so it is off until you switch it on.

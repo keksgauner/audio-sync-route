@@ -77,7 +77,9 @@ Die Wellenform einer Datei wird im Hintergrund berechnet. Die Antwort hat ein Fe
 
 ## Mithören
 
-Ein Browser an der Fernbedienung kann den Ton einer Ausgabe selbst abspielen. Das muss
+Ein Browser an der Fernbedienung kann sich an eine Ausgabe koppeln und ihren Ton selbst
+abspielen. Die Datei enthält den Ton in voller Lautstärke; `volume` und `muted` der Ausgabe
+wendet der Browser selbst an. Das muss
 am Rechner in den Einstellungen erlaubt sein (`allowListening` im Zustand); über die
 REST-Schnittstelle lässt es sich nicht einschalten. Es geht mit Dateien, nicht mit Streams.
 
@@ -141,7 +143,9 @@ Die Datei beginnt am Anfang der Quelle. Die Stelle, die gerade zu hören sein so
 - `driftMs`: gemessene Abweichung der Ausgabe von ihrem Soll, `null` solange sie nicht
   spielt und immer bei der Haupttonspur.
 - `notice`: Hinweis an den Anwender, etwa wenn das Bildfenster geschlossen wurde.
-- `device`: Gerätename aus `/api/devices`; `auto` ist der Systemstandard.
+- `device`: Gerätename aus `/api/devices`; `auto` ist der Systemstandard, `none` heißt: kein
+  Ton am Rechner. Die Ausgabe läuft dann lautlos im Takt mit, etwa für einen Browser, der
+  mithört. So beginnt jede Ausgabe außer der ersten.
 
 ## Beispiel
 

@@ -6,6 +6,8 @@ import type { AudioTrack, OutputDevice } from './types.ts';
 
 /** Name the backend uses for "whatever the system default output is". */
 export const AUTO_DEVICE = 'auto';
+/** Name the backend uses for an output that makes no sound at the computer. */
+export const NO_DEVICE = 'none';
 
 /** `m:ss` below one hour, `h:mm:ss` from one hour on. */
 export function formatTime(seconds: number): string {
@@ -150,15 +152,18 @@ export interface DeviceOption {
 }
 
 /**
- * Options of the device select of one output: the system default first, then
- * the visible devices. `current` is the device of this output; if it is no
+ * Options of the device select of one output: no device first, then the system
+ * default and the visible devices. `current` is the device of this output; if it is no
  * longer in the list (unplugged) it still gets an option, so the select can
  * show what the backend reports. `selected` are the devices of all outputs.
  */
 export function deviceOptions(devices: OutputDevice[], selected: string[], current: string): DeviceOption[] {
   const auto = devices.find((device) => device.name === AUTO_DEVICE) ?? { name: AUTO_DEVICE, description: '', preferred: true };
   const others = visibleDevices(devices, selected).filter((device) => device.name !== AUTO_DEVICE);
-  const options = [auto, ...others].map((device) => ({ value: device.name, label: deviceLabel(device) }));
+  const options = [
+    { value: NO_DEVICE, label: t('noDevice') },
+    ...[auto, ...others].map((device) => ({ value: device.name, label: deviceLabel(device) })),
+  ];
   if (!options.some((option) => option.value === current)) {
     options.push({ value: current, label: t('deviceUnavailable', { name: current }) });
   }
@@ -170,13 +175,4 @@ export function formatMs(ms: number): string {
   // Adding 0 turns -0 into 0, so tiny negative values do not print as "-0".
   const rounded = Math.round(ms * 10) / 10 + 0;
   return `${rounded.toLocaleString(locale(), { maximumFractionDigits: 1 })} ms`;
-}
-
-/**
- * Short reminder, shown next to "Mehr", of the volume folded away there when
- * it is not at its default: "60 %". Empty at 100. `volume` is 0..100.
- */
-export function foldedSummary(volume: number): string {
-  const percent = Math.round(volume);
-  return percent === 100 ? '' : `${percent} %`;
 }

@@ -62,7 +62,7 @@ Oberfläche (src/, TypeScript)          gleiche Oberfläche im Browser
 ## Sprache
 
 Die Oberfläche gibt es auf Deutsch und Englisch; umgestellt wird in den Einstellungen
-(`language` in `settings.json`, am Anfang `de`). Die App hat eine Sprache für alle: Das
+der App (`language` in `settings.json`, am Anfang `de`). Die App hat eine Sprache für alle: Das
 Fenster und jeder Browser an der Fernbedienung zeigen dieselbe. Sie steht im Zustand
 unter `language`, und die Oberfläche folgt ihr.
 
@@ -77,7 +77,7 @@ unter `language`, und die Oberfläche folgt ihr.
 - Die Namen der Tonspur-Sprachen ("Deutsch", "German") und das Dezimalzeichen
   richten sich ebenfalls nach der Sprache.
 
-## Mithören im Browser
+## Koppeln: Mithören im Browser
 
 Ein Handy oder Laptop, der die Fernbedienung offen hat, kann den Ton einer Ausgabe
 selbst abspielen, etwa über Kopfhörer. Das ist am Anfang aus und wird am Rechner in den
@@ -96,6 +96,16 @@ sich nicht selbst erlauben, weil sie keine Anmeldung hat.
   (`sync.rs`), nur im Browser (`src/listen.ts`, `src/listening.ts`).
 - Wie spät der Ton am Gerät wirklich ankommt, kann der Browser nicht messen. Dafür
   gibt es je Gerät eine einstellbare Verzögerung, die der Browser sich merkt.
+- Damit der Ton nicht zugleich am Rechner läuft, gibt es dort das Gerät „Kein Ton am
+  Rechner“ (`none`). mpv spielt dann mit seinem Null-Treiber: Die Tonuhr läuft weiter, und
+  die Ausgabe bleibt im Takt. Neue Ausgaben beginnen so, nur Ausgabe 1 beginnt mit dem
+  Systemstandard, damit ein geöffneter Film zu hören ist.
+- Das Gerät ist an die Ausgabe gekoppelt: Stumm, Lautstärke, Versatz und Tonspur der
+  Ausgabe gelten auch dort. Die eigene Lautstärke des Geräts kommt noch dazu.
+- Eigene Lautstärke, Verzögerung und Ausgang gelten nur für das Gerät, das mithört; der Browser
+  merkt sie sich. Den Ausgang lassen Browser nur auf sicheren Seiten wählen (`https` oder
+  `localhost`), über die Netzwerkadresse der Fernbedienung also nicht. Dort wird er am
+  Gerät selbst umgestellt.
 - Grenzen: nur Dateien, keine Streams. Manche Handys halten den Ton an, wenn der
   Bildschirm gesperrt ist.
 

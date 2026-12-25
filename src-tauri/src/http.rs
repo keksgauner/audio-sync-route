@@ -863,7 +863,8 @@ mod tests {
         assert_eq!(state["slots"].as_array().map(Vec::len), Some(2));
         assert_eq!(state["slots"][1]["offsetMs"], 0.0);
         assert!(state["slots"][1]["driftMs"].is_null());
-        assert_eq!(state["slots"][1]["device"], "auto");
+        assert_eq!(state["slots"][0]["device"], "auto");
+        assert_eq!(state["slots"][1]["device"], "none");
         assert!(state["slots"][0]["fileName"].is_null());
     }
 

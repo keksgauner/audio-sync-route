@@ -105,3 +105,13 @@ export function progressText(step: number, total: number): string {
 export function droppedText(dropped: number, max: number = MAX_OUTPUTS): string {
   return dropped === 1 ? t('droppedOne', { max }) : t('droppedMany', { max, count: dropped });
 }
+
+/**
+ * Where a single file goes: the main output if it is empty, because nothing
+ * plays without it, or else the first empty one. `null` if all are in use.
+ */
+export function freeOutput(loaded: readonly boolean[], main: number): number | null {
+  if (loaded[main] === false) return main;
+  const index = loaded.indexOf(false);
+  return index === -1 ? null : index;
+}

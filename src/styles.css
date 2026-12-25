@@ -423,6 +423,9 @@ summary.open-button:hover { color: #fff; }
 .th select, .th button, .th input[type="number"] { min-height: 26px; padding: 1px 8px; }
 .th .mini-button { flex: none; display: grid; place-items: center; width: 32px; padding: 0; }
 
+/* Volume, mute and test tone share one line. */
+.th .volume-row { flex-wrap: nowrap; gap: 6px; }
+
 /* Track, device, and the button that reads the devices again. */
 .th-selects { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; }
 .th-selects select { width: 100%; }
@@ -604,9 +607,8 @@ summary:hover::before { border-color: var(--accent); }
 }
 
 .more > summary { width: fit-content; min-height: 20px; padding-right: 6px; font-size: 0.87rem; }
-.more-note { color: var(--muted); font-weight: 400; font-size: 0.8rem; }
 .more-body { display: grid; gap: 8px; padding: 8px 0 4px; justify-items: start; }
-.more-body > .volume-row { justify-self: stretch; flex-wrap: nowrap; }
+.more-body > .th-start { justify-self: stretch; }
 .slot-source { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .more-body .file-name { font-size: 0.87rem; }
 .file-row { gap: 6px; }
@@ -618,6 +620,10 @@ summary:hover::before { border-color: var(--accent); }
 .setting { display: grid; gap: 10px; justify-items: start; }
 .setting h3 { margin: 0; }
 .setting .hint { margin: 0; }
+.setting-row { display: flex; align-items: center; gap: 10px; }
+/* The "i" that folds out what a setting does. */
+.info { flex: none; width: 24px; height: 24px; padding: 0; border-radius: 50%; color: var(--muted); font-size: 0.85rem; font-weight: 700; line-height: 1; }
+.info[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
 #remote-panel { display: grid; gap: 10px; justify-items: start; }
 .endpoint { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .endpoint label { color: var(--muted); }
@@ -825,5 +831,8 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
 .listen-row select { max-width: 100%; margin-right: 6px; }
 .listen-delay { display: inline-flex; align-items: center; gap: 6px; }
 .listen-delay input { width: 6.5em; }
+.listen-volume { display: inline-flex; align-items: center; gap: 6px; }
+.listen-volume output { min-width: 6ch; text-align: right; font-variant-numeric: tabular-nums; }
+.listen .hint { margin: 0; }
 .listen-status { margin: 0; min-height: 1.3em; font-variant-numeric: tabular-nums; }
 .listen-status:empty { display: none; }

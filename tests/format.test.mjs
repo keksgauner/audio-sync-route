@@ -4,7 +4,6 @@ import {
   channelLabel,
   deviceLabel,
   deviceOptions,
-  foldedSummary,
   formatMs,
   formatTime,
   languageName,
@@ -145,8 +144,9 @@ test('visibleDevices: a selected device stays visible, for any number of outputs
   assert.deepEqual(visibleDevices(DEVICES, ['auto', SPEAKERS.name, RAW.name, UNNAMED.name, 'auto']), DEVICES);
 });
 
-test('deviceOptions: system default first, labels without technical names', () => {
+test('deviceOptions: no device first, then the system default, labels without technical names', () => {
   assert.deepEqual(deviceOptions(DEVICES, ['auto', 'auto'], 'auto'), [
+    { value: 'none', label: 'Kein Ton am Rechner' },
     { value: 'auto', label: 'Systemstandard' },
     { value: SPEAKERS.name, label: 'Lautsprecher' },
     { value: HEADSET.name, label: 'Kopfhörer' },
@@ -155,23 +155,27 @@ test('deviceOptions: system default first, labels without technical names', () =
 
 test('deviceOptions: system default is offered even if the backend does not list it', () => {
   assert.deepEqual(deviceOptions([SPEAKERS], [SPEAKERS.name, SPEAKERS.name], SPEAKERS.name), [
+    { value: 'none', label: 'Kein Ton am Rechner' },
     { value: 'auto', label: 'Systemstandard' },
     { value: SPEAKERS.name, label: 'Lautsprecher' },
   ]);
-  assert.deepEqual(deviceOptions([], ['auto', 'auto'], 'auto'), [{ value: 'auto', label: 'Systemstandard' }]);
+  assert.deepEqual(deviceOptions([], ['auto', 'auto'], 'auto'), [
+    { value: 'none', label: 'Kein Ton am Rechner' },
+    { value: 'auto', label: 'Systemstandard' },
+  ]);
 });
 
 test('deviceOptions: a device selected on another output is offered too', () => {
   assert.deepEqual(
     deviceOptions(DEVICES, ['auto', SPEAKERS.name, RAW.name, UNNAMED.name], 'auto').map((option) => option.label),
-    ['Systemstandard', 'Lautsprecher', 'Kopfhörer', 'HDMI 0', 'alsa/null'],
+    ['Kein Ton am Rechner', 'Systemstandard', 'Lautsprecher', 'Kopfhörer', 'HDMI 0', 'alsa/null'],
   );
 });
 
 test('deviceOptions: a device that vanished keeps an option while it is selected', () => {
   const options = deviceOptions([AUTO, SPEAKERS], ['usb/gone', 'auto'], 'usb/gone');
   assert.deepEqual(options.at(-1), { value: 'usb/gone', label: 'usb/gone (nicht verfügbar)' });
-  assert.equal(options.length, 3);
+  assert.equal(options.length, 4);
 });
 
 test('formatMs: German decimal comma, at most one decimal', () => {
@@ -187,14 +191,6 @@ test('formatMs: German decimal comma, at most one decimal', () => {
 test('formatMs: values that round to zero have no sign', () => {
   assert.equal(formatMs(-0.01), '0 ms');
   assert.equal(formatMs(-0), '0 ms');
-});
-
-test('foldedSummary: only a volume that is not at its default', () => {
-  assert.equal(foldedSummary(100), '');
-  assert.equal(foldedSummary(99.6), '');
-  assert.equal(foldedSummary(60), '60 %');
-  assert.equal(foldedSummary(59.5), '60 %');
-  assert.equal(foldedSummary(0), '0 %');
 });
 
 test('timeReadout: position and length, for a live stream the position alone', () => {

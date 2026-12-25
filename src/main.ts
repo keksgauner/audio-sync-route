@@ -6,8 +6,8 @@ import * as backend from './backend.ts';
 import type { SlotIndex } from './backend.ts';
 import { createFileBrowser } from './file-browser.ts';
 import {
+  NO_DEVICE,
   deviceOptions,
-  foldedSummary,
   formatMs,
   formatTime,
   timeReadout,
@@ -18,6 +18,7 @@ import {
   MAX_OUTPUTS,
   MIN_OUTPUTS,
   droppedText,
+  freeOutput,
   limitSources,
   planLoads,
   planOutputs,
@@ -247,6 +248,7 @@ const loadSetupButton = $<HTMLButtonElement>('#load-setup');
 /** Timer that takes the green light off the save button again. */
 let savedTimer: number | undefined;
 const showVideoInput = $<HTMLInputElement>('#show-video');
+const languageSetting = $('#language-setting');
 const languageInput = $<HTMLSelectElement>('#language');
 const allowListeningInput = $<HTMLInputElement>('#allow-listening');
 const waveformSetting = $('#waveform-setting');
@@ -272,8 +274,7 @@ const overviewFrame = $('#overview-window');
 const overviewPlayhead = $('#overview-playhead');
 const slotTemplate = $<HTMLTemplateElement>('#slot-template');
 const addSlotButton = $<HTMLButtonElement>('#add-slot');
-const remotePanel = $('#remote-panel');
-const remoteNote = $('#remote-note');
+const remoteSetting = $('#remote-setting');
 const remoteInput = $<HTMLInputElement>('#remote-enabled');
 const remoteDetails = $('#remote-details');
 const remoteAddress = $<HTMLSelectElement>('#remote-address');
@@ -449,6 +450,23 @@ async function openSources(chosen: string[] | null): Promise<void> {
     progress = null;
     render();
   }
+}
+
+/** Loads one file into a free output, adding one if all are in use. The others keep what they play. */
+async function openInFreeOutput(source: string): Promise<void> {
+  if (state === null || sourcesBusy()) return;
+  sourceNotice = null;
+  let slot = freeOutput(state.slots.map((output) => output.path !== null), state.master);
+  if (slot === null) {
+    if (state.slots.length >= MAX_OUTPUTS) {
+      sourceNotice = t('noFreeOutput', { max: MAX_OUTPUTS });
+      render();
+      return;
+    }
+    slot = state.slots.length;
+    if (!(await changeSlots(() => backend.addSlot(true)))) return;
+  }
+  await loadInto(slot, source);
 }
 
 // ---- Timeline geometry ----
@@ -822,8 +840,6 @@ interface SlotView {
   volumeOut: HTMLOutputElement;
   muteButton: HTMLButtonElement;
   volumeInUse: () => boolean;
-  /** Reminder, next to "Mehr", of a folded-away volume that is not at its default. */
-  moreNote: HTMLElement;
   /** Hidden on the main output: it sets the clock, the others are placed against it. */
   startInput: HTMLInputElement;
   driftText: HTMLElement;
@@ -1075,7 +1091,7 @@ function buildSlot(index: SlotIndex): SlotView {
   trackSelect.id = id('track');
   deviceSelect.id = id('device');
   clip.id = id('clip');
-  bind('.volume-label', volume, 'volume');
+  volume.id = id('volume');
   const volumeOut = $<HTMLOutputElement>('.volume-out', header);
   volumeOut.htmlFor.add(volume.id);
 
@@ -1110,7 +1126,6 @@ function buildSlot(index: SlotIndex): SlotView {
     volumeOut,
     muteButton,
     volumeInUse: trackSliderUse(volume),
-    moreNote: $('.more-note', header),
     startInput,
     driftText: $('.drift', header),
     clip,
@@ -1308,7 +1323,8 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
   const inUse = current.slots.map((other) => other.device);
   syncSelect(view.deviceSelect, deviceOptions(devices, inUse, slot.device), slot.device, force);
   view.deviceSelect.disabled = false;
-  view.testButton.disabled = view.testing;
+  // Without a device there is nothing to test.
+  view.testButton.disabled = view.testing || slot.device === NO_DEVICE;
   view.refreshDevicesButton.disabled = refreshingDevices;
 
   const busy = sourcesBusy();
@@ -1345,7 +1361,6 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
   view.volume.disabled = false;
   setAttr(view.muteButton, 'aria-pressed', String(slot.muted));
   view.muteButton.disabled = false;
-  setText(view.moreNote, foldedSummary(slot.volume));
 
   if (force || document.activeElement !== view.startInput) {
     const value = startInputValue(shownStartMs(view, slot));
@@ -1791,9 +1806,11 @@ openFilmButton.addEventListener('click', () => {
   void ask(backend.pickFile).then((path) => openSources(path === null ? null : [path]));
 });
 
-// Way 2: several audio files, one per output, in the order of their names.
+// Way 2: several audio files, one per output, in the order of their names. A single one is added to the rest.
 openFilesButton.addEventListener('click', () => {
-  void ask(backend.pickFiles).then((paths) => openSources(paths === null ? null : sortByFileName(paths)));
+  void ask(backend.pickFiles).then((paths) =>
+    paths?.length === 1 ? openInFreeOutput(paths[0]) : openSources(paths === null ? null : sortByFileName(paths)),
+  );
 });
 
 // Way 3: stream addresses, one for all outputs or one per output, in the order entered.
@@ -1871,7 +1888,8 @@ if (backend.isDesktop) {
       requestAnimationFrame(followPicture);
     }
   });
-  remotePanel.hidden = false;
+  languageSetting.hidden = false;
+  remoteSetting.hidden = false;
   // The picture only exists on the machine the app runs on.
   pictureSetting.hidden = false;
   waveformSetting.hidden = false;
@@ -1897,8 +1915,6 @@ if (backend.isDesktop) {
   renderRemote();
   void updateRemote(() => backend.getRemote());
 } else {
-  // The remote control cannot switch itself on or off.
-  remoteNote.hidden = false;
   backend.setBrowserFilePicker(createFileBrowser($<HTMLDialogElement>('#file-browser')));
 }
 
@@ -1943,6 +1959,15 @@ function showView(next: typeof shownView): void {
 
 settingsToggle.addEventListener('click', () => showView(shownView === 'settings' ? 'playback' : 'settings'));
 settingsBack.addEventListener('click', () => showView('playback'));
+
+// What a setting does is told only when asked: its "i" folds the description out and in.
+for (const button of settingsView.querySelectorAll<HTMLButtonElement>('.info')) {
+  const text = $(`#${button.getAttribute('aria-controls')}`);
+  button.addEventListener('click', () => {
+    text.hidden = !text.hidden;
+    button.setAttribute('aria-expanded', String(!text.hidden));
+  });
+}
 
 // ---- Transport ----
 

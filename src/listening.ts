@@ -7,12 +7,16 @@ import { formatMs } from './format.ts';
 import { t } from './i18n.ts';
 import {
   addSample,
+  linkedVolume,
   listenTarget,
+  playableSinks,
   nextSeekLead,
   parseDelay,
+  parseVolume,
   positionAt,
   steer,
   type ClockSample,
+  type SinkDevice,
 } from './listen.ts';
 import type { PlayerState, SlotState } from './types.ts';
 
@@ -28,6 +32,9 @@ const FIRST_SEEK_LEAD_S = 0.15;
 const REST_TOLERANCE_S = 0.05;
 /** Where this device's delay is kept. */
 const DELAY_KEY = 'audiosyncroute.listenDelay';
+/** Where the volume and the output of this device are kept. */
+const VOLUME_KEY = 'audiosyncroute.listenVolume';
+const SINK_KEY = 'audiosyncroute.listenSink';
 /**
  * A moment of silence. Playing it in the click that switches listening on
  * gives the element the right to play later, when the real sound is ready.
@@ -41,14 +48,26 @@ function required<T extends HTMLElement>(root: ParentNode, selector: string): T 
   return el;
 }
 
-function storedDelay(): number {
+function stored(key: string): string {
   try {
-    return parseDelay(localStorage.getItem(DELAY_KEY) ?? '');
+    return localStorage.getItem(key) ?? '';
   } catch {
-    // Storage can be switched off; then the delay starts at 0.
-    return 0;
+    // Storage can be switched off; then everything starts at its default.
+    return '';
   }
 }
+
+function store(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Not being able to remember a choice is no reason to fail.
+  }
+}
+
+/** Not every browser has these, whatever the type definitions say. */
+type SinkAudio = HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
+type SinkMedia = MediaDevices & { selectAudioOutput?: () => Promise<MediaDeviceInfo> };
 
 export interface Listening {
   /** Brings the panel in line with the state; called with every state that arrives. */
@@ -64,6 +83,11 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
   const toggle = required<HTMLButtonElement>(panel, '#listen-toggle');
   const outputSelect = required<HTMLSelectElement>(panel, '#listen-output');
   const delayInput = required<HTMLInputElement>(panel, '#listen-delay');
+  const volumeInput = required<HTMLInputElement>(panel, '#listen-volume');
+  const volumeOut = required<HTMLElement>(panel, '#listen-volume-out');
+  const sinkSelect = required<HTMLSelectElement>(panel, '#listen-sink');
+  const sinksButton = required<HTMLButtonElement>(panel, '#listen-sinks');
+  const sinkNote = required<HTMLElement>(panel, '#listen-sink-note');
   const status = required<HTMLElement>(panel, '#listen-status');
   const audio = required<HTMLAudioElement>(panel, '#listen-audio');
 
@@ -71,7 +95,7 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
   let on = false;
   /** The output listened to; null until the first state says which there are. */
   let chosen: number | null = null;
-  let delayMs = storedDelay();
+  let delayMs = parseDelay(stored(DELAY_KEY));
   delayInput.value = String(delayMs);
 
   /** What the sound in the element belongs to. */
@@ -195,6 +219,7 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
       say(t('listenBlocked'));
       return;
     }
+    followOutput();
     const position = positionAt(samples, performance.now());
     if (position === null || !Number.isFinite(audio.duration)) {
       say(t('listenPreparing'));
@@ -236,7 +261,7 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
     }
     afterSeek = false;
     if (audio.playbackRate !== action.rate) audio.playbackRate = action.rate;
-    say(t('listenRunning', { drift: formatMs(drift * 1000) }));
+    say(slot.muted ? t('listenMuted') : t('listenRunning', { drift: formatMs(drift * 1000) }));
   }
 
   function start(): void {
@@ -275,12 +300,117 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
   delayInput.addEventListener('change', () => {
     delayMs = parseDelay(delayInput.value);
     delayInput.value = String(delayMs);
-    try {
-      localStorage.setItem(DELAY_KEY, String(delayMs));
-    } catch {
-      // Not being able to remember the delay is no reason to fail.
-    }
+    store(DELAY_KEY, String(delayMs));
   });
+
+  function applyVolume(percent: number): void {
+    volumeOut.textContent = `${percent} %`;
+    followOutput();
+  }
+
+  /** Mute and volume of the linked output apply here as well. */
+  function followOutput(): void {
+    const slot = chosen === null ? undefined : state?.slots[chosen];
+    audio.volume = linkedVolume(volumeInput.valueAsNumber, slot?.volume ?? 100);
+    // Not during the silence at the start: it must count as real playback.
+    audio.muted = ready && slot?.muted === true;
+  }
+  volumeInput.value = String(parseVolume(stored(VOLUME_KEY)));
+  applyVolume(volumeInput.valueAsNumber);
+  volumeInput.addEventListener('input', () => applyVolume(volumeInput.valueAsNumber));
+  volumeInput.addEventListener('change', () => store(VOLUME_KEY, volumeInput.value));
+
+  // ---- Which of this device's outputs plays ----
+
+  // Browsers only allow the choice on a secure page: https, or the computer itself.
+  const media = navigator.mediaDevices as SinkMedia | undefined;
+  const canChooseSink = window.isSecureContext && media !== undefined && 'setSinkId' in audio;
+  let sinks: SinkDevice[] = [];
+  /** The output in use; empty is the default. */
+  let sink = '';
+  let sinkFailed = false;
+  let sinkSignature = '';
+
+  /** Safe to call often: the list is only rebuilt when it or the language changed. */
+  function renderSinks(): void {
+    const options = [
+      { id: '', label: t('listenSinkDefault') },
+      ...sinks.map((device, index) => ({ id: device.deviceId, label: device.label || t('listenSinkNumber', { number: index + 1 }) })),
+    ];
+    const signature = JSON.stringify(options);
+    if (signature !== sinkSignature) {
+      sinkSignature = signature;
+      sinkSelect.replaceChildren(...options.map((option) => new Option(option.label, option.id)));
+      sinkSelect.value = sink;
+    }
+    sinkSelect.disabled = !canChooseSink;
+    // Some browsers have a picker of their own; the others name the outputs only after being asked.
+    const picker = media?.selectAudioOutput !== undefined;
+    const unnamed = !sinks.some((device) => device.label !== '');
+    sinksButton.hidden = !canChooseSink || !(picker || unnamed);
+    let note = '';
+    if (!window.isSecureContext) note = t('listenSinkInsecure');
+    else if (!canChooseSink) note = t('listenSinkUnsupported');
+    else if (sinkFailed) note = t('listenSinkFailed');
+    else if (!picker && unnamed) note = t('listenSinksHint');
+    if (sinkNote.textContent !== note) sinkNote.textContent = note;
+    sinkNote.hidden = note === '';
+  }
+
+  async function readSinks(): Promise<void> {
+    if (!canChooseSink) return;
+    const listed = playableSinks(await media.enumerateDevices());
+    // One chosen in the browser's own picker stays, even if the list leaves it out.
+    const current = sinks.find((device) => device.deviceId === sink);
+    sinks = current && !listed.some((device) => device.deviceId === sink) ? [...listed, current] : listed;
+    renderSinks();
+  }
+
+  async function chooseSink(id: string): Promise<void> {
+    try {
+      await (audio as SinkAudio).setSinkId?.(id);
+      sink = id;
+      sinkFailed = false;
+      store(SINK_KEY, id);
+    } catch {
+      sinkFailed = true;
+    }
+    sinkSelect.value = sink;
+    renderSinks();
+  }
+
+  async function askForSinks(): Promise<void> {
+    if (!canChooseSink) return;
+    try {
+      if (media.selectAudioOutput !== undefined) {
+        const picked = await media.selectAudioOutput();
+        sinks = [...sinks.filter((device) => device.deviceId !== picked.deviceId), picked];
+        renderSinks();
+        await chooseSink(picked.deviceId);
+      } else {
+        // Leave to use the microphone is what makes the browser name the outputs.
+        const stream = await media.getUserMedia({ audio: true });
+        for (const track of stream.getTracks()) track.stop();
+        await readSinks();
+      }
+    } catch {
+      // Refused or closed: the default stays.
+    }
+  }
+
+  sinkSelect.addEventListener('change', () => void chooseSink(sinkSelect.value));
+  sinksButton.addEventListener('click', () => void askForSinks());
+  if (canChooseSink) {
+    const refresh = (): void => void readSinks().catch(() => undefined);
+    // An output that was plugged in or pulled.
+    media.addEventListener('devicechange', refresh);
+    void readSinks()
+      .then(() => {
+        const last = stored(SINK_KEY);
+        if (sinks.some((device) => device.deviceId === last)) return chooseSink(last);
+      })
+      .catch(() => undefined);
+  }
 
   return {
     render(next) {
@@ -299,6 +429,7 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
         const other = next.slots.findIndex((_, index) => index !== next.master);
         chosen = other === -1 ? next.master : other;
       }
+      renderSinks();
       const labels = next.slots.map((_, index) => outputLabel(index));
       const signature = labels.join('\n');
       if (signature !== outputsSignature) {
@@ -308,6 +439,7 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
       if (document.activeElement !== outputSelect && outputSelect.value !== String(chosen)) {
         outputSelect.value = String(chosen);
       }
+      followOutput();
     },
   };
 }

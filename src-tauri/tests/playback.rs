@@ -606,6 +606,39 @@ fn devices_are_listed_and_can_be_tested() {
     assert!(devices.iter().any(|d| d.name == "auto" && d.preferred));
     player.test_device("auto", 0).unwrap();
     player.test_device("auto", 7).unwrap();
+    assert!(matches!(
+        player.test_device("none", 0),
+        Err(AppError::DeviceUnavailable(_))
+    ));
+}
+
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
+fn an_output_without_a_device_keeps_step_silently() {
+    let path = film("no-device");
+    // No `--ao=null` here: the device alone must keep every output silent.
+    let player = Player::new(MpvOptions {
+        extra_args: vec!["--vo=null".to_string()],
+        ..MpvOptions::default()
+    })
+    .unwrap();
+    player.set_device(MASTER, "none").unwrap();
+    player.load(MASTER, &path).unwrap();
+    player.load(FOLLOWER, &path).unwrap();
+    assert_eq!(player.state().slots[FOLLOWER].device, "none");
+    player.play().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let in_step = |state: &PlayerState| {
+        state.position > 1.0
+            && state.slots[FOLLOWER]
+                .drift_ms
+                .is_some_and(|drift| drift.abs() < TOLERANCE_MS)
+    };
+    while !in_step(&player.state()) && Instant::now() < deadline {
+        sleep(Duration::from_millis(50));
+    }
+    assert!(in_step(&player.state()), "{:?}", player.diagnostics());
+    let _ = std::fs::remove_file(path);
 }
 
 #[test]

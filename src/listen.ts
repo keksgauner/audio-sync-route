@@ -113,3 +113,37 @@ export function parseDelay(text: string): number {
   if (!Number.isFinite(value)) return 0;
   return Math.min(Math.max(Math.round(value), -5000), 5000);
 }
+
+/** The volume a text holds, 0 to 100; 100 for anything that is none. */
+export function parseVolume(text: string): number {
+  const value = text.trim() === '' ? Number.NaN : Number(text);
+  return Number.isFinite(value) ? Math.round(Math.min(Math.max(value, 0), 100)) : 100;
+}
+
+/**
+ * How loud the element plays, 0 to 1: this device's own volume on top of the
+ * linked output's, both in percent. Cubic like mpv, so the same percentage
+ * sounds the same here and at the computer.
+ */
+export function linkedVolume(ownPercent: number, outputPercent: number): number {
+  const share = (ownPercent / 100) * (outputPercent / 100);
+  return Number.isFinite(share) ? Math.min(Math.max(share, 0), 1) ** 3 : 1;
+}
+
+/** The part of the browser's `MediaDeviceInfo` needed here. */
+export interface SinkDevice {
+  kind: string;
+  deviceId: string;
+  label: string;
+}
+
+/**
+ * The devices this browser can play on, without the entries that only stand
+ * for the default. A browser that has not been given leave yet lists them
+ * without an id; those cannot be chosen and are left out.
+ */
+export function playableSinks(devices: readonly SinkDevice[]): SinkDevice[] {
+  return devices.filter(
+    (device) => device.kind === 'audiooutput' && !['', 'default', 'communications'].includes(device.deviceId),
+  );
+}

@@ -20,7 +20,8 @@ use crate::lang::Lang;
 use crate::listen::{ListenState, Listening};
 use crate::mpv::process::{Mpv, locate_binary};
 use crate::mpv::protocol::{
-    AUTO_DEVICE, AudioTrack, OutputDevice, has_video, parse_audio_tracks, parse_devices,
+    AUTO_DEVICE, AudioTrack, NO_DEVICE, OutputDevice, has_video, mpv_device, parse_audio_tracks,
+    parse_devices,
 };
 use crate::setup::{OutputSetup, Setup};
 use crate::source::Source;
@@ -162,7 +163,8 @@ impl Slot {
             name: None,
             source: None,
             track: None,
-            device: AUTO_DEVICE.to_string(),
+            // Nothing sounds anywhere until a device is chosen for it.
+            device: NO_DEVICE.to_string(),
             volume: 100.0,
             muted: false,
             mpv: None,
@@ -485,7 +487,7 @@ impl Inner {
         let slot = &self.slots[index];
         let video = index == self.master && self.show_video;
         let mut args = vec![
-            format!("--audio-device={}", slot.device),
+            format!("--audio-device={}", mpv_device(&slot.device)),
             format!("--volume={}", slot.volume),
             format!("--mute={}", if slot.muted { "yes" } else { "no" }),
             format!("--vid={}", if video { "auto" } else { "no" }),
@@ -877,9 +879,12 @@ fn lock(inner: &Mutex<Inner>) -> MutexGuard<'_, Inner> {
 impl Player {
     pub fn new(options: MpvOptions) -> Result<Self> {
         let binary = options.binary.clone();
+        let mut slots: Vec<Slot> = (0..MIN_SLOTS).map(|_| Slot::new()).collect();
+        // A film opened right after the start is heard, in one language.
+        slots[MASTER].device = AUTO_DEVICE.to_string();
         let inner = Arc::new(Mutex::new(Inner {
             options,
-            slots: (0..MIN_SLOTS).map(|_| Slot::new()).collect(),
+            slots,
             master: MASTER,
             show_video: true,
             // Working it out costs time and a pass through the whole file.
@@ -983,7 +988,7 @@ impl Player {
             inner.check_slot(slot)?;
             let slot = &mut inner.slots[slot];
             if let Some(mpv) = slot.mpv.as_mut() {
-                mpv.set("audio-device", device)?;
+                mpv.set("audio-device", mpv_device(device))?;
             }
             slot.device = device.to_string();
             Ok(())
@@ -1178,9 +1183,11 @@ impl Player {
                         return slot;
                     };
                     slot.name = saved.name.as_deref().and_then(clean_name);
-                    if !saved.device.trim().is_empty() {
-                        slot.device = saved.device.clone();
-                    }
+                    slot.device = if saved.device.trim().is_empty() {
+                        AUTO_DEVICE.to_string()
+                    } else {
+                        saved.device.clone()
+                    };
                     if saved.volume.is_finite() {
                         slot.volume = saved.volume.clamp(0.0, 100.0);
                     }
@@ -1342,6 +1349,10 @@ impl Player {
     /// Plays a short melody on `device`; `melody` picks one of eight, so each
     /// output can have its own. Fails if the device cannot be opened.
     pub fn test_device(&self, device: &str, melody: usize) -> Result<()> {
+        // mpv would play into the void and call it a success.
+        if device == NO_DEVICE {
+            return Err(AppError::DeviceUnavailable(device.to_string()));
+        }
         let options = self.options();
         let mut args = vec![
             format!("--audio-device={device}"),
@@ -1602,6 +1613,7 @@ mod tests {
         assert_eq!((state.slots.len(), state.master), (MIN_SLOTS, MASTER));
         assert_eq!(state.slots[0].volume, 100.0);
         assert_eq!(state.slots[0].device, AUTO_DEVICE);
+        assert_eq!(state.slots[1].device, NO_DEVICE);
         assert!(state.slots[0].name.is_none());
         // Only files and network streams are opened, also from a saved setup.
         assert!(state.slots[0].path.is_none());
