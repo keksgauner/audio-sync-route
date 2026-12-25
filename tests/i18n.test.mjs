@@ -76,7 +76,8 @@ test('the helpers speak English once switched', () => {
       addressChoices(['192.168.1.5'], '10.0.0.9').map((choice) => choice.label),
       ['All networks', '192.168.1.5', 'This computer only (127.0.0.1)', '10.0.0.9 (not present)'],
     );
-    assert.equal(reachHint('127.0.0.1'), 'Reachable from this computer only.');
+    assert.equal(reachHint('192.168.1.5'), 'Open this address in the browser of another device on the same network.');
+    assert.equal(reachHint('127.0.0.1'), '');
   });
   // And German again afterwards.
   assert.equal(languageName('deu'), 'Deutsch');

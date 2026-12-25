@@ -28,13 +28,15 @@ test('parsePort: whole numbers from 1024 to 65535', () => {
   }
 });
 
-test('reachHint: says when only this machine can open the address', () => {
-  assert.match(reachHint(THIS_MACHINE), /Nur von diesem Rechner/);
+test('reachHint: how to get there from another device; nothing for this machine alone', () => {
+  // The choice above already reads "Nur dieser Rechner"; saying it again helps nobody.
+  assert.equal(reachHint(THIS_MACHINE), '');
+  assert.equal(reachHint('::1'), '');
   assert.match(reachHint('192.168.8.225'), /anderen Geräts/);
   assert.match(reachHint(EVERY_ADDRESS), /anderen Geräts/);
 });
 
-test('isLocalOnly: only the own addresses of the machine, so the no-login warning can go', () => {
+test('isLocalOnly: only the own addresses of the machine', () => {
   assert.equal(isLocalOnly(THIS_MACHINE), true);
   assert.equal(isLocalOnly('::1'), true);
   assert.equal(isLocalOnly(EVERY_ADDRESS), false);

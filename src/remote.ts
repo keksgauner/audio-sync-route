@@ -40,12 +40,15 @@ export function parsePort(text: string): number | null {
   return port >= MIN_PORT && port <= MAX_PORT ? port : null;
 }
 
-/** True if only the machine itself can open the address, so nobody else can take control. */
+/** True if only the machine itself can open the address. */
 export function isLocalOnly(address: string): boolean {
   return address === THIS_MACHINE || address === '::1';
 }
 
-/** Who can open the address shown, in words. */
+/**
+ * How to get to the address shown from another device. Nothing for an address
+ * of the machine alone: the choice above already says so.
+ */
 export function reachHint(address: string): string {
-  return isLocalOnly(address) ? t('reachLocal') : t('reachNetwork');
+  return isLocalOnly(address) ? '' : t('reachNetwork');
 }

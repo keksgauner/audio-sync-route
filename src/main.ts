@@ -1,7 +1,7 @@
 // Control panel. It holds no audio state of its own: it shows what the backend
 // reports and sends every change to the backend.
 
-import { addressChoices, isLocalOnly, parsePort, reachHint } from './remote.ts';
+import { addressChoices, parsePort, reachHint } from './remote.ts';
 import * as backend from './backend.ts';
 import type { SlotIndex } from './backend.ts';
 import { createFileBrowser } from './file-browser.ts';
@@ -277,7 +277,6 @@ const remoteDetails = $('#remote-details');
 const remoteAddress = $<HTMLSelectElement>('#remote-address');
 const remotePort = $<HTMLInputElement>('#remote-port');
 const remoteReach = $('#remote-reach');
-const remoteNoLogin = $('#remote-no-login');
 const remoteUrls = $<HTMLUListElement>('#remote-urls');
 const remoteError = $('#remote-error');
 const playButton = $<HTMLButtonElement>('#play');
@@ -1543,8 +1542,6 @@ function renderRemote(): void {
     // What is being typed stays.
     if (document.activeElement !== remotePort) remotePort.value = String(remote.port);
     setText(remoteReach, reachHint(remote.address));
-    // The warning that there is no login only matters when others can reach the app.
-    remoteNoLogin.hidden = isLocalOnly(remote.address);
   }
   const urls = remote?.enabled ? remote.urls : [];
   remoteDetails.hidden = urls.length === 0;

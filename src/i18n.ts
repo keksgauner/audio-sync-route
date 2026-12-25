@@ -136,7 +136,6 @@ export const TEXTS = {
   allNetworks: ['Alle Netzwerke', 'All networks'],
   thisMachine: ['Nur dieser Rechner ({address})', 'This computer only ({address})'],
   addressMissing: ['{address} (nicht vorhanden)', '{address} (not present)'],
-  reachLocal: ['Nur von diesem Rechner aus erreichbar.', 'Reachable from this computer only.'],
   reachNetwork: [
     'Diese Adresse im Browser eines anderen Geräts im selben Netzwerk öffnen.',
     'Open this address in the browser of another device on the same network.',
