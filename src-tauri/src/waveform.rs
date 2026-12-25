@@ -10,14 +10,15 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use crate::mpv::process::stream_args;
 use crate::source::Source;
 
 /// Length of the piece of sound behind one peak, in ms.
@@ -152,8 +153,16 @@ fn produce(shared: &Shared, mpv: &Path, path: &Path, track: i64) -> Option<Vec<u
         std::process::id(),
         TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
-    let peaks = decode(&shared.stop, mpv, path, track, &raw, &PEAK_SOUND)
-        .and_then(|()| reduce_file(&raw).ok());
+    let peaks = decode(
+        &|| shared.stop.load(Ordering::Relaxed),
+        mpv,
+        None,
+        &Source::file(path),
+        track,
+        &raw,
+        &PEAK_SOUND,
+    )
+    .and_then(|()| reduce_file(&raw).ok());
     let _ = fs::remove_file(&raw);
     let peaks = peaks?;
     if let Some(file) = cached {
@@ -182,11 +191,13 @@ const PEAK_SOUND: Sound = Sound {
 };
 
 /// Lets mpv write the track as sound into `raw`, as fast as it can decode.
-/// `None` if that failed or `stop` was set, as it is when the app closes.
+/// `None` if that failed or `stopped` said so, as it does when the app closes.
+/// `ytdl` is the yt-dlp for streams.
 pub(crate) fn decode(
-    stop: &AtomicBool,
+    stopped: &dyn Fn() -> bool,
     mpv: &Path,
-    path: &Path,
+    ytdl: Option<&Path>,
+    source: &Source,
     track: i64,
     raw: &Path,
     sound: &Sound,
@@ -209,8 +220,18 @@ pub(crate) fn decode(
         .arg(format!("--audio-channels={}", sound.channels))
         .arg(format!("--audio-samplerate={}", sound.rate))
         .arg("--keep-open=no")
-        .arg("--idle=no")
-        .arg(Source::file(path).location())
+        .arg("--idle=no");
+    if source.is_stream() {
+        command.args(stream_args(ytdl));
+    }
+    command.arg(source.location());
+    run(command, stopped)
+}
+
+/// Runs a program without a window to its end. `None` if it failed or
+/// `stopped` said so; it is ended then.
+pub(crate) fn run(mut command: Command, stopped: &dyn Fn() -> bool) -> Option<()> {
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -226,17 +247,49 @@ pub(crate) fn decode(
             Ok(Some(status)) => return status.success().then_some(()),
             Ok(None) => {}
             Err(_) => {
-                let _ = child.kill();
+                end(&mut child);
                 return None;
             }
         }
-        if stop.load(Ordering::Relaxed) {
-            let _ = child.kill();
-            let _ = child.wait();
+        if stopped() {
+            end(&mut child);
             return None;
         }
         thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// Ends a program together with what it started: the ready-made yt-dlp is a
+/// starter whose real work runs in a second process, which a plain kill of
+/// the first would leave behind.
+fn end(child: &mut Child) {
+    let id = child.id().to_string();
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("taskkill");
+        command.args(["/T", "/F", "/PID", &id]);
+        command
+    } else {
+        let mut command = Command::new("kill");
+        command.arg(&id);
+        command
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let _ = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while matches!(child.try_wait(), Ok(None)) && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// Turns raw sound (unsigned 8 bit, silence at 128) into one peak per bucket.
@@ -309,6 +362,12 @@ pub(crate) fn track_key(path: &Path, track: i64) -> Option<String> {
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |since| since.as_secs());
     Some(key_of(path, track, metadata.len(), modified))
+}
+
+/// The same for a stream: its address stands for it as long as the app runs.
+pub(crate) fn stream_key(url: &str, track: i64) -> String {
+    let hash = fnv1a(&[b"stream", url.as_bytes(), &track.to_le_bytes()]);
+    format!("{hash:016x}")
 }
 
 fn key_of(path: &Path, track: i64, size: u64, modified: u64) -> String {

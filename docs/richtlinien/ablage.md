@@ -32,7 +32,7 @@ Pfade werden nie fest eingetragen, sondern über die Pfad-Schnittstelle von Taur
 | Zertifikat der Fernbedienung samt Schlüssel (`remote-certificate.json`) | wie Einstellungen | wie Einstellungen |
 | Von der App geladene Programme (`tools/`: yt-dlp, unter Windows mpv) | `~/.local/share/de.keksgauner.audiosyncroute/` | `%APPDATA%\de.keksgauner.audiosyncroute\` |
 | Cache (z. B. berechnete Wellenformen) | `~/.cache/de.keksgauner.audiosyncroute/` | `%LOCALAPPDATA%\de.keksgauner.audiosyncroute\` |
-| Daten der Web-Ansicht (z. B. gemerkte Zoomstufe) | `~/.local/share/de.keksgauner.audiosyncroute/` | `%LOCALAPPDATA%\de.keksgauner.audiosyncroute\` |
+| Daten der Web-Ansicht (z. B. gemerkte Zoomstufe, Darstellung) | `~/.local/share/de.keksgauner.audiosyncroute/` | `%LOCALAPPDATA%\de.keksgauner.audiosyncroute\` |
 | Protokolle | im Datenverzeichnis unter `logs/` | im Datenverzeichnis unter `logs\` |
 
 - Der Cache darf jederzeit gelöscht werden; die App baut ihn neu auf. Wellenformen
@@ -40,6 +40,8 @@ Pfade werden nie fest eingetragen, sondern über die Pfad-Schnittstelle von Taur
 - Unter `listen/` liegt der Ton für Browser, die mithören: je Quelle und Tonspur eine
   WAV-Datei, etwa 700 MB je Stunde. Diese Dateien gehören zur Sitzung: Beim Start der
   App wird der Ordner geleert, und es bleiben höchstens drei Dateien liegen.
+- Unter `pictures/` liegt das Bild von Streams für Browser. Es gilt dasselbe: beim Start
+  geleert, höchstens drei Dateien.
 - Die App schreibt nichts in ihr Installationsverzeichnis.
 
 ## Projektdateien

@@ -7,8 +7,9 @@ export interface AudioTrack { id: number; lang: string | null; title: string | n
 export interface OutputDevice { name: string; description: string; preferred: boolean }
 /** `path` is a file path or a stream address; `fileName` is the short name to show for either. */
 /** `remoteOnly`: heard in linked browsers only, `device` is kept for later; `linked`: how many browsers are linked now. */
+/** `live`: a stream without a fixed end. */
 /** `name`: what the user called the output; without one it is "Ausgabe n" ("Output n"). */
-export interface SlotState { name: string | null; path: string | null; fileName: string | null; isStream: boolean; tracks: AudioTrack[]; track: number | null; device: string; volume: number; muted: boolean; remoteOnly: boolean; linked: number; hasVideo: boolean; duration: number | null; offsetMs: number; driftMs: number | null }
+export interface SlotState { name: string | null; path: string | null; fileName: string | null; isStream: boolean; live: boolean; tracks: AudioTrack[]; track: number | null; device: string; volume: number; muted: boolean; remoteOnly: boolean; linked: number; hasVideo: boolean; duration: number | null; offsetMs: number; driftMs: number | null }
 /**
  * `master`: place of the main output in `slots`; it sets the clock and shows the picture.
  * `volume`: the general volume, 0 to 100, on top of each output's own.
@@ -39,7 +40,9 @@ export type WaveformState = { status: 'none' | 'pending' } | { status: 'ready'; 
 export interface Clock { playing: boolean; position: number }
 /**
  * The sound of what an output plays, for a browser that plays along. `none`: there
- * is none (not allowed, a stream, nothing loaded). `pending`: the file is being
+ * is none (not allowed, a live stream, nothing loaded). `pending`: the file is being
  * written, ask again. `ready`: `file` is the name to fetch below `/api/listen/`.
  */
 export type ListenState = { status: 'none' | 'pending' } | { status: 'ready'; file: string };
+/** Whether a browser can have the picture of the main output. `pending`: a stream's is being fetched, ask again. */
+export interface BrowserPictureState { status: 'none' | 'pending' | 'ready' }

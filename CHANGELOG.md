@@ -3,6 +3,30 @@
 Changes per version, from the user's point of view. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.1] - 2026-12-25
+
+### Added
+
+- Streams and pages of video sites also reach the browser on the remote control: a
+  linked browser plays their sound, and their picture is shown there. The app fetches
+  both first, which takes a moment with long videos; the picture needs yt-dlp. Live
+  streams are not possible.
+- "Link this device" has its own mute button and a test tone.
+- "Appearance" in the settings: light, dark, or the same as the system, which is the
+  default. Every browser on the remote control has its own choice.
+
+### Changed
+
+- "Link this device" is tidier: volume and delay have a line of their own, and the
+  delay can be changed in steps of 10 ms and reset.
+
+### Fixed
+
+- The address of a playlist, for example on YouTube, failed to open. Its first video is
+  played now. The address of a video inside a playlist plays that video.
+- The list of outputs under "Link this device" no longer becomes huge when a device has
+  a long name.
+
 ## [1.2.0] - 2026-12-25
 
 ### Added

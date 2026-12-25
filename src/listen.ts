@@ -114,6 +114,42 @@ export function parseDelay(text: string): number {
   return Math.min(Math.max(Math.round(value), -5000), 5000);
 }
 
+/** A short rising melody as a WAV file (mono, 16 bit), to hear whether a device works. */
+export function testMelody(rate = 22_050): Uint8Array<ArrayBuffer> {
+  const notes = [261.63, 329.63, 392.0];
+  const step = 0.24;
+  const ring = 0.9;
+  const count = Math.round(((notes.length - 1) * step + ring) * rate);
+  const bytes = new Uint8Array(44 + count * 2);
+  const view = new DataView(bytes.buffer);
+  const text = (at: number, value: string): void => {
+    for (let i = 0; i < value.length; i++) bytes[at + i] = value.charCodeAt(i);
+  };
+  text(0, 'RIFF');
+  view.setUint32(4, 36 + count * 2, true);
+  text(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  text(36, 'data');
+  view.setUint32(40, count * 2, true);
+  for (let i = 0; i < count; i++) {
+    let sample = 0;
+    for (const [index, frequency] of notes.entries()) {
+      // Each note swells in gently and dies away, as at the computer.
+      const time = i / rate - index * step;
+      if (time < 0 || time > ring) continue;
+      sample += Math.min(1, time * 40) * Math.exp(-4 * time) * Math.sin(2 * Math.PI * frequency * time);
+    }
+    view.setInt16(44 + i * 2, Math.round(Math.max(-1, Math.min(1, sample * 0.3)) * 32_767), true);
+  }
+  return bytes;
+}
+
 /** The volume a text holds, 0 to 100; 100 for anything that is none. */
 export function parseVolume(text: string): number {
   const value = text.trim() === '' ? Number.NaN : Number(text);
@@ -153,13 +189,19 @@ export interface PictureAsk {
   master: number;
   allowPicture: boolean;
   showVideo: boolean;
-  slots: readonly { path: string | null; isStream: boolean; hasVideo: boolean }[];
+  slots: readonly { path: string | null; isStream: boolean; live: boolean; duration: number | null; hasVideo: boolean }[];
 }
 
-/** What the browser can show of `state`: the main output's file, if that is allowed and it has a picture. */
+/** A stream without an end cannot be fetched for a browser. One whose length is not known may be one. */
+export function isEndless(slot: { isStream: boolean; live: boolean; duration: number | null }): boolean {
+  return slot.isStream && (slot.live || !(slot.duration !== null && slot.duration > 0));
+}
+
+/** What the browser can show of `state`: the main output's file or stream, if that is allowed and it has a picture. */
 export function pictureSource(state: PictureAsk | null): string | null {
   const main = state?.slots[state.master];
   if (!state || !main || !state.allowPicture || !state.showVideo) return null;
-  if (main.path === null || main.isStream || !main.hasVideo) return null;
+  if (main.path === null || !main.hasVideo || isEndless(main)) return null;
+  if (main.isStream) return /^https?:/i.test(main.path) ? main.path : null;
   return /\.(mp4|m4v|webm|mkv|mov)$/i.test(main.path) ? main.path : null;
 }

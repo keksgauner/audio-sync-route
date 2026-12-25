@@ -12,9 +12,10 @@ hears it in English on headphones.
 
 - Up to eight outputs. Each has its own audio track, device, volume, mute and start offset.
 - The film's picture inside the app, or in a window of its own for a projector.
-- Plays files and network streams.
+- Plays files, network streams and pages of video sites, playlists included (their first video).
 - Remote control in the browser of a phone or another computer. A browser can also
-  link to an output and play its sound itself, for example on headphones.
+  show the picture, and link to an output and play its sound itself, for example on
+  headphones. That works with files and with streams that are not live.
 - For Linux and Windows, on Intel/AMD (x64) and ARM64.
 - The interface is in German or English.
 
@@ -86,8 +87,9 @@ A stream with a picture shows it like a film, live streams included. If it offer
 several languages, they appear as audio tracks.
 
 **Video sites** — the address of a page, for example a YouTube video, through
-[yt-dlp](https://github.com/yt-dlp/yt-dlp). It is not part of the app: the settings show
-under "Programs" whether it is there, and "Download" fetches the newest one. Every output loads the video for itself, and all
+[yt-dlp](https://github.com/yt-dlp/yt-dlp). Of a playlist the first video is played.
+yt-dlp is not part of the app: the settings show under "Programs" whether it is there,
+and "Download" fetches the newest one. Every output loads the video for itself, and all
 stay in sync. Sites change often: if a page stops working, a newer yt-dlp usually helps.
 
 **Not possible** — copy-protected streams (DRM), as the large paid services use them.

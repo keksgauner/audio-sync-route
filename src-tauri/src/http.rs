@@ -331,6 +331,7 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
             }
             to_json(player.clock())
         }
+        ("GET", ["picture", "status"]) => to_json(player.browser_picture()),
         ("GET", ["slots", slot, "listen"]) => to_json(player.listen(slot_index(slot)?)?),
         ("GET", ["slots", slot, "waveform"]) => to_json(player.waveform(slot_index(slot)?)?),
         ("POST", ["devices", "test"]) => {
@@ -1460,6 +1461,11 @@ mod tests {
     fn there_is_no_picture_for_browsers_without_a_film() {
         let player = player();
         assert_eq!(call(&player, "GET", "/api/picture", "").0, 404);
+        player.set_allow_picture(true).unwrap();
+        assert_eq!(
+            call(&player, "GET", "/api/picture/status", ""),
+            (200, json!({ "status": "none" }))
+        );
     }
 
     #[test]

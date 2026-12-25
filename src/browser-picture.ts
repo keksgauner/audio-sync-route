@@ -12,8 +12,11 @@ const CLOCK_MS = 500;
 const STEER_MS = 250;
 /** At rest the picture may be this far from the position, in seconds. */
 const REST_TOLERANCE_S = 0.05;
+/** How often a stream's picture that is still being fetched is asked for again, in ms. */
+const FETCH_MS = 1500;
 
-export type PictureView = 'none' | 'loading' | 'showing' | 'unplayable';
+/** `fetching`: the app gets the stream's picture first. `failed`: it could not. */
+export type PictureView = 'none' | 'fetching' | 'failed' | 'loading' | 'showing' | 'unplayable';
 
 export interface BrowserPicture {
   /** Follows the app's state; tells what the element shows now. */
@@ -29,6 +32,7 @@ export function createBrowserPicture(video: HTMLVideoElement, changed: () => voi
   let afterSeek = false;
   let clockTimer: number | undefined;
   let steerTimer: number | undefined;
+  let fetchTimer: number | undefined;
 
   video.muted = true;
   video.playsInline = true;
@@ -92,9 +96,33 @@ export function createBrowserPicture(video: HTMLVideoElement, changed: () => voi
 
   function stop(): void {
     stopFollowing();
+    window.clearTimeout(fetchTimer);
     video.pause();
     video.removeAttribute('src');
     video.load();
+  }
+
+  function load(wanted: string): void {
+    show('loading');
+    video.src = backend.pictureUrl(wanted);
+    void readClock();
+    clockTimer = window.setInterval(() => void readClock(), CLOCK_MS);
+    steerTimer = window.setInterval(follow, STEER_MS);
+  }
+
+  /** Asks until the app has the stream's picture. */
+  async function fetchFirst(wanted: string): Promise<void> {
+    let status: 'none' | 'pending' | 'ready' = 'pending';
+    try {
+      status = (await backend.getPictureStatus()).status;
+    } catch {
+      // The connection is gone for now; asked again.
+    }
+    // Something else is loaded by now.
+    if (source !== wanted) return;
+    if (status === 'ready') load(wanted);
+    else if (status === 'none') show('failed');
+    else fetchTimer = window.setTimeout(() => void fetchFirst(wanted), FETCH_MS);
   }
 
   // As in the app's picture window: a double-click fills the screen.
@@ -120,11 +148,12 @@ export function createBrowserPicture(video: HTMLVideoElement, changed: () => voi
         show('none');
         return view;
       }
-      show('loading');
-      video.src = backend.pictureUrl(wanted);
-      void readClock();
-      clockTimer = window.setInterval(() => void readClock(), CLOCK_MS);
-      steerTimer = window.setInterval(follow, STEER_MS);
+      if (state?.slots[state.master]?.isStream) {
+        show('fetching');
+        void fetchFirst(wanted);
+      } else {
+        load(wanted);
+      }
       return view;
     },
   };

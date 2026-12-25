@@ -7,6 +7,7 @@ import { formatMs } from './format.ts';
 import { t } from './i18n.ts';
 import {
   addSample,
+  isEndless,
   linkedVolume,
   listenTarget,
   playableSinks,
@@ -15,6 +16,7 @@ import {
   parseVolume,
   positionAt,
   steer,
+  testMelody,
   type ClockSample,
   type SinkDevice,
 } from './listen.ts';
@@ -34,6 +36,7 @@ const REST_TOLERANCE_S = 0.05;
 const DELAY_KEY = 'audiosyncroute.listenDelay';
 /** Where the volume and the output of this device are kept. */
 const VOLUME_KEY = 'audiosyncroute.listenVolume';
+const MUTE_KEY = 'audiosyncroute.listenMute';
 const SINK_KEY = 'audiosyncroute.listenSink';
 const FOLD_KEY = 'audiosyncroute.listenFold';
 /**
@@ -75,9 +78,12 @@ export interface Listening {
   render(state: PlayerState | null): void;
 }
 
-/** What the output plays, if this device can play it too: a file with an audio track. */
+/** How long the test button stays green after a tone that played. */
+const TEST_OK_MS = 4000;
+
+/** What the output plays, if this device can play it too: anything with an audio track and an end. */
 function soundKey(slot: SlotState | undefined): string | null {
-  return slot && slot.path !== null && !slot.isStream && slot.track !== null ? `${slot.track}\n${slot.path}` : null;
+  return slot && slot.path !== null && !isEndless(slot) && slot.track !== null ? `${slot.track}\n${slot.path}` : null;
 }
 
 export function createListening(panel: HTMLElement, outputLabel: (index: number) => string): Listening {
@@ -86,6 +92,9 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
   const delayInput = required<HTMLInputElement>(panel, '#listen-delay');
   const volumeInput = required<HTMLInputElement>(panel, '#listen-volume');
   const volumeOut = required<HTMLElement>(panel, '#listen-volume-out');
+  const muteButton = required<HTMLButtonElement>(panel, '#listen-mute');
+  const testButton = required<HTMLButtonElement>(panel, '#listen-test');
+  const testStatus = required<HTMLElement>(panel, '#listen-test-status');
   const sinkSelect = required<HTMLSelectElement>(panel, '#listen-sink');
   const sinksButton = required<HTMLButtonElement>(panel, '#listen-sinks');
   const sinkNote = required<HTMLElement>(panel, '#listen-sink-note');
@@ -214,7 +223,7 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
       if (loadedKey !== null) dropSound();
     }
     if (key === null) {
-      say(slot?.isStream ? t('listenNoStream') : t('listenNothing'));
+      say(slot?.path != null && isEndless(slot) ? t('listenNoStream') : t('listenNothing'));
       return;
     }
     if (failed) {
@@ -272,7 +281,7 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
     }
     afterSeek = false;
     if (audio.playbackRate !== action.rate) audio.playbackRate = action.rate;
-    say(slot.muted ? t('listenMuted') : t('listenRunning', { drift: formatMs(drift * 1000) }));
+    say(slot.muted ? t('listenMuted') : muted ? t('listenMutedHere') : t('listenRunning', { drift: formatMs(drift * 1000) }));
   }
 
   function start(): void {
@@ -309,10 +318,24 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
     chosen = Number(outputSelect.value);
     step();
   });
-  delayInput.addEventListener('change', () => {
-    delayMs = parseDelay(delayInput.value);
+  function setDelay(text: string): void {
+    delayMs = parseDelay(text);
     delayInput.value = String(delayMs);
     store(DELAY_KEY, String(delayMs));
+  }
+  delayInput.addEventListener('change', () => setDelay(delayInput.value));
+  for (const button of panel.querySelectorAll<HTMLButtonElement>('[data-delay]')) {
+    button.addEventListener('click', () => setDelay(String(delayMs + Number(button.dataset.delay))));
+  }
+  required<HTMLButtonElement>(panel, '#listen-delay-reset').addEventListener('click', () => setDelay('0'));
+
+  let muted = stored(MUTE_KEY) === 'yes';
+  muteButton.setAttribute('aria-pressed', String(muted));
+  muteButton.addEventListener('click', () => {
+    muted = !muted;
+    muteButton.setAttribute('aria-pressed', String(muted));
+    store(MUTE_KEY, muted ? 'yes' : 'no');
+    followOutput();
   });
 
   function applyVolume(percent: number): void {
@@ -325,7 +348,7 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
     const slot = chosen === null ? undefined : state?.slots[chosen];
     audio.volume = linkedVolume(volumeInput.valueAsNumber, ((slot?.volume ?? 100) * (state?.volume ?? 100)) / 100);
     // Not during the silence at the start: it must count as real playback.
-    audio.muted = ready && slot?.muted === true;
+    audio.muted = ready && (muted || slot?.muted === true);
   }
   volumeInput.value = String(parseVolume(stored(VOLUME_KEY)));
   applyVolume(volumeInput.valueAsNumber);
@@ -413,6 +436,40 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
       // Refused or closed: the default stays.
     }
   }
+
+  let testTimer: number | undefined;
+  let testUrl: string | null = null;
+
+  /** Plays the melody on the chosen output at this device's own volume, linked or not. */
+  async function playTest(): Promise<void> {
+    window.clearTimeout(testTimer);
+    testButton.classList.remove('ok', 'failed');
+    testStatus.textContent = '';
+    testButton.disabled = true;
+    let text = t('deviceWorks');
+    let worked = true;
+    try {
+      testUrl ??= URL.createObjectURL(new Blob([testMelody()], { type: 'audio/wav' }));
+      const tone = new Audio(testUrl) as SinkAudio;
+      if (sink !== '') await tone.setSinkId?.(sink);
+      tone.volume = linkedVolume(volumeInput.valueAsNumber, 100);
+      await tone.play();
+    } catch {
+      worked = false;
+      text = t('listenTestFailed');
+    }
+    testButton.disabled = false;
+    testButton.classList.add(worked ? 'ok' : 'failed');
+    testButton.title = t('testResult', { result: text });
+    testStatus.textContent = text;
+    if (!worked) return;
+    testTimer = window.setTimeout(() => {
+      testButton.classList.remove('ok');
+      testButton.title = t('testTone');
+      testStatus.textContent = '';
+    }, TEST_OK_MS);
+  }
+  testButton.addEventListener('click', () => void playTest());
 
   sinkSelect.addEventListener('change', () => void chooseSink(sinkSelect.value));
   sinksButton.addEventListener('click', () => void askForSinks());

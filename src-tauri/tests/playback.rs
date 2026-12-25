@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 
 use audio_sync_route_lib::error::AppError;
 use audio_sync_route_lib::listen::ListenState;
-use audio_sync_route_lib::player::{FOLLOWER, MASTER, MpvOptions, Player, PlayerState};
+use audio_sync_route_lib::player::{
+    BrowserPicture, FOLLOWER, MASTER, MpvOptions, Player, PlayerState,
+};
 use audio_sync_route_lib::waveform::WaveformState;
 
 /// Sync quality we expect once playback has settled, in ms.
@@ -745,6 +747,104 @@ fn a_stream_plays_like_a_film() {
 
     drop(player);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Asks for the sound of the main output until it is there; its length in bytes.
+fn sound_length(player: &Player) -> u64 {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        match player.listen(MASTER).unwrap() {
+            ListenState::Ready { file } => {
+                let file = player.listen_file(&file).expect("the file is there");
+                return file.metadata().unwrap().len();
+            }
+            ListenState::Pending if Instant::now() < deadline => sleep(Duration::from_millis(50)),
+            other => panic!("no sound for the stream: {other:?}"),
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
+fn a_playlist_plays_its_first_entry_and_browsers_hear_the_same() {
+    let dir = stream_dir("playlist");
+    for (name, seconds) in [("first.wav", "4"), ("second.wav", "9")] {
+        let status = Command::new("ffmpeg")
+            .args(["-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+            .arg(format!("sine=frequency=440:duration={seconds}"))
+            .arg(dir.join(name))
+            .status()
+            .expect("ffmpeg must be installed for this test");
+        assert!(status.success());
+    }
+    let address = serve(&dir);
+    std::fs::write(
+        dir.join("list.m3u"),
+        format!("#EXTM3U\n{address}/first.wav\n{address}/second.wav\n"),
+    )
+    .unwrap();
+    let url = format!("{address}/list.m3u");
+
+    let player = Player::new(options()).unwrap();
+    let sounds = stream_dir("playlist-sounds");
+    player.set_listen_dir(sounds.clone());
+    player.set_allow_listening(true).unwrap();
+    let state = player.open(MASTER, &url).unwrap();
+    // The address stays as entered; what plays is the first entry.
+    assert_eq!(state.slots[MASTER].path.as_deref(), Some(url.as_str()));
+    assert!((state.duration - 4.0).abs() < 0.2, "{}", state.duration);
+
+    // Only the first entry's 4 s of stereo at 48 kHz with 16 bit.
+    let (length, expected) = (sound_length(&player), 4 * 48_000 * 2 * 2);
+    assert!(
+        (expected - 50_000..expected + 50_000).contains(&length),
+        "{length} bytes"
+    );
+
+    // At its end mpv must not go on to the second entry.
+    player.play().unwrap();
+    sleep(Duration::from_secs(6));
+    let state = player.state();
+    assert!((state.duration - 4.0).abs() < 0.2, "{}", state.duration);
+    drop(player);
+    let _ = std::fs::remove_dir_all(dir);
+    let _ = std::fs::remove_dir_all(sounds);
+}
+
+/// Needs the internet: a playlist of a video site, up to what a browser gets.
+/// Run by hand: `cargo test --test playback video_site -- --ignored`, with
+/// the playlist's address in `PLAYLIST_URL`.
+#[test]
+#[ignore = "needs mpv, yt-dlp and the internet"]
+fn a_playlist_of_a_video_site_reaches_the_browser() {
+    let Ok(url) = std::env::var("PLAYLIST_URL") else {
+        eprintln!("skipped: PLAYLIST_URL is not set");
+        return;
+    };
+    let (sounds, pictures) = (stream_dir("site-sounds"), stream_dir("site-pictures"));
+    let player = Player::new(options()).unwrap();
+    player.set_listen_dir(sounds.clone());
+    player.set_picture_dir(pictures.clone());
+    player.set_allow_listening(true).unwrap();
+    player.set_allow_picture(true).unwrap();
+    let state = player.open(MASTER, &url).unwrap();
+    assert!(state.duration > 0.0 && state.slots[MASTER].has_video);
+
+    let deadline = Instant::now() + Duration::from_secs(240);
+    while player.browser_picture() == BrowserPicture::Pending {
+        assert!(Instant::now() < deadline, "the picture takes too long");
+        // Asked for at the same time, as a browser does.
+        let _ = player.listen(MASTER);
+        sleep(Duration::from_millis(500));
+    }
+    let (picture, kind) = player.picture_file().expect("the picture is there");
+    eprintln!("{kind}, {} bytes", picture.metadata().unwrap().len());
+    let expected = state.duration * 48_000.0 * 4.0;
+    let length = sound_length(&player) as f64;
+    assert!((length / expected - 1.0).abs() < 0.02, "{length} bytes");
+    drop(player);
+    let _ = std::fs::remove_dir_all(sounds);
+    let _ = std::fs::remove_dir_all(pictures);
 }
 
 #[test]

@@ -5,7 +5,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { commandError, getLanguage, t, type Language } from './i18n.ts';
-import type { AppInfo, Clock, DirListing, ListenState, OutputDevice, PlayerState, RemoteInfo, Tools, Update, WaveformState } from './types.ts';
+import type { AppInfo, BrowserPictureState, Clock, DirListing, ListenState, OutputDevice, PlayerState, RemoteInfo, Tools, Update, WaveformState } from './types.ts';
 
 /** Position of an output in `PlayerState.slots`. */
 export type SlotIndex = number;
@@ -455,6 +455,11 @@ export function reset(): Promise<PlayerState> {
 /** Browser only: the app's playback position right now, without linking to an output. */
 export function getPlainClock(): Promise<Clock> {
   return request({ method: 'GET', path: '/api/clock' });
+}
+
+/** Browser only: whether the picture is there. Asking makes the app fetch a stream's. */
+export function getPictureStatus(): Promise<BrowserPictureState> {
+  return request({ method: 'GET', path: '/api/picture/status' });
 }
 
 /** Browser only: where the film at `path` is to be had for a video element. */

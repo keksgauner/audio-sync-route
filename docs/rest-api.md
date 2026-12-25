@@ -73,6 +73,7 @@ in the browser. Scripts and `curl` are not affected by this.
 | POST | `/api/pictures` | – | Open one more window with the film's picture at the computer, for a further projector. Needs a file with a picture on the main track; at most four (422 otherwise) |
 | DELETE | `/api/pictures/{id}` | – | Close the further picture window with this number (`id` from `pictures` in the state) |
 | GET | `/api/picture` | – | The film of the main track as a file, for a video element (see "Picture in the browser"). Understands `Range`. 404 if there is none or it is not allowed |
+| GET | `/api/picture/status` | – | Whether that picture is there (see "Picture in the browser") |
 | GET | `/api/files?path=/path` | – | List a folder; without `path` the home folder |
 
 Positive offset: the output plays later than the main track. Negative offset: it
@@ -95,12 +96,13 @@ A browser on the remote control can link itself to an output and play its sound
 itself. The file contains the sound at full volume; the browser itself applies `volume` and `muted` of the output
 and the general volume. This must
 be allowed on the computer in the settings (`allowListening` in the state); it cannot be switched on through the
-REST API. It works with files, not with streams.
+REST API. It works with files and with streams that have an end, not with live streams.
 
 `GET /api/slots/{n}/listen` answers with a field `status`:
 
 - `{"status": "pending"}`: The file is still being written; ask again later.
-- `{"status": "none"}`: There is no sound: not allowed, a stream or nothing loaded.
+- `{"status": "none"}`: There is no sound: not allowed, a live stream, nothing loaded, or it could not be
+  prepared. A failed one is tried again after a minute at the earliest.
 - `{"status": "ready", "file": "….wav"}`: The file is at `/api/listen/….wav`.
 
 The file begins at the start of the source. The position that should be heard right now is
@@ -112,7 +114,13 @@ The page shows the film's picture in a silent video element that plays `/api/pic
 and follows `/api/clock`. This has to be allowed on the computer in the settings
 (`allowPicture` in the state); it cannot be switched on through the interface. It works
 for files ending in `mp4`, `m4v`, `webm`, `mkv` or `mov` whose picture the browser can
-decode, not for streams, and not while the picture is switched off.
+decode, and for `http` and `https` streams that have an end, not while the picture is
+switched off.
+
+The picture of a stream is fetched first. `GET /api/picture/status` starts that and
+answers with a field `status`: `pending` (ask again; without anyone asking for a minute
+and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files it says
+`ready` or `none` at once.
 
 ## State
 
@@ -124,6 +132,7 @@ decode, not for streams, and not while the picture is switched off.
       "path": "/filme/film.mkv",
       "fileName": "film.mkv",
       "isStream": false,
+      "live": false,
       "tracks": [
         { "id": 1, "lang": "deu", "title": "Deutsch", "codec": "ac3", "channels": 6 },
         { "id": 2, "lang": "eng", "title": null, "codec": "dts", "channels": 6 }
@@ -167,6 +176,7 @@ decode, not for streams, and not while the picture is switched off.
   name for display and whether it is a stream. Allowed are `http`, `https`, `rtsp`,
   `rtsps`, `rtmp`, `rtmps`, `rtp`, `udp`, `srt`, `mms` and `mmsh`; everything else is
   rejected with 422.
+- `live` of an output: It plays a live stream.
 - `live`: The main track plays a live stream. It has no fixed end, `duration`
   grows along.
 - `remoteOnly`: The output can be heard only in linked browsers; `device` stays remembered for

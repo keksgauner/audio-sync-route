@@ -19,7 +19,7 @@ use crate::error::{AppError, Result};
 use crate::lang::Lang;
 use crate::links::Links;
 use crate::listen::{ListenState, Listening};
-use crate::mpv::process::{Mpv, locate_binary};
+use crate::mpv::process::{Mpv, locate_binary, stream_args};
 use crate::mpv::protocol::{
     AUTO_DEVICE, AudioTrack, NO_DEVICE, OutputDevice, has_video, mpv_device, parse_audio_tracks,
     parse_devices,
@@ -137,6 +137,8 @@ struct Slot {
     /// A name the user gave this output; without one it is "Ausgabe n".
     name: Option<String>,
     source: Option<Source>,
+    /// The address mpv ended up at: the first video, if `source` is a playlist.
+    address: Option<String>,
     track: Option<i64>,
     device: String,
     /// 0..=100
@@ -173,6 +175,7 @@ impl Slot {
         Self {
             name: None,
             source: None,
+            address: None,
             track: None,
             // Nothing sounds anywhere until a device is chosen for it.
             device: NO_DEVICE.to_string(),
@@ -266,6 +269,8 @@ impl Slot {
             path: self.source.as_ref().map(Source::text),
             file_name: self.source.as_ref().map(Source::name),
             is_stream: self.is_stream(),
+            live: self.live,
+            address: self.address.clone(),
             tracks: self.tracks.clone(),
             track: self.track,
             device: self.device.clone(),
@@ -291,6 +296,11 @@ pub struct SlotState {
     /// A short name for display.
     pub file_name: Option<String>,
     pub is_stream: bool,
+    /// A stream without a fixed end.
+    pub live: bool,
+    /// For a stream the address mpv ended up at, see `Slot::address`.
+    #[serde(skip)]
+    pub address: Option<String>,
     pub tracks: Vec<AudioTrack>,
     pub track: Option<i64>,
     pub device: String,
@@ -306,6 +316,30 @@ pub struct SlotState {
     pub offset_ms: f64,
     /// How far this output currently is from where it should be, in ms.
     pub drift_ms: Option<f64>,
+}
+
+impl SlotState {
+    /// The address of the stream this output plays, if it can be fetched for a
+    /// browser: a live one has no end.
+    fn finite_stream(&self) -> Option<&str> {
+        let ends = self.duration.is_some_and(|duration| duration > 0.0);
+        if !self.is_stream || self.live || !ends {
+            return None;
+        }
+        self.address.as_deref()
+    }
+}
+
+/// Whether browsers can have the main output's picture; see `Player::browser_picture`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum BrowserPicture {
+    /// There is none: not allowed, switched off, a live stream, no picture, or
+    /// it could not be fetched.
+    None,
+    /// The stream's picture is being fetched; ask again.
+    Pending,
+    Ready,
 }
 
 /// The clock never runs further than this past the last measurement, in seconds.
@@ -417,6 +451,9 @@ fn load_file(mpv: &mut Mpv, source: &str, timeout: Duration) -> Result<Option<f6
     {
         return Ok(None);
     }
+    // Out of a list only the first entry is played; without this mpv would go
+    // on to the next at its end.
+    mpv.command(&[json!("playlist-clear")])?;
     // The length follows the event by a moment at most.
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
@@ -428,6 +465,14 @@ fn load_file(mpv: &mut Mpv, source: &str, timeout: Duration) -> Result<Option<f6
         }
         thread::sleep(POLL);
     }
+}
+
+/// A time mpv reports, unless it lies well before the start of what is loaded.
+/// Right after loading or a change of track mpv can say 0 for a moment, which
+/// a stream with timestamps of its own never means.
+fn plausible(reported: Option<f64>, start: f64) -> Option<f64> {
+    const EARLY: f64 = 0.5;
+    reported.filter(|time| *time >= start - EARLY)
 }
 
 fn wait_seek(mpv: &mut Mpv) -> Result<()> {
@@ -588,14 +633,7 @@ impl Inner {
         if source.is_stream() {
             // Keep the stream's own timestamps, see `Slot::start`.
             args.push("--rebase-start-time=no".to_string());
-            // Give up on a dead address before the user does.
-            args.push("--network-timeout=15".to_string());
-        }
-        if let Some(ytdl) = &self.options.ytdl {
-            args.push(format!(
-                "--script-opts-append=ytdl_hook-ytdl_path={}",
-                ytdl.display()
-            ));
+            args.extend(stream_args(self.options.ytdl.as_deref()));
         }
         args.extend(self.options.extra_args.iter().cloned());
         args
@@ -697,6 +735,14 @@ impl Inner {
         } else {
             0.0
         };
+        let address = if source.is_stream() {
+            let path = mpv.get("path")?;
+            path.and_then(|path| Source::parse(path.as_str()?).ok())
+                .filter(Source::is_stream)
+                .map(|source| source.location())
+        } else {
+            None
+        };
         let track_list = mpv.get("track-list")?.unwrap_or(Value::Null);
         let tracks = parse_audio_tracks(&track_list);
         let preferred = mpv.get("aid")?.and_then(|id| id.as_i64());
@@ -711,6 +757,7 @@ impl Inner {
 
         let slot = &mut self.slots[index];
         slot.source = Some(source.clone());
+        slot.address = address;
         slot.track = Some(track);
         slot.has_video = has_video(&track_list);
         slot.tracks = tracks;
@@ -843,16 +890,18 @@ impl Inner {
         };
         master_slot.refresh_duration();
         let master_base = master_slot.base;
+        let master_start = master_slot.start;
         let Some(master) = master_slot.mpv.as_mut() else {
             return Ok(());
         };
         let paused = master.get_bool("pause")?.unwrap_or(true);
         let ended = master.get_bool("eof-reached")?.unwrap_or(false);
         // The audio clock is finer than `time-pos`, which only moves once per video frame.
-        let position = match master.get_f64("audio-pts")? {
-            Some(position) => position,
-            None => master.get_f64("time-pos")?.unwrap_or(master_base),
-        } - master_base;
+        let position = match plausible(master.get_f64("audio-pts")?, master_start) {
+            Some(position) => position - master_base,
+            None => plausible(master.get_f64("time-pos")?, master_start)
+                .map_or(self.position, |position| position - master_base),
+        };
         let playing = !paused && !ended;
         // Not through `set_position`: the outputs are borrowed here.
         self.position = position;
@@ -1060,8 +1109,12 @@ pub struct Player {
     /// The mpv executable, kept here so that asking for a waveform never
     /// waits for a source that is still loading.
     binary: Mutex<PathBuf>,
+    /// The yt-dlp, here for the same reason.
+    ytdl: Mutex<Option<PathBuf>>,
     waveforms: Waveforms,
     listening: Listening,
+    /// The pictures of streams, fetched for browsers.
+    stream_pictures: Listening,
     /// Shared with `Inner`, so that noting a browser never waits for a source that loads.
     links: Arc<Mutex<Links>>,
 }
@@ -1103,6 +1156,7 @@ impl Player {
         if options.ytdl.is_none() {
             options.ytdl = crate::mpv::process::locate_ytdl(&binary);
         }
+        let ytdl = options.ytdl.clone();
         let slots = fresh_slots();
         let links = Arc::new(Mutex::new(Links::default()));
         let inner = Arc::new(Mutex::new(Inner {
@@ -1146,8 +1200,10 @@ impl Player {
             snapshot,
             stop,
             binary: Mutex::new(binary),
+            ytdl: Mutex::new(ytdl),
             waveforms: Waveforms::default(),
             listening: Listening::default(),
+            stream_pictures: Listening::default(),
             links,
         })
     }
@@ -1548,7 +1604,15 @@ impl Player {
     /// The yt-dlp mpv is to use for pages of video sites, from the next
     /// source loaded on. `None` leaves mpv to look on the PATH.
     pub fn set_ytdl(&self, ytdl: Option<PathBuf>) {
-        lock(&self.inner).options.ytdl = ytdl;
+        lock(&self.inner).options.ytdl = ytdl.clone();
+        *self.ytdl.lock().unwrap_or_else(PoisonError::into_inner) = ytdl;
+    }
+
+    fn ytdl(&self) -> Option<PathBuf> {
+        self.ytdl
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Another mpv executable, for everything loaded from now on.
@@ -1582,17 +1646,47 @@ impl Player {
     }
 
     /// The main output's film as a file a browser can show, with its type.
-    /// Only for files with a picture, only while that is allowed and the
-    /// picture is switched on.
+    /// Only while that is allowed and the picture is switched on. For a stream
+    /// once `browser_picture` says it is ready.
     pub fn picture_file(&self) -> Option<(File, &'static str)> {
         let state = self.state();
         let main = state.slots.get(state.master)?;
-        if !state.allow_picture || !state.show_video || main.is_stream || !main.has_video {
+        if !state.allow_picture || !state.show_video || !main.has_video {
             return None;
+        }
+        if main.is_stream {
+            let address = main.finite_stream()?;
+            return match self.stream_pictures.get_picture(self.ytdl(), address) {
+                ListenState::Ready { file } => self.stream_pictures.open_picture(&file),
+                _ => None,
+            };
         }
         let path = Path::new(main.path.as_deref()?);
         let kind = picture_type(path)?;
         Some((File::open(path).ok()?, kind))
+    }
+
+    /// Whether `picture_file` has something for a browser. Asking for a
+    /// stream's picture starts fetching it; for that somebody has to keep asking.
+    pub fn browser_picture(&self) -> BrowserPicture {
+        let state = self.state();
+        let stream = state
+            .slots
+            .get(state.master)
+            .filter(|main| state.allow_picture && state.show_video && main.has_video)
+            .and_then(SlotState::finite_stream);
+        if let Some(address) = stream {
+            return match self.stream_pictures.get_picture(self.ytdl(), address) {
+                ListenState::None => BrowserPicture::None,
+                ListenState::Pending => BrowserPicture::Pending,
+                ListenState::Ready { .. } => BrowserPicture::Ready,
+            };
+        }
+        if self.picture_file().is_some() {
+            BrowserPicture::Ready
+        } else {
+            BrowserPicture::None
+        }
     }
 
     /// What every output and its mpv report right now, one line per output.
@@ -1761,6 +1855,11 @@ impl Player {
         self.waveforms.set_cache_dir(dir);
     }
 
+    /// Where the pictures of streams are written for browsers; emptied now.
+    pub fn set_picture_dir(&self, dir: PathBuf) {
+        self.stream_pictures.set_dir(dir);
+    }
+
     /// Where the sound for listening browsers is written; emptied now.
     pub fn set_listen_dir(&self, dir: PathBuf) {
         self.listening.set_dir(dir);
@@ -1803,18 +1902,23 @@ impl Player {
     }
 
     /// The sound of what an output plays, as a file for a browser. Written
-    /// in the background: `Pending` until it is there. Only for files, and
-    /// only while listening is allowed.
+    /// in the background: `Pending` until it is there. Not for live streams,
+    /// and only while listening is allowed.
     pub fn listen(&self, slot: usize) -> Result<ListenState> {
         let state = self.state();
         let output = state.slots.get(slot).ok_or(AppError::BadSlot(slot))?;
         if !state.allow_listening {
             return Ok(ListenState::None);
         }
-        let (Some(path), Some(track), false) = (&output.path, output.track, output.is_stream)
-        else {
+        let (Some(path), Some(track)) = (&output.path, output.track) else {
             return Ok(ListenState::None);
         };
+        if output.is_stream {
+            return Ok(output.finite_stream().map_or(ListenState::None, |address| {
+                self.listening
+                    .get_stream(&self.binary(), self.ytdl(), address, track)
+            }));
+        }
         Ok(self.listening.get(&self.binary(), Path::new(path), track))
     }
 
@@ -1846,6 +1950,7 @@ impl Player {
         self.stop.store(true, Ordering::Relaxed);
         self.waveforms.stop();
         self.listening.stop();
+        self.stream_pictures.stop();
         let mut inner = lock(&self.inner);
         // Their windows would outlive the app.
         inner.close_pictures();
@@ -1865,6 +1970,30 @@ impl Drop for Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_before_the_start_of_a_stream_is_not_believed() {
+        assert_eq!(plausible(Some(0.0), 1.4), None);
+        assert_eq!(plausible(Some(1.38), 1.4), Some(1.38));
+        assert_eq!(plausible(Some(0.0), 0.0), Some(0.0));
+        assert_eq!(plausible(None, 0.0), None);
+    }
+
+    #[test]
+    fn only_streams_with_an_end_are_fetched_for_browsers() {
+        let mut slot = Slot::new();
+        slot.source = Some(Source::Stream("https://x/playlist".to_string()));
+        slot.address = Some("https://x/first".to_string());
+        assert_eq!(slot.state().finite_stream(), None, "length not known");
+        slot.duration = Some(60.0);
+        // The first video itself, not the playlist it came from.
+        assert_eq!(slot.state().finite_stream(), Some("https://x/first"));
+        slot.live = true;
+        assert_eq!(slot.state().finite_stream(), None, "live");
+        slot.live = false;
+        slot.source = Some(Source::File("/a.mkv".into()));
+        assert_eq!(slot.state().finite_stream(), None, "a file");
+    }
 
     #[test]
     fn browsers_are_told_the_type_of_films_they_may_know() {

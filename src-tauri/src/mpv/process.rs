@@ -49,6 +49,24 @@ pub fn locate_ytdl(mpv: &Path) -> Option<PathBuf> {
     candidate.is_file().then_some(candidate)
 }
 
+/// What mpv needs to open a stream, the same for playing it and for writing
+/// its sound for browsers: both must arrive at the same video and tracks.
+pub(crate) fn stream_args(ytdl: Option<&Path>) -> Vec<String> {
+    let mut args = vec![
+        // Give up on a dead address before the user does.
+        "--network-timeout=15".to_string(),
+        // Of a playlist only the first video is wanted; do not list them all.
+        "--ytdl-raw-options-append=playlist-items=1".to_string(),
+    ];
+    if let Some(ytdl) = ytdl {
+        args.push(format!(
+            "--script-opts-append=ytdl_hook-ytdl_path={}",
+            ytdl.display()
+        ));
+    }
+    args
+}
+
 struct Connection {
     reader: BufReader<Box<dyn Read + Send>>,
     writer: Box<dyn Write + Send>,

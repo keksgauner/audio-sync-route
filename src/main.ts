@@ -1,6 +1,7 @@
 // Control panel. It holds no audio state of its own: it shows what the backend
 // reports and sends every change to the backend.
 
+import { setUpTheme } from './theme.ts';
 import { addressChoices, parsePort, reachHint } from './remote.ts';
 import * as backend from './backend.ts';
 import type { SlotIndex } from './backend.ts';
@@ -260,6 +261,7 @@ const loadSetupButton = $<HTMLButtonElement>('#load-setup');
 let savedTimer: number | undefined;
 const showVideoInput = $<HTMLInputElement>('#show-video');
 const languageSetting = $('#language-setting');
+setUpTheme($<HTMLSelectElement>('#theme'));
 const languageInput = $<HTMLSelectElement>('#language');
 const allowListeningInput = $<HTMLInputElement>('#allow-listening');
 const allowPictureInput = $<HTMLInputElement>('#allow-picture');
@@ -1861,7 +1863,7 @@ function renderSource(current: PlayerState | null): void {
   const browserView = browserPicture?.update(current) ?? 'none';
   renderPictureTiles(current);
   pictureBox.hidden = backend.isDesktop ? !(pictureEmbedded && current !== null && current.showVideo) : browserView === 'none';
-  pictureBox.classList.toggle('detached', browserView === 'unplayable');
+  pictureBox.classList.toggle('detached', browserView === 'unplayable' || browserView === 'fetching' || browserView === 'failed');
   detachButton.hidden = !backend.isDesktop || pictureBox.hidden;
   setAttr(detachButton, 'aria-pressed', String(pictureDetached));
   const detachLabel = pictureDetached ? t('attachPicture') : t('detachPicture');
@@ -1873,7 +1875,7 @@ function renderSource(current: PlayerState | null): void {
   picturePanel.hidden = !backend.isDesktop && progress === null && master?.path == null;
   setText(
     pictureNote,
-    browserView === 'loading' ? t('pictureLoading') : browserView === 'unplayable' ? t('pictureUnplayable') : pictureDetached ? t('pictureElsewhere') : master?.hasVideo === true ? '' : master?.path == null ? t('pictureHere') : t('noPicture'),
+    browserView === 'fetching' ? t('pictureFetching') : browserView === 'failed' ? t('pictureFetchFailed') : browserView === 'loading' ? t('pictureLoading') : browserView === 'unplayable' ? t('pictureUnplayable') : pictureDetached ? t('pictureElsewhere') : master?.hasVideo === true ? '' : master?.path == null ? t('pictureHere') : t('noPicture'),
   );
   showVideoInput.disabled = current === null;
   if (current !== null && !showVideoPending) showVideoInput.checked = current.showVideo;

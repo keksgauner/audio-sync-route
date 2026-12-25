@@ -122,24 +122,47 @@
         <section id="listen-panel" class="panel" aria-labelledby="listen-title" hidden>
           <details id="listen-fold" class="listen">
           <summary><h2 id="listen-title" class="listen-title" data-i18n="listenTitle">Dieses Gerät koppeln</h2><span id="listen-brief" class="listen-brief"></span></summary>
+          <div class="listen-body">
+          <!-- What is linked to what: the output, and where this device plays it. -->
           <div class="listen-row">
             <button id="listen-toggle" class="toggle" type="button" aria-pressed="false" data-i18n="listenToggle">Koppeln</button>
             <label for="listen-output" data-i18n="listenOutput">an</label>
             <select id="listen-output"></select>
-            <label for="listen-delay" data-i18n="listenDelay">Verzögerung dieses Geräts</label>
-            <span class="listen-delay"><input id="listen-delay" type="number" step="10" min="-5000" max="5000" value="0" inputmode="numeric" /> ms</span>
-          </div>
-          <div class="listen-row">
             <label for="listen-sink" data-i18n="listenSink">Ausgang</label>
             <select id="listen-sink"></select>
             <button id="listen-sink-info" class="info" type="button" aria-expanded="false" aria-controls="listen-sink-note" aria-label="Warum lässt sich hier nichts umstellen?" title="Warum lässt sich hier nichts umstellen?" data-i18n-label="listenSinkWhy" data-i18n-title="listenSinkWhy" hidden>i</button>
             <button id="listen-sinks" type="button" data-i18n="listenSinks" hidden>Ausgänge anzeigen</button>
+          </div>
+          <div class="volume-row listen-volume">
             <label for="listen-volume" data-i18n="volume">Lautstärke</label>
-            <span class="listen-volume"><input id="listen-volume" type="range" min="0" max="100" step="1" value="100" /> <output id="listen-volume-out" for="listen-volume">100 %</output></span>
+            <input id="listen-volume" class="volume" type="range" min="0" max="100" step="1" value="100" />
+            <output id="listen-volume-out" class="volume-out" for="listen-volume">100 %</output>
+            <button id="listen-mute" class="mute mini-button" type="button" aria-pressed="false" aria-label="Stumm" title="Stumm" data-i18n-label="mute" data-i18n-title="mute">
+              <svg class="icon icon-small" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" />
+                <path class="icon-waves" d="M15.5 8.8a4.5 4.5 0 0 1 0 6.4M18 6.3a8 8 0 0 1 0 11.4" />
+                <path class="icon-cross" d="M15.5 9.5l5 5M20.5 9.5l-5 5" />
+              </svg>
+            </button>
+            <button id="listen-test" class="test mini-button" type="button" aria-label="Testton" title="Testton" data-i18n-label="testTone" data-i18n-title="testTone">
+              <svg class="icon icon-small" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.3" cy="17" r="3.3" /><path d="M9.6 17V4.2l8.4 2.5v3.6l-6.4-1.9V17z" /></svg>
+            </button>
+          </div>
+          <p id="listen-test-status" class="test-status" role="status"></p>
+          <div class="th-start listen-delay">
+            <label class="start-label" for="listen-delay" data-i18n="listenDelay">Verzögerung dieses Geräts</label>
+            <input id="listen-delay" class="start-input" type="number" step="10" min="-5000" max="5000" value="0" inputmode="numeric" />
+            <span aria-hidden="true">ms</span>
+            <button type="button" data-delay="-10" aria-label="Verzögerung 10 ms kleiner" data-i18n-label="listenDelayLess">−10 ms</button>
+            <button type="button" data-delay="10" aria-label="Verzögerung 10 ms größer" data-i18n-label="listenDelayMore">+10 ms</button>
+            <button id="listen-delay-reset" type="button" class="mini-button" aria-label="Verzögerung zurücksetzen" title="Verzögerung zurücksetzen" data-i18n-label="listenDelayReset" data-i18n-title="listenDelayReset">
+              <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 1 0 2.2-5.1M4.5 4.5v3.8h3.8" /></svg>
+            </button>
           </div>
           <p id="listen-sink-note" class="hint" hidden></p>
           <p id="listen-status" class="listen-status" role="status"></p>
           <audio id="listen-audio" preload="auto"></audio>
+          </div>
           </details>
         </section>
 
@@ -180,7 +203,7 @@
       <div id="view-settings" class="view" hidden>
         <h2 class="view-title" data-i18n="settings">Einstellungen</h2>
 
-        <!-- All settings are made in the app; a browser only sees "Über".
+        <!-- Settings are made in the app; a browser only sees its own look and "Über".
              First, and named in both languages, so that it is found without reading German. -->
         <section id="language-setting" class="panel setting" aria-labelledby="language-title" hidden>
           <h3 id="language-title">Sprache / Language</h3>
@@ -192,6 +215,18 @@
             <button class="info" type="button" aria-expanded="false" aria-controls="info-language" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
           </div>
           <p id="info-language" class="hint" data-i18n="languageHint" hidden>Gilt für das Fenster und die Fernbedienung im Browser.</p>
+        </section>
+
+        <!-- Belongs to this window or browser alone, so it is there in both. -->
+        <section class="panel setting" aria-labelledby="theme-title">
+          <h3 id="theme-title" data-i18n="themeTitle">Darstellung</h3>
+          <div class="setting-row">
+            <select id="theme" aria-labelledby="theme-title">
+              <option value="system" data-i18n="themeSystem">Wie das System</option>
+              <option value="light" data-i18n="themeLight">Hell</option>
+              <option value="dark" data-i18n="themeDark">Dunkel</option>
+            </select>
+          </div>
         </section>
 
         <section id="picture-setting" class="panel setting" aria-labelledby="picture-title" hidden>

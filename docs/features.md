@@ -10,7 +10,7 @@ Everything Video Audio Sync Route can do, briefly. How it works inside is descri
 | A film with several audio tracks | "Open" → "Open film". Each output gets a different language. |
 | Several audio files | "Open" → "Separate files", one per output. A single file goes to a free output. |
 | A stream | "Open" → "Open stream": `http`, `https`, `rtsp`, `rtmp`, `srt`, `udp`, `rtp`, `mms`. |
-| A page of a video site | "Open stream" with the page's address, through yt-dlp. |
+| A page of a video site | "Open stream" with the page's address, through yt-dlp. Of a playlist the first video is played. |
 | A source for one output alone | "More" at that output. |
 
 Opening at the top replaces what is loaded in the outputs. Files can be anything mpv
@@ -94,18 +94,23 @@ example a phone with headphones.
 - The browser's own output device can be chosen where the browser allows it, which
   needs HTTPS.
 - The output in the app shows how many browsers are linked.
-- Works with files, not with streams.
+- Mute and a test tone for the device itself.
+- Works with files and with streams that have an end, not with live streams. The app
+  fetches the sound of a stream first.
 
 ### Picture in the browser
 
 With the permission switched on, the remote control shows the film's picture and keeps
 it in step. A double-click fills the screen. It works with files the browser itself can
-play, mostly `mp4`, `webm` and many `mkv`; not with streams. If the browser cannot show
+play, mostly `mp4`, `webm` and many `mkv`; and with streams
+and video pages that have an end. The app fetches the picture of those first, with
+yt-dlp and with at most 720 lines. Live streams are not possible. If the browser cannot show
 a file, it says so, and the sound can still be linked.
 
 ## Settings
 
 - Language: German or English, for the app and the remote control.
+- Appearance: light, dark or the same as the system. Each browser has its own choice.
 - Picture on or off, waveforms on or off.
 - Remote control with the settings above. For HTTPS the certificate is made by the app,
   or comes from your own PEM files (certificate and key), for example from Let's Encrypt.

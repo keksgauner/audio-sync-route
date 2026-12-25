@@ -82,6 +82,14 @@ export const TEXTS = {
     'Dieser Browser kann das Bild dieser Datei nicht zeigen. Der Ton lässt sich trotzdem koppeln.',
     'This browser cannot show the picture of this file. The sound can still be linked.',
   ],
+  pictureFetching: [
+    'Das Bild des Streams wird geholt. Bei langen Videos dauert das ein paar Minuten …',
+    'Fetching the picture of the stream. With long videos this takes a few minutes …',
+  ],
+  pictureFetchFailed: [
+    'Das Bild dieses Streams ließ sich nicht holen. Dafür muss am Rechner yt-dlp da und aktuell sein. Der Ton lässt sich trotzdem koppeln.',
+    'The picture of this stream could not be fetched. This needs an up-to-date yt-dlp at the computer. The sound can still be linked.',
+  ],
   pictureAtComputer: ['Das Bild läuft am Rechner.', 'The picture is shown at the computer.'],
   noPicture: ['Diese Quelle hat kein Bild.', 'This source has no picture.'],
 
@@ -181,6 +189,10 @@ export const TEXTS = {
     'Gilt für das Fenster und die Fernbedienung im Browser.',
     'Applies to the window and to the remote control in the browser.',
   ],
+  themeTitle: ['Darstellung', 'Appearance'],
+  themeSystem: ['Wie das System', 'Same as the system'],
+  themeLight: ['Hell', 'Light'],
+  themeDark: ['Dunkel', 'Dark'],
   remoteTitle: ['Fernbedienung im Netzwerk', 'Remote control on the network'],
   remoteEnabled: ['Im lokalen Netzwerk erreichbar', 'Reachable on the local network'],
   address: ['Adresse', 'Address'],
@@ -217,12 +229,12 @@ export const TEXTS = {
   allowListening: ['Koppeln im Browser erlauben', 'Allow linking in the browser'],
   allowPicture: ['Bild im Browser erlauben', 'Allow the picture in the browser'],
   allowPictureHint: [
-    'Die Fernbedienung im Browser zeigt dann das Bild des Films und hält es im Takt. Wer die Adresse erreicht, kann den Film sehen. Geht mit Dateien, die der Browser abspielen kann (meist mp4, webm und viele mkv), nicht mit Streams.',
-    'The remote control in the browser then shows the film\'s picture and keeps it in step. Whoever reaches the address can watch the film. Works with files the browser can play (mostly mp4, webm and many mkv), not with streams.',
+    'Die Fernbedienung im Browser zeigt dann das Bild des Films und hält es im Takt. Wer die Adresse erreicht, kann den Film sehen. Geht mit Dateien, die der Browser abspielen kann (meist mp4, webm und viele mkv), und mit Streams und Videoseiten, die ein Ende haben. Deren Bild holt die App vorher mit yt-dlp.',
+    'The remote control in the browser then shows the film\'s picture and keeps it in step. Whoever reaches the address can watch the film. Works with files the browser can play (mostly mp4, webm and many mkv), and with streams and video pages that have an end. The app fetches their picture first, with yt-dlp.',
   ],
   allowListeningHint: [
-    'Ein Handy oder Laptop an der Fernbedienung kann sich dann an eine Ausgabe koppeln und ihren Ton selbst abspielen, zum Beispiel über Kopfhörer. Wer die Adresse erreicht, kann mithören. Geht mit Dateien, nicht mit Streams.',
-    'A phone or laptop on the remote control can then link to an output and play its sound itself, for example on headphones. Whoever reaches the address can listen. Works with files, not with streams.',
+    'Ein Handy oder Laptop an der Fernbedienung kann sich dann an eine Ausgabe koppeln und ihren Ton selbst abspielen, zum Beispiel über Kopfhörer. Wer die Adresse erreicht, kann mithören. Geht mit Dateien und Streams, nicht mit Live-Streams.',
+    'A phone or laptop on the remote control can then link to an output and play its sound itself, for example on headphones. Whoever reaches the address can listen. Works with files and streams, not with live streams.',
   ],
 
   // Listening on the device that has the remote control open
@@ -253,12 +265,17 @@ export const TEXTS = {
   listenStarting: ['Gleich läuft der Ton …', 'The sound is about to play …'],
   listenRunning: ['Gekoppelt. Abweichung: {drift}', 'Linked. Deviation: {drift}'],
   listenMuted: ['Gekoppelt. Die Ausgabe ist stumm geschaltet.', 'Linked. The output is muted.'],
+  listenMutedHere: ['Gekoppelt. Dieses Gerät ist stumm geschaltet.', 'Linked. This device is muted.'],
+  listenTestFailed: ['Auf diesem Ausgang kam kein Ton.', 'This device could not play the tone.'],
+  listenDelayLess: ['Verzögerung 10 ms kleiner', 'Delay 10 ms shorter'],
+  listenDelayMore: ['Verzögerung 10 ms größer', 'Delay 10 ms longer'],
+  listenDelayReset: ['Verzögerung zurücksetzen', 'Reset the delay'],
   listenPaused: ['Wartet auf die Wiedergabe.', 'Waiting for playback.'],
   listenOutside: ['Diese Ausgabe hat an dieser Stelle keinen Ton.', 'This output has no sound at this point.'],
   listenNothing: ['Für diese Ausgabe ist nichts geladen.', 'Nothing is loaded for this output.'],
   listenNoStream: [
-    'Diese Ausgabe spielt einen Stream. Koppeln geht nur mit Dateien.',
-    'This output plays a stream. Linking only works with files.',
+    'Diese Ausgabe spielt einen Live-Stream. Der lässt sich nicht koppeln.',
+    'This output plays a live stream. Those cannot be linked.',
   ],
   listenFailed: ['Der Ton ließ sich nicht vorbereiten.', 'The sound could not be prepared.'],
   listenBlocked: [

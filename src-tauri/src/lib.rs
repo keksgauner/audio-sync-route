@@ -140,6 +140,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             if let Ok(dir) = app.path().app_cache_dir() {
                 player.set_cache_dir(dir.join("waveforms"));
                 player.set_listen_dir(dir.join("listen"));
+                player.set_picture_dir(dir.join("pictures"));
             }
             let _ = player.set_allow_listening(settings.allow_listening);
             let _ = player.set_allow_picture(settings.allow_picture);

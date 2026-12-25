@@ -34,7 +34,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #15181e;
     --panel: #1e222a;
     --border: #343a46;
@@ -58,6 +58,34 @@
     --alert-bg: #3a1d1b;
     --shadow: 0 2px 14px rgb(0 0 0 / 0.5);
   }
+}
+
+/* Chosen in the settings, whatever the system says. The same colours as above. */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #15181e;
+  --panel: #1e222a;
+  --border: #343a46;
+  --text: #e8eaee;
+  --muted: #9aa3b2;
+  --accent: #5b8cff;
+  --accent-text: #0b1020;
+  --a: #2dd4bf;
+  --b: #fbbf24;
+  --out-3: #7db4ff;
+  --out-4: #f08ae6;
+  --out-5: #a3d94a;
+  --out-6: #ff8f8f;
+  --out-7: #b7a4ff;
+  --out-8: #b4bfcc;
+  --lane: #14171c;
+  --lane-line: #2b303a;
+  --playhead: #ff5c7f;
+  --ok: #4ade80;
+  --alert: #ff9b8f;
+  --alert-bg: #3a1d1b;
+  --shadow: 0 2px 14px rgb(0 0 0 / 0.5);
 }
 
 * { box-sizing: border-box; }
@@ -503,10 +531,10 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 .th .slot-name { flex: 1 1 0; width: 0; min-width: 0; min-height: 26px; padding: 1px 8px; font-size: 0.95rem; font-weight: 600; text-overflow: ellipsis; }
 
 .th select, .th button, .th input[type="number"] { min-height: 26px; padding: 1px 8px; }
-.th .mini-button { flex: none; display: grid; place-items: center; width: 32px; padding: 0; }
+.th .mini-button, .listen .mini-button { flex: none; display: grid; place-items: center; width: 32px; padding: 0; }
 
 /* Volume, mute and test tone share one line. */
-.th .volume-row { flex-wrap: nowrap; gap: 6px; }
+.th .volume-row, .listen .volume-row { flex-wrap: nowrap; gap: 6px; }
 
 /* Track, device, and the button that reads the devices again. */
 .th-selects { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; }
@@ -522,8 +550,8 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 /* The result of a test tone is read out, not shown as text: text would push
    the rows below it around. The button itself lights up green or red. */
 .test-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.th .test.ok { color: var(--ok); border-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, var(--panel)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 35%, transparent), 0 0 10px var(--ok); }
-.th .test.failed { color: var(--alert); border-color: var(--alert); background: color-mix(in srgb, var(--alert) 12%, var(--panel)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--alert) 35%, transparent), 0 0 10px var(--alert); }
+.test.ok { color: var(--ok); border-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, var(--panel)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 35%, transparent), 0 0 10px var(--ok); }
+.test.failed { color: var(--alert); border-color: var(--alert); background: color-mix(in srgb, var(--alert) 12%, var(--panel)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--alert) 35%, transparent), 0 0 10px var(--alert); }
 .test { transition: box-shadow 0.25s, color 0.25s, border-color 0.25s; }
 @media (prefers-reduced-motion: reduce) {
   .test { transition: none; }
@@ -910,7 +938,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   .zoom-bar button { min-width: 40px; min-height: 36px; }
   .overview { height: 28px; }
   .th select, .th button, .th input[type="number"] { min-height: 38px; }
-  .th .mini-button { width: 42px; }
+  .th .mini-button, .listen .mini-button { width: 42px; }
   /* The bar is wide enough for a finger, too. */
   .timeline { --rail-w: 46px; --rail-button: 38px; }
   .tl-corner, .th { padding-left: calc(var(--rail-w) + 10px); }
@@ -929,17 +957,23 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
 
 /* ---- Listening on the device that has the remote control open ---- */
 /* Folded shut until needed; the summary says in a word whether this device is linked. */
-.listen[open] { display: grid; gap: 8px; }
+/* A column that may shrink: long texts inside must not widen the panel. */
+.listen[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.listen-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .listen > summary { display: flex; align-items: center; gap: 8px; }
 .listen-title { display: inline; margin: 0; font-size: 0.95rem; font-weight: 600; }
 .listen-brief { margin-left: auto; color: var(--ok); font-size: 0.9rem; }
 .listen-row { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; }
 .listen-row label { color: var(--muted); }
-.listen-row select { max-width: 100%; margin-right: 6px; }
-.listen-delay { display: inline-flex; align-items: center; gap: 6px; }
-.listen-delay input { width: 6.5em; }
-.listen-volume { display: inline-flex; align-items: center; gap: 6px; }
-.listen-volume output { min-width: 6ch; text-align: right; font-variant-numeric: tabular-nums; }
+/* Names of devices can be very long; they must not widen the box. */
+.listen-row select { max-width: min(100%, 16rem); margin-right: 6px; }
+.listen-volume, .listen-delay { max-width: 36rem; }
+.listen-volume label { color: var(--muted); }
+@media (max-width: 600px) {
+  .listen-delay { flex-wrap: wrap; }
+  .listen-delay .start-label { flex-basis: 100%; }
+}
+.listen .mini-button { min-height: 32px; }
 .listen .hint { margin: 0; }
 .listen-status { margin: 0; min-height: 1.3em; font-variant-numeric: tabular-nums; }
 .listen-status:empty { display: none; }

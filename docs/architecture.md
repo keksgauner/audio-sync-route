@@ -63,7 +63,7 @@ Interface (src/, TypeScript)           same interface in the browser
 | `error.rs` | Error type with the messages for the user, German and English. |
 | `lang.rs` | The language of the interface: `de` or `en`. |
 | `links.rs` | Which browsers are currently linked to which output. |
-| `listen.rs` | Sound for browsers that listen in: writing the audio track as a WAV file and keeping it ready. |
+| `listen.rs` | Sound for browsers that listen in: writing the audio track as a WAV file and keeping it ready; also fetches the picture of streams. |
 
 ## Language
 
@@ -116,7 +116,9 @@ for itself.
   remembers them. Browsers allow choosing the output device only on secure pages (`https` or
   `localhost`), so through the network address of the remote control only with HTTPS. Otherwise it is
   switched on the device itself.
-- Limits: files only, no streams. Some phones stop the sound when the
+- A stream that has an end is written the same way, from the address mpv ended up at.
+  It is given up when no browser has asked for it for a minute and a half, because a
+  stream that turns out to be live would never end. Limits: no live streams. Some phones stop the sound when the
   screen is locked.
 
 ## HTTPS and login for the remote control
@@ -208,6 +210,9 @@ The picture is therefore not part of the web page, but lies on top of it:
   the same rules as a linked browser's sound (`src/listen.ts`). It is allowed on the
   computer (`allow_picture` in `settings.json`) and works for files the browser can
   decode; nothing is converted.
+- For a stream yt-dlp fetches the picture into the cache first (`Listening::get_picture`),
+  because a browser may not or cannot open most streams itself. The page asks
+  `/api/picture/status` until it is there.
 - In the settings the picture can be switched off (`show_video` in `settings.json`).
   mpv then plays without a video track, and the field disappears.
 
@@ -229,6 +234,11 @@ streams (`--rebase-start-time=no`). Each output remembers at which time its
 piece of the stream begins (`start`) and where the zero point of its timeline lies (`base`).
 If outputs play the same stream as the main track, they share its zero point. This is
 necessary for live streams: whoever joins later starts at a later position.
+
+The address can be a playlist. mpv then first reports the end of the list itself with the
+reason `redirect` and goes on to the first entry, which `load_file` waits for; the rest of
+the list is dropped (`playlist-clear`). The output keeps the address as entered and
+remembers the one mpv ended up at (`Slot::address`), so that browsers get the same video.
 
 A stream counts as live as soon as its length keeps growing after loading. Playback
 then starts at the position from which all outputs have sound.

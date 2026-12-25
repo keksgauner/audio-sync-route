@@ -158,8 +158,8 @@ test('a browser shows the picture only of an allowed film it can read', async ()
     allowPicture: true,
     showVideo: true,
     slots: [
-      { path: '/a/other.mp4', isStream: false, hasVideo: true },
-      { path, isStream: false, hasVideo: true, ...more },
+      { path: '/a/other.mp4', isStream: false, live: false, duration: 60, hasVideo: true },
+      { path, isStream: false, live: false, duration: 60, hasVideo: true, ...more },
     ],
     ...more.state,
   });
@@ -167,9 +167,26 @@ test('a browser shows the picture only of an allowed film it can read', async ()
   assert.equal(pictureSource(state('/a/film.mp4')), '/a/film.mp4');
   assert.equal(pictureSource(state('/a/film.avi')), null);
   assert.equal(pictureSource(state('/a/song.mp4', { hasVideo: false })), null);
-  assert.equal(pictureSource(state('https://x/film.mp4', { isStream: true })), null);
+  const page = 'https://x/watch?v=1';
+  assert.equal(pictureSource(state(page, { isStream: true })), page);
+  assert.equal(pictureSource(state(page, { isStream: true, live: true })), null);
+  assert.equal(pictureSource(state(page, { isStream: true, duration: 0 })), null);
+  assert.equal(pictureSource(state('rtsp://camera/1', { isStream: true })), null);
   assert.equal(pictureSource(state('/a/film.mp4', { state: { allowPicture: false } })), null);
   assert.equal(pictureSource(state('/a/film.mp4', { state: { showVideo: false } })), null);
   assert.equal(pictureSource(state(null)), null);
   assert.equal(pictureSource(null), null);
+});
+
+test('testMelody: a WAV file that is heard and never overdriven', async () => {
+  const { testMelody } = await import('../src/listen.ts');
+  const bytes = testMelody(8000);
+  const text = (from, to) => String.fromCharCode(...bytes.slice(from, to));
+  assert.equal(text(0, 4) + text(8, 16) + text(36, 40), 'RIFFWAVEfmt data');
+  const view = new DataView(bytes.buffer);
+  assert.equal(view.getUint32(40, true), bytes.length - 44);
+  assert.equal(view.getUint32(4, true), bytes.length - 8);
+  let peak = 0;
+  for (let at = 44; at < bytes.length; at += 2) peak = Math.max(peak, Math.abs(view.getInt16(at, true)));
+  assert.ok(peak > 3000 && peak < 32_767, String(peak));
 });

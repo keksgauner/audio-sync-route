@@ -22,6 +22,8 @@ pub enum Message {
     },
     /// Something mpv sends unasked, e.g. `file-loaded` or `end-file`.
     Event { name: String },
+    /// The address was only a list; mpv goes on to its first entry by itself.
+    Redirect,
 }
 
 pub fn parse_message(line: &str) -> Result<Message> {
@@ -32,6 +34,9 @@ pub fn parse_message(line: &str) -> Result<Message> {
             .get("event")
             .and_then(Value::as_str)
             .unwrap_or_default();
+        if name == "end-file" && value.get("reason").and_then(Value::as_str) == Some("redirect") {
+            return Ok(Message::Redirect);
+        }
         return Ok(Message::Event {
             name: name.to_string(),
         });
@@ -226,6 +231,21 @@ mod tests {
                 .unwrap(),
             Message::Event {
                 name: "property-change".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn a_list_that_leads_on_to_its_first_entry_is_no_failure() {
+        assert_eq!(
+            parse_message(r#"{"event":"end-file","reason":"redirect","playlist_entry_id":1}"#)
+                .unwrap(),
+            Message::Redirect
+        );
+        assert_eq!(
+            parse_message(r#"{"event":"end-file","reason":"error"}"#).unwrap(),
+            Message::Event {
+                name: "end-file".to_string()
             }
         );
     }
