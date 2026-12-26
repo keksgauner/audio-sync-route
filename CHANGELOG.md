@@ -5,6 +5,8 @@ Changes per version, from the user's point of view. The format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-26
+
 ### Added
 
 - Programs: "Look now" asks whether a newer mpv or yt-dlp is out, and "Update" only
