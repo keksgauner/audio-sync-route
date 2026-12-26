@@ -2172,7 +2172,7 @@ function renderPictureTiles(current: PlayerState | null): boolean {
   // Any other stream would be fetched once more per window, and not arrive at the same moment.
   const possible = film && (!main.isStream || main.fetched);
   const shown =
-    backend.isDesktop && current !== null && (current.pictures.length > 0 || (film && (pictureDetached || !pictureEmbedded)));
+    backend.isDesktop && current !== null && (current.pictures.length > 0 || pictureDetached || (film && !pictureEmbedded));
   pictureTiles.hidden = !shown;
   if (!shown) return false;
   // The app lays the picture over the box, so with it there they go below.
@@ -2184,7 +2184,8 @@ function renderPictureTiles(current: PlayerState | null): boolean {
   if (signature === pictureTilesSignature) return inside;
   pictureTilesSignature = signature;
   const tilesNow: HTMLElement[] = [];
-  if (inside && film) {
+  // Also before a film is there: the window is open, and this is the way back and to further ones.
+  if (inside && (film || pictureDetached)) {
     // Where the app cannot show the picture itself, it has nowhere to go back to.
     const back = pictureEmbedded ? () => void backend.setPictureDetached(false).catch(reportError) : null;
     const main = pictureTile(t('pictureWindow', { n: 1 }), t('mainPictureBack'), back);
@@ -2199,7 +2200,7 @@ function renderPictureTiles(current: PlayerState | null): boolean {
   const add = document.createElement('button');
   add.type = 'button';
   add.className = 'picture-tile add';
-  add.title = t(film && !possible ? 'addPictureNoStream' : 'addPictureHint');
+  add.title = t(!film ? 'addPictureNoFilm' : !possible ? 'addPictureNoStream' : 'addPictureHint');
   add.disabled = !possible || ids.length >= MAX_PICTURES || sourcesBusy();
   const plus = document.createElement('span');
   plus.className = 'plus';

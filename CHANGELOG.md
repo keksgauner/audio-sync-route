@@ -5,11 +5,17 @@ Changes per version, from the user's point of view. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- With the picture in a window of its own, the app always shows the tiles for the
+  windows, with the one for a further window, also before a film is loaded. The long
+  hint about full screen and the controls is gone.
+
 ## [1.4.0] - 2026-12-26
 
 ### Added
 
-- Previews: switched on in the settings under "About", the app also offers beta versions.
+- Previews: switched on in the settings under "Update", the app also offers beta versions.
   As before, nothing is installed until "Install and restart" is pressed.
 - The notes of a release list the checksums of its files and link to all changes.
 

@@ -66,12 +66,12 @@ export const TEXTS = {
   detachPicture: ['Bild in eigenem Fenster zeigen, zum Beispiel auf einem Beamer', 'Show the picture in its own window, for example on a projector'],
   attachPicture: ['Bild wieder hier zeigen', 'Show the picture here again'],
   pictureElsewhere: [
-    'Das Bild läuft in einem eigenen Fenster. Vollbild: Doppelklick oder F, zurück mit Esc. Die Bedienung erscheint, wenn sich die Maus bewegt.',
-    'The picture is in a window of its own. Full screen: double-click or F, back with Esc. The controls appear when the mouse moves.',
+    'Das Bild läuft in einem eigenen Fenster.',
+    'The picture is in a window of its own.',
   ],
   pictureElsewhereBrowser: [
-    'Das Bild läuft in einem eigenen Browserfenster. Vollbild: Doppelklick oder F, zurück mit Esc.',
-    'The picture is in a browser window of its own. Full screen: double-click or F, back with Esc.',
+    'Das Bild läuft in einem eigenen Browserfenster.',
+    'The picture is in a browser window of its own.',
   ],
   pictureWindowBlocked: [
     'Der Browser hat das Fenster blockiert. Erlaube Pop-ups für diese Seite und versuche es noch einmal.',
@@ -87,6 +87,7 @@ export const TEXTS = {
     'Öffnet das Bild in einem weiteren Fenster, zum Beispiel für einen zweiten Beamer. Vollbild: Doppelklick oder F.',
     'Opens the picture in one more window, for example for a second projector. Full screen: double-click or F.',
   ],
+  addPictureNoFilm: ['Geht, sobald ein Film mit Bild geladen ist.', 'Possible once a film with a picture is loaded.'],
   addPictureNoStream: [
     'Weitere Bildfenster gehen nicht mit Live-Streams und direkten Stream-Adressen.',
     'Live streams and direct stream addresses cannot have further picture windows.',
