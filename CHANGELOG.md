@@ -5,6 +5,8 @@ Changes per version, from the user's point of view. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-26
+
 ### Added
 
 - Previews: switched on in the settings under "About", the app also offers beta versions.
