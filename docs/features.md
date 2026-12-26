@@ -26,6 +26,8 @@ Files and addresses gather in the pool above the outputs, each once, with its au
 - Drag a track onto an output, or the entry by its handle: the output then gets a track no
   other output plays. Dropped on the bar below the outputs it gets a new output.
 - Under "More" the same can be chosen from a list.
+- The red bin beside an output's name takes off what it plays; the pool keeps it. Without
+  a source on the main output nothing plays.
 - The numbers on a track show which outputs play it.
 - The cross removes an entry that no output plays. The file itself stays, unless it was
   uploaded.

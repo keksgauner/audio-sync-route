@@ -1152,6 +1152,28 @@ fn a_video_of_a_site_goes_on_in_another_quality() {
 
 #[test]
 #[ignore = "needs mpv and ffmpeg"]
+fn the_main_output_can_be_emptied_and_filled_again() {
+    let film = film("emptied");
+    let player = two_outputs(options());
+    player.load(MASTER, &film).unwrap();
+    player.load(FOLLOWER, &film).unwrap();
+    player.add_picture().unwrap();
+    player.play().unwrap();
+    let state = player.clear(MASTER).unwrap();
+    assert!(!state.playing && state.pictures.is_empty());
+    assert!(state.slots[MASTER].path.is_none() && state.slots[FOLLOWER].path.is_some());
+    assert_eq!(state.pool.len(), 1);
+    assert!(player.play().is_err());
+    player.assign(MASTER, state.pool[0].id, None).unwrap();
+    player.play().unwrap();
+    let state = wait_for(&player, STREAM_PATIENCE, |s| s.position > 1.0 && in_sync(s));
+    assert!(in_sync(&state), "{:?}{}", drifts(&state), trace(&player));
+    drop(player);
+    let _ = std::fs::remove_file(film);
+}
+
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
 fn the_last_state_comes_back_with_its_film() {
     let film = film("last");
     let dir = stream_dir("last");

@@ -5,6 +5,18 @@ Changes per version, from the user's point of view. The format follows
 
 ## [Unreleased]
 
+## [1.3.4] - 2026-12-26
+
+### Added
+
+- A red bin beside an output's name takes off what it plays, now on the main output too.
+  It stays in the pool and can be chosen again under "More".
+
+### Fixed
+
+- The page in the browser sometimes stayed empty or without a reaction: of several
+  connections opened at once, some were never answered.
+
 ## [1.3.3] - 2026-12-25
 
 ### Added

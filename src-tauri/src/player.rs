@@ -1643,11 +1643,14 @@ impl Player {
         self.downloads.cancel();
     }
 
+    /// Takes what it plays off an output; the pool keeps it. Without the main
+    /// output's film nothing plays, and further windows have nothing to show.
     pub fn clear(&self, slot: usize) -> Result<PlayerState> {
         self.with(|inner| {
             inner.check_slot(slot)?;
             if slot == inner.master {
                 inner.pause_all();
+                inner.close_pictures();
                 inner.set_position(0.0);
             }
             inner.slots[slot].unload();

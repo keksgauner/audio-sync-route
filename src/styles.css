@@ -577,6 +577,8 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 .th-top { display: flex; align-items: center; gap: 6px; }
 .th-title { display: flex; align-items: center; gap: 8px; flex: 1 1 0; min-width: 0; }
 /* The output's name is a box to type into. */
+.th .clear-file { flex: none; color: var(--danger, #e5484d); }
+.th .clear-file:hover:not(:disabled) { border-color: var(--danger, #e5484d); background: var(--danger, #e5484d); color: #fff; }
 .th .slot-name { flex: 1 1 0; width: 0; min-width: 0; min-height: 26px; padding: 1px 8px; font-size: 0.95rem; font-weight: 600; text-overflow: ellipsis; }
 
 .th select, .th button, .th input[type="number"] { min-height: 26px; padding: 1px 8px; }

@@ -2074,6 +2074,51 @@ mod tests {
         assert_eq!(percent_decode("%zz"), "%zz");
     }
 
+    /// A browser opens several connections at once and keeps them. Each has to
+    /// be answered while the others stay open.
+    #[test]
+    fn connections_that_come_at_once_are_all_answered() {
+        use std::io::Write;
+        for port in 47_440_u16..47_455 {
+            let remote = Remote::new(
+                Arc::new(player()),
+                assets(),
+                Endpoint::parse("127.0.0.1", port.into()).unwrap(),
+                Login::default(),
+            );
+            assert!(remote.set_enabled(true).error.is_none());
+            let address = ("127.0.0.1", port);
+            // Its threads are waiting for work.
+            thread::sleep(Duration::from_millis(30));
+            let start = std::sync::Barrier::new(12);
+            let answered = thread::scope(|scope| {
+                let all: Vec<_> = (0..12)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            let mut stream = std::net::TcpStream::connect(address).unwrap();
+                            stream
+                                .set_read_timeout(Some(Duration::from_secs(3)))
+                                .unwrap();
+                            start.wait();
+                            stream
+                                .write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+                                .unwrap();
+                            let answered = stream.read(&mut [0; 64]).is_ok();
+                            // Kept open until all have tried.
+                            start.wait();
+                            answered
+                        })
+                    })
+                    .collect();
+                all.into_iter()
+                    .map(|t| t.join().unwrap())
+                    .filter(|ok| *ok)
+                    .count()
+            });
+            assert_eq!(answered, 12, "on port {port}");
+        }
+    }
+
     #[test]
     fn server_answers_over_the_network_and_frees_the_port() {
         use std::io::Write;

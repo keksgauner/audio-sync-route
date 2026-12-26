@@ -1665,8 +1665,8 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
   if (document.activeElement !== view.nameInput && view.nameInput.value !== label) view.nameInput.value = label;
   view.nameInput.disabled = false;
 
-  view.clearFileButton.hidden = main;
-  view.clearFileButton.disabled = slot.path === null || busy;
+  view.clearFileButton.hidden = slot.path === null;
+  view.clearFileButton.disabled = busy;
   // The backend keeps the main output.
   view.removeSlotButton.hidden = main;
   view.removeSlotButton.disabled = busy;

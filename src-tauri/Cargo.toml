@@ -1,6 +1,6 @@
 [package]
 name = "audio-sync-route"
-version = "1.3.3"
+version = "1.3.4"
 description = "Zwei Tonspuren gleichzeitig auf getrennten Ausgabegeräten wiedergeben"
 authors = ["keksgauner"]
 edition = "2024"
@@ -52,6 +52,10 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_LibraryLoader",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+# One fix that is not released, see its README.
+[patch.crates-io]
+tiny_http = { path = "vendor/tiny_http" }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

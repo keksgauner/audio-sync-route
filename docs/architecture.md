@@ -149,6 +149,8 @@ Both are off at the start and are set only in the window of the app.
   now, or the other way round, gets a redirect (307), and an open page follows it.
 - **HTTPS:** The app does not use
   `tiny_http`'s own way to HTTPS, because it depends on an outdated version of `rustls`.
+- `tiny_http` is a copy in `src-tauri/vendor/tiny_http` with one fix; its README says which
+  and when the copy can go.
 - The app issues the certificate itself and keeps it, so that browsers do not warn anew
   every time. There is a new one before it expires (after a good two years) or when the
   computer gets an address that is not in it.
