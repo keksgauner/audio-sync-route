@@ -55,7 +55,7 @@ pub struct PoolItem {
     /// Sent by a browser: the app's own copy, deleted with the entry.
     pub uploaded: bool,
     pub status: PoolStatus,
-    /// Why it cannot be played.
+    /// Why it cannot be played, or with `Ready` why it broke off while it played.
     pub error: Option<String>,
     pub tracks: Vec<AudioTrack>,
     /// Seconds; `None` as long as it is not known, and for what is live.
@@ -96,6 +96,8 @@ struct Entry {
     clip: (Option<f64>, Option<f64>),
     uploaded: bool,
     progress: Progress,
+    /// Why it broke off after it was ready, in German and English.
+    broken: Option<[String; 2]>,
 }
 
 #[derive(Default)]
@@ -141,9 +143,10 @@ impl Pool {
                         Progress::Failed(_) => PoolStatus::Failed,
                     },
                     error: match &entry.progress {
-                        Progress::Failed([de, en]) => Some(lang.pick(de, en).to_string()),
-                        _ => None,
-                    },
+                        Progress::Failed(why) => Some(why),
+                        _ => entry.broken.as_ref(),
+                    }
+                    .map(|[de, en]| lang.pick(de, en).to_string()),
                     tracks: contents.map_or_else(Vec::new, |contents| contents.tracks.clone()),
                     duration: contents
                         .filter(|contents| !contents.live)
@@ -190,6 +193,7 @@ impl Pool {
                             source: source.clone(),
                             uploaded,
                             progress: Progress::Loading,
+                            broken: None,
                         });
                         id
                     }
@@ -245,8 +249,7 @@ impl Pool {
                 (Some(_), Err(AppError::Cancelled)) => entries.retain(|entry| entry.id != id),
                 (Some(entry), Err(error)) => {
                     log::error("pool", error.message(Lang::En));
-                    entry.progress =
-                        Progress::Failed([error.message(Lang::De), error.message(Lang::En)]);
+                    entry.progress = Progress::Failed(both(&error));
                 }
                 (None, _) => {}
             }
@@ -260,6 +263,7 @@ impl Pool {
         let progress = Progress::Ready(contents);
         if let Some(entry) = entries.iter_mut().find(|entry| entry.source == *source) {
             entry.progress = progress;
+            entry.broken = None;
         } else if entries.len() < MAX_ITEMS {
             entries.push(Entry {
                 clip: (None, None),
@@ -267,8 +271,56 @@ impl Pool {
                 source: source.clone(),
                 uploaded: false,
                 progress,
+                broken: None,
             });
         }
+    }
+
+    /// Notes that `source` did not open or broke off, so that it can be tried
+    /// again from here. What is known of an entry that was ready stays.
+    pub fn fail(&self, source: &Source, error: &AppError) {
+        let mut entries = lock(&self.0.entries);
+        if let Some(entry) = entries.iter_mut().find(|entry| entry.source == *source) {
+            match entry.progress {
+                Progress::Ready(_) => entry.broken = Some(both(error)),
+                _ => entry.progress = Progress::Failed(both(error)),
+            }
+        } else if entries.len() < MAX_ITEMS {
+            entries.push(Entry {
+                clip: (None, None),
+                id: self.next_id(),
+                source: source.clone(),
+                uploaded: false,
+                progress: Progress::Failed(both(error)),
+                broken: None,
+            });
+        }
+    }
+
+    /// Whether the entry with this source has failed or broken off.
+    pub fn has_failed(&self, source: &Source) -> bool {
+        lock(&self.0.entries).iter().any(|entry| {
+            entry.source == *source
+                && (entry.broken.is_some() || matches!(entry.progress, Progress::Failed(_)))
+        })
+    }
+
+    /// Looks once more into an entry that failed or broke off.
+    pub fn retry(&self, id: u32, look: &Look) -> Result<()> {
+        let source = {
+            let mut entries = lock(&self.0.entries);
+            let entry = entries
+                .iter_mut()
+                .find(|entry| entry.id == id)
+                .ok_or(AppError::BadPoolItem)?;
+            if entry.broken.take().is_none() && !matches!(entry.progress, Progress::Failed(_)) {
+                return Ok(());
+            }
+            // From here on it is one that failed, which `insert` tries again.
+            entry.progress = Progress::Failed(Default::default());
+            entry.source.clone()
+        };
+        self.insert(vec![source], false, look)
     }
 
     /// The source of an entry that can be played, and its tracks.
@@ -438,6 +490,11 @@ impl Pool {
     }
 }
 
+/// The message in German and English.
+fn both(error: &AppError) -> [String; 2] {
+    [error.message(Lang::De), error.message(Lang::En)]
+}
+
 fn receive(partial: &Path, length: u64, content: &mut dyn Read) -> io::Result<()> {
     let mut file = File::create_new(partial)?;
     let written = io::copy(&mut content.take(length), &mut file)?;
@@ -572,6 +629,35 @@ mod tests {
         pool.remember(&file("b.mp3"), Contents::default());
         assert_eq!(pool.state(Lang::En).len(), 3);
         assert_eq!(pool.ready(items[0].id).unwrap().0, file("a.mp3"));
+    }
+
+    #[test]
+    fn what_failed_or_broke_off_is_tried_again() {
+        let pool = Pool::default();
+        // It did not open on an output, and is there to be tried again.
+        pool.fail(&file("a.mp3"), &AppError::StreamBroke("a".to_string()));
+        let item = &pool.state(Lang::En)[0];
+        assert_eq!(item.status, PoolStatus::Failed);
+        assert!(item.error.is_some());
+        let id = item.id;
+        pool.retry(id, &found()).unwrap();
+        let item = &settled(&pool)[0];
+        assert_eq!((item.status, &item.error), (PoolStatus::Ready, &None));
+        // Broken off while it played: it stays usable and says why.
+        pool.set_clip(id, Some(1.0), None).unwrap();
+        pool.fail(&file("a.mp3"), &AppError::StreamBroke("a".to_string()));
+        assert!(pool.has_failed(&file("a.mp3")));
+        let item = &pool.state(Lang::En)[0];
+        assert_eq!(item.status, PoolStatus::Ready);
+        assert!(item.error.is_some() && pool.queueable(id).is_ok());
+        pool.retry(id, &found()).unwrap();
+        let item = &settled(&pool)[0];
+        assert_eq!((item.id, item.clip_start), (id, Some(1.0)));
+        assert!(!pool.has_failed(&file("a.mp3")));
+        assert!(matches!(
+            pool.retry(99, &found()),
+            Err(AppError::BadPoolItem)
+        ));
     }
 
     #[test]

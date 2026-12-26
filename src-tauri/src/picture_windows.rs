@@ -32,7 +32,7 @@ use super::Rect;
 use crate::log;
 
 /// Height of the controls in `controls.html`, in its pixels.
-const BAR: f64 = 64.0;
+const BAR: f64 = 84.0;
 /// The controls go this long after the mouse last moved.
 const HIDE_AFTER: Duration = Duration::from_secs(3);
 /// How often it is looked whether they should go, in ms.
@@ -303,9 +303,24 @@ fn look_after_bar() {
 pub fn toggle_fullscreen(only_leave: bool) {
     if let Some((_, _, Some(own))) = parts() {
         let full = own.is_fullscreen().unwrap_or(false);
+        if full && super::filling() {
+            // Not from in here: the window may still be busy with the message.
+            let app = own.app_handle().clone();
+            std::thread::spawn(move || super::set_detached(&app, false));
+            return;
+        }
         if full || !only_leave {
             let _ = own.set_fullscreen(!full);
         }
+    }
+}
+
+/// Fills the screen the app is on with the picture. Main thread only.
+pub fn fill_screen() {
+    let opening = AREA.with(|area| area.borrow().as_ref().is_none_or(|area| area.opening));
+    if !super::detached() && !opening {
+        super::FILLING.store(true, super::Ordering::Relaxed);
+        set_detached(true);
     }
 }
 
@@ -351,7 +366,10 @@ pub fn set_detached(detached: bool) {
             });
             match made {
                 Ok(own) => attach_to_own(&app, own),
-                Err(error) => log::error("picture", format!("no window of its own: {error}")),
+                Err(error) => {
+                    super::FILLING.store(false, super::Ordering::Relaxed);
+                    log::error("picture", format!("no window of its own: {error}"));
+                }
             }
         });
     });
@@ -359,6 +377,7 @@ pub fn set_detached(detached: bool) {
 
 fn attach_to_own(app: &WebviewWindow, own: WebviewWindow) {
     let (Some((host, _, _)), Some(parent)) = (parts(), handle(&own)) else {
+        super::FILLING.store(false, super::Ordering::Relaxed);
         let _ = own.destroy();
         return;
     };
@@ -393,13 +412,19 @@ fn attach_to_own(app: &WebviewWindow, own: WebviewWindow) {
             .position(|screen| screen.position() == monitor.position())
     });
     let target = app_screen
-        .and_then(|own| super::other_screen(screens.len() as i32, own as i32))
-        .and_then(|index| screens.get(index as usize));
+        .and_then(|own| {
+            if super::filling() {
+                return Some(own);
+            }
+            let other = super::other_screen(screens.len() as i32, own as i32)?;
+            usize::try_from(other).ok()
+        })
+        .and_then(|index| screens.get(index));
     if let Some(screen) = target {
         let _ = own.set_position(*screen.position());
     }
     let _ = own.show();
-    if target.is_some() {
+    if target.is_some() || super::filling() {
         let _ = own.set_fullscreen(true);
     }
     show_bar();
@@ -416,6 +441,7 @@ fn attach_to_app(app: &WebviewWindow, own: &WebviewWindow) {
         return;
     };
     super::DETACHED.store(false, super::Ordering::Relaxed);
+    super::FILLING.store(false, super::Ordering::Relaxed);
     hide_bar();
     // SAFETY: both windows are alive and belong to this thread. Hidden until
     // the web UI says where the picture belongs.

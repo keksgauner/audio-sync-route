@@ -26,6 +26,8 @@ export interface PictureControlsOptions {
 }
 
 export interface PictureControls {
+  /** Whether the picture can fill the screen here. */
+  canFill: boolean;
   show(state: PlayerState, steering: Steering): void;
   /** Something that went wrong; empty to take it away. */
   say(text: string): void;
@@ -35,22 +37,36 @@ export interface PictureControls {
 
 // A button for the speed instead of a list: a list would open under the picture's edge and outlive the controls.
 const MARKUP = `
-  <button class="skip-back steer" type="button" data-i18n-label="skipBack" data-i18n-title="skipBack">−10 s</button>
-  <button class="play icon-button steer" type="button">
-    <svg class="icon icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.6.6 0 0 0 .92.5l10.6-6.8a.6.6 0 0 0 0-1L8.92 4.7a.6.6 0 0 0-.92.5z" /></svg>
-    <svg class="icon icon-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1" /><rect x="13.8" y="5" width="4.2" height="14" rx="1" /></svg>
-  </button>
-  <button class="skip-ahead steer" type="button" data-i18n-label="skipAhead" data-i18n-title="skipAhead">+10 s</button>
-  <button class="take" type="button" data-i18n="controlTake" hidden></button>
-  <span class="locked" data-i18n="controlLocked" hidden></span>
   <input class="position" type="range" min="0" max="0" step="1" value="0" data-i18n-label="position" />
-  <span class="time">0:00 / 0:00</span>
+  <div class="group">
+    <button class="play icon-button steer" type="button">
+      <svg class="icon icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.6.6 0 0 0 .92.5l10.6-6.8a.6.6 0 0 0 0-1L8.92 4.7a.6.6 0 0 0-.92.5z" /></svg>
+      <svg class="icon icon-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1" /><rect x="13.8" y="5" width="4.2" height="14" rx="1" /></svg>
+    </button>
+    <button class="skip-back icon-button steer" type="button" data-i18n-label="skipBack" data-i18n-title="skipBack">
+      <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5a8 8 0 1 0 2.6-5.9M6.8 2.8v4h4" /><text x="12" y="16" text-anchor="middle">10</text></svg>
+    </button>
+    <button class="skip-ahead icon-button steer" type="button" data-i18n-label="skipAhead" data-i18n-title="skipAhead">
+      <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12.5a8 8 0 1 1-2.6-5.9M17.2 2.8v4h-4" /><text x="12" y="16" text-anchor="middle">10</text></svg>
+    </button>
+    <button class="next icon-button steer" type="button" data-i18n-label="queueNext" data-i18n-title="queueNext">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.2v13.6a.6.6 0 0 0 .93.5L16 12.6V19h3V5h-3v6.4L5.93 4.7A.6.6 0 0 0 5 5.2z" /></svg>
+    </button>
+    <button class="mute icon-button steer" type="button" data-i18n-label="mute" data-i18n-title="mute" aria-pressed="false">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" /><path class="icon-waves" d="M15.5 8.8a4.5 4.5 0 0 1 0 6.4M18 6.3a8 8 0 0 1 0 11.4" /><path class="icon-cross" d="M15.5 9.5l5 5M20.5 9.5l-5 5" /></svg>
+    </button>
+    <input class="volume steer" type="range" min="0" max="100" step="1" value="100" data-i18n-label="generalVolume" data-i18n-title="generalVolume" />
+    <button class="take" type="button" data-i18n="controlTake" hidden></button>
+    <span class="locked" data-i18n="controlLocked" hidden></span>
+    <span class="time">0:00 / 0:00</span>
+  </div>
   <span class="message" role="alert"></span>
-  <button class="speed steer" type="button" data-i18n-label="speed" data-i18n-title="speed">1×</button>
-  <input class="volume steer" type="range" min="0" max="100" step="1" value="100" data-i18n-label="generalVolume" data-i18n-title="generalVolume" />
-  <button class="full icon-button" type="button" data-i18n-label="fullScreen" data-i18n-title="fullScreen">
-    <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg>
-  </button>`;
+  <div class="group">
+    <button class="speed steer" type="button" data-i18n-label="speed" data-i18n-title="speed">1×</button>
+    <button class="full icon-button" type="button" data-i18n-label="fullScreen" data-i18n-title="fullScreen">
+      <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path class="enter" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /><path class="leave" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" /></svg>
+    </button>
+  </div>`;
 
 export function createPictureControls(root: HTMLElement, options: PictureControlsOptions): PictureControls {
   root.innerHTML = MARKUP;
@@ -64,6 +80,9 @@ export function createPictureControls(root: HTMLElement, options: PictureControl
   const time = find('.time');
   const speedButton = find<HTMLButtonElement>('.speed');
   const volume = find<HTMLInputElement>('.volume');
+  const muteButton = find<HTMLButtonElement>('.mute');
+  const nextButton = find<HTMLButtonElement>('.next');
+  const fullButton = find<HTMLButtonElement>('.full');
   const takeButton = find('.take');
   const locked = find('.locked');
   const message = find('.message');
@@ -71,6 +90,9 @@ export function createPictureControls(root: HTMLElement, options: PictureControl
   let state: PlayerState | null = null;
   let steers = false;
   let language = '';
+  let canFill = true;
+  /** The volume to go back to when the sound is switched on again. */
+  let loud = 100;
   /** The slider being dragged; it is not moved meanwhile. */
   let held: HTMLInputElement | null = null;
 
@@ -79,10 +101,21 @@ export function createPictureControls(root: HTMLElement, options: PictureControl
   const skip = (seconds: number): void => run(() => backend.skip(seconds));
   const setVolume = (value: number): void => run(() => backend.setGeneralVolume(Math.min(Math.max(value, 0), 100)));
 
+  const toggleMute = (): void => {
+    const now = state?.volume ?? 100;
+    if (now > 0) loud = now;
+    setVolume(now > 0 ? 0 : loud);
+  };
+  const next = (): void => {
+    if ((state?.queue.length ?? 0) > 0) run(backend.nextTitle);
+  };
+
   playButton.addEventListener('click', togglePlay);
+  muteButton.addEventListener('click', toggleMute);
+  nextButton.addEventListener('click', next);
   find('.skip-back').addEventListener('click', () => skip(-SKIP_S));
   find('.skip-ahead').addEventListener('click', () => skip(SKIP_S));
-  find('.full').addEventListener('click', () => options.toggleFull(false));
+  fullButton.addEventListener('click', () => options.toggleFull(false));
   takeButton.addEventListener('click', () => options.takeControl?.());
   speedButton.addEventListener('click', () => {
     const now = state?.speed ?? 1;
@@ -90,6 +123,7 @@ export function createPictureControls(root: HTMLElement, options: PictureControl
   });
   for (const slider of [position, volume]) {
     slider.addEventListener('pointerdown', () => (held = slider));
+    slider.addEventListener('input', () => fill(slider));
     slider.addEventListener('change', () => {
       const value = Number(slider.value);
       if (slider === position) run(() => backend.seek(value));
@@ -99,7 +133,20 @@ export function createPictureControls(root: HTMLElement, options: PictureControl
   }
   for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, () => window.setTimeout(() => (held = null)));
 
+  /** Colours the part of a slider before its thumb. */
+  const fill = (slider: HTMLInputElement): void => {
+    const max = Number(slider.max);
+    slider.style.setProperty('--share', `${max > 0 ? (Number(slider.value) / max) * 100 : 0}%`);
+  };
+
   return {
+    get canFill() {
+      return canFill;
+    },
+    set canFill(can) {
+      canFill = can;
+      fullButton.hidden = !can;
+    },
     show(next, steering) {
       state = next;
       steers = steering === 'active';
@@ -120,6 +167,10 @@ export function createPictureControls(root: HTMLElement, options: PictureControl
       position.max = String(Math.floor(next.duration));
       if (held !== position) position.value = String(next.position);
       if (held !== volume) volume.value = String(next.volume);
+      fill(position);
+      fill(volume);
+      nextButton.hidden = !steers || next.queue.length === 0;
+      muteButton.setAttribute('aria-pressed', String(next.volume <= 0));
       time.textContent = next.live ? 'Live' : `${formatTime(next.position)} / ${formatTime(next.duration)}`;
       speedButton.textContent = `${String(next.speed).replace('.', decimalSeparator())}×`;
       speedButton.disabled = next.live;
@@ -136,6 +187,8 @@ export function createPictureControls(root: HTMLElement, options: PictureControl
         ArrowUp: () => setVolume((state?.volume ?? 100) + VOLUME_STEP),
         ArrowDown: () => setVolume((state?.volume ?? 100) - VOLUME_STEP),
       };
+      steering.m = toggleMute;
+      steering.n = next;
       const always: Record<string, () => void> = {
         f: () => options.toggleFull(false),
         F11: () => options.toggleFull(false),

@@ -147,17 +147,32 @@ main {
 }
 .notice > span { flex: 1 1 6em; }
 
+/* A popup above the transport bar: it covers the page instead of moving it. In the app
+   the picture is cut off above it, see `pictureRect`. */
 .banner {
+  position: fixed;
+  z-index: 40;
+  left: 50%;
+  bottom: calc(var(--transport-height, 72px) + 24px);
+  transform: translateX(-50%);
+  width: min(720px, calc(100vw - 32px));
+  max-height: 40vh;
+  overflow-y: auto;
+  box-sizing: border-box;
   border: 1px solid var(--alert);
   border-radius: 10px;
   background: var(--alert-bg);
   color: var(--alert);
-  padding: 10px 14px;
-  display: grid;
-  gap: 4px;
+  padding: 10px 10px 10px 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  box-shadow: var(--shadow);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
+.banner-text { flex: 1 1 0; min-width: 0; display: grid; gap: 4px; }
+.banner .icon-button { flex: none; width: 30px; height: 30px; min-height: 0; color: inherit; }
 
 /* Only with the experimental setting. */
 :root:not(.protected-pages) .open-protected { display: none; }
@@ -304,25 +319,50 @@ summary.menu-button[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 #hide-picture:not([aria-pressed="true"]) .struck { display: none; }
 /* The picture's own window in a browser: nothing but the picture. */
 .picture-page { margin: 0; padding: 0; height: 100vh; display: grid; place-items: center; background: #000; overflow: hidden; }
-/* The controls at the lower edge of the picture's own window on Windows. The picture
-   covers the rest; `BAR` in picture_windows.rs is their height. */
-.picture-controls { position: fixed; inset: auto 0 0; height: 64px; box-sizing: border-box; padding: 0 14px; display: flex; align-items: center; gap: 10px; background: #14171d; color: #e8eaee; }
-.picture-controls button { min-height: 40px; background: #2b303a; border-color: #3a4150; color: #e8eaee; }
-.picture-controls .position { flex: 1; min-width: 60px; }
-.picture-controls .volume { width: 90px; }
-.picture-controls .time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* The controls: the place in the film above, the buttons below. In the picture's own
+   window on Windows the picture covers the rest; `BAR` in picture_windows.rs is their height. */
+.picture-controls { position: fixed; inset: auto 0 0; height: 84px; box-sizing: border-box; padding: 6px 14px 8px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 10px; background: #14171d; color: #e8eaee; }
+.picture-controls .group { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.picture-controls button { min-height: 40px; background: none; border-color: transparent; color: #e8eaee; }
+.picture-controls .icon-button { width: 40px; height: 40px; }
+.picture-controls button:hover:not(:disabled) { background: rgb(255 255 255 / 0.14); }
+.picture-controls .take { border-color: #3a4150; background: #2b303a; }
+.picture-controls svg text { font: 700 8px system-ui, sans-serif; fill: currentColor; stroke: none; }
+.picture-controls input[type="range"] { appearance: none; height: 18px; margin: 0; padding: 0; background: none; cursor: pointer; }
+.picture-controls input[type="range"]:disabled { cursor: default; }
+.picture-controls input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, #5b8cff var(--share, 0%), rgb(255 255 255 / 0.28) var(--share, 0%)); }
+.picture-controls input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, #5b8cff var(--share, 0%), rgb(255 255 255 / 0.28) var(--share, 0%)); }
+.picture-controls input[type="range"]::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: #fff; }
+.picture-controls input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff; }
+.picture-controls input[type="range"]:disabled::-webkit-slider-thumb { visibility: hidden; }
+.picture-controls .position { flex: 1 0 100%; min-width: 0; }
+.picture-controls .volume { width: 90px; min-width: 40px; }
+.picture-controls .time { margin-left: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
 .picture-controls .locked, .picture-controls .message { font-size: 0.87rem; color: #9aa3b2; }
-.picture-controls .message { color: #ff8f8f; }
+.picture-controls .message { flex: 1 1 0; min-width: 0; color: #ff8f8f; }
 .picture-controls .message:empty { display: none; }
+.picture-controls .leave, :fullscreen .picture-controls .enter { display: none; }
+:fullscreen .picture-controls .leave { display: inline; }
 /* In a browser they lie over the picture and go with the mouse pointer while nothing moves. */
-.over .picture-controls, .picture > .picture-controls { z-index: 1; height: auto; min-height: 64px; padding: 8px max(14px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); background: rgb(20 23 29 / 0.86); transition: opacity 0.2s; }
-.over.idle, .picture:fullscreen.idle { cursor: none; }
-.over.idle .picture-controls, .picture.idle > .picture-controls { opacity: 0; pointer-events: none; }
-.picture:not(:fullscreen) > .picture-controls { display: none; }
+.over .picture-controls, .picture > .picture-controls { z-index: 1; height: auto; padding: 6px max(14px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); background: linear-gradient(transparent, rgb(12 14 18 / 0.88) 45%); transition: opacity 0.2s; }
+.picture > .picture-controls { position: absolute; }
+.over.idle, .picture:not(.bar-below).idle { cursor: none; }
+.over.idle .picture-controls, .picture:not(.bar-below).idle > .picture-controls { opacity: 0; pointer-events: none; }
+/* In the app the picture is a window over the page: the controls stand below it and stay. */
+.picture.bar-below { max-height: calc(38vh + 84px); }
+.picture.bar-below > .picture-controls { height: 84px; background: #14171d; }
+.picture.bar-below:has(> .picture-controls:not([hidden])) > .idle-picture { bottom: 84px; }
+.picture-controls[hidden] { display: none; }
 .picture:fullscreen { max-height: none; border-radius: 0; }
 @media (max-width: 640px) {
-  .over .picture-controls, .picture > .picture-controls { flex-wrap: wrap; justify-content: center; }
-  .picture-controls .position { flex-basis: 100%; order: -1; }
+  .picture-controls .volume { display: none; }
+  /* All of it in one row: a second one would be cut off. */
+  .picture-controls { column-gap: 2px; }
+  .picture > .picture-controls { padding-inline: 6px; }
+  .picture-controls .group { gap: 0; }
+  .picture-controls .icon-button { width: 34px; padding: 0; }
+  .picture-controls .speed { min-width: 0; padding: 0 6px; }
+  .picture-controls .time { margin-left: 4px; font-size: 0.8rem; }
 }
 .picture-controls .playing .icon-play, .picture-controls :not(.playing) > .icon-pause { display: none; }
 /* One tile per picture window, and a dashed one that opens another. */
@@ -353,7 +393,7 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 .idle-picture p { position: absolute; left: 14px; bottom: 12px; right: 14px; display: flex; align-items: center; gap: 8px; margin: 0; color: #e8eaee; font-size: 0.9rem; }
 .idle-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 0 6px #000; }
 /* Above the controls while they show. */
-.over:not(.idle) .idle-picture p, .picture:fullscreen:not(.idle) .idle-picture p { bottom: 82px; }
+.over:not(.idle) .idle-picture p, .picture:not(.bar-below):not(.idle) .idle-picture p { bottom: 88px; }
 /* Shown while there is no picture: nothing loaded yet, or sound only. */
 .picture-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .picture-note { margin: 0; padding: 0 16px; color: #9aa3b2; font-size: 0.9rem; text-align: center; }
@@ -376,24 +416,29 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 .pool > .hint { margin: 0; }
 .pool-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 8px; max-height: 16rem; overflow-y: auto; }
 .pool-list:empty { display: none; }
-/* The queue stands beside the pool, like the list beside a video. */
-.pool-body { display: flex; align-items: flex-start; gap: 8px; }
-.pool-body > .pool-list { flex: 1 1 0; min-width: 0; }
-.queue { flex: 0 0 min(19rem, 40%); min-width: 0; display: grid; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); font-size: 0.87rem; max-height: 16rem; overflow-y: auto; }
-.queue h3 { margin: 0; font-size: 0.87rem; }
-.queue-list { margin: 0; padding: 0 0 0 1.6em; display: grid; gap: 4px; }
-.queue-item::marker { color: var(--muted); }
-.queue-item > * { vertical-align: middle; }
-.queue-item { min-width: 0; }
-.queue-item .pool-name { display: inline-block; max-width: calc(100% - 9.5rem); }
+/* The queue is a box of its own to the right of the pool, like the list beside a video. */
+.pool-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(21rem, 36%)); gap: 12px; }
+.queue { display: grid; align-content: start; gap: 8px; font-size: 0.87rem; }
+.queue-bar { display: flex; align-items: center; gap: 8px; }
+.queue-bar h2 { margin-right: auto; }
+.queue-bar .icon-button { width: 32px; height: 32px; }
+.queue > .hint { margin: 0; }
+.queue-now { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding: 8px 10px; border: 1px solid var(--border); border-left: 3px solid var(--muted); border-radius: 7px; background: var(--bg); }
+.queue-now.playing { border-left-color: var(--accent); }
+.queue-now-label { grid-column: 1 / -1; color: var(--muted); font-size: 0.8rem; }
+.queue-now.playing .queue-now-label { color: var(--accent); font-weight: 600; }
+.queue-list { margin: 0; padding: 0; display: grid; align-content: start; gap: 4px; max-height: 16rem; overflow-y: auto; }
+.queue-list { counter-reset: place; list-style: none; }
+.queue-item { min-width: 0; display: flex; align-items: center; gap: 4px; counter-increment: place; }
+.queue-item::before { content: counter(place) '.'; flex: none; min-width: 1.4em; color: var(--muted); }
+.queue-item .pool-name { flex: 1 1 0; min-width: 0; }
 .queue-item .pool-time { margin: 0 4px; }
-.pool-clip { display: flex; gap: 10px; flex-wrap: wrap; color: var(--muted); }
-.pool-clip input { width: 5.5em; }
 .pool-cut.used { border-color: var(--accent); color: var(--accent); }
 /* Yellow: an output plays it, and removing takes it away there too. */
 .pool-remove.used { border-color: var(--warn, #d9a400); color: var(--warn, #b58900); background: color-mix(in srgb, var(--warn, #d9a400) 14%, transparent); }
 .pool-queue { flex: none; width: 26px; height: 26px; padding: 0; line-height: 1; }
 .pool-item { min-width: 0; display: grid; align-content: start; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); font-size: 0.87rem; }
+.pool-retry { border-color: var(--alert); color: var(--alert); }
 .pool-item.failed { border-color: var(--alert); }
 .pool-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .pool-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
@@ -1050,6 +1095,34 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
 .dialog-actions { justify-content: flex-end; }
 .browser-count { margin-right: auto; color: var(--muted); font-size: 0.9rem; }
 
+/* ---- Cutting an entry of the pool ---- */
+
+.cut-dialog { width: min(1000px, calc(100vw - 24px)); }
+.cut-head { display: flex; align-items: center; gap: 6px; }
+.cut-head h2 { margin-right: auto; }
+.cut-head button { min-width: 34px; padding: 4px 10px; }
+.cut-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.cut-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--lane); }
+.cut-track { position: relative; min-width: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; }
+.cut-ruler { position: relative; height: 26px; color: var(--muted); font-size: 0.75rem; }
+.cut-tick { position: absolute; bottom: 0; height: 5px; border-left: 1px solid var(--lane-line); white-space: nowrap; }
+.cut-tick.major { height: 100%; padding-left: 4px; }
+.cut-band { position: relative; height: 130px; border-top: 1px solid var(--border); cursor: pointer; }
+/* What stays has the colour of a clip; what is cut off only its waveform. */
+.cut-kept { position: absolute; top: 8px; bottom: 8px; background: var(--a); }
+.cut-wave { position: absolute; top: 8px; height: calc(100% - 16px); color: var(--text); opacity: 0.45; pointer-events: none; }
+.cut-handle { position: absolute; top: 4px; bottom: 4px; width: 12px; background: var(--accent); cursor: ew-resize; touch-action: none; }
+.cut-handle.start { transform: translateX(-100%); border-radius: 6px 0 0 6px; }
+.cut-handle.end { border-radius: 0 6px 6px 0; }
+/* Grabbed more easily than it looks. */
+.cut-handle::before { content: ""; position: absolute; inset: 0 -8px; }
+.cut-handle::after { content: ""; position: absolute; inset: 35% 5px; background: var(--accent-text); }
+.cut-handle:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.cut-fields { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cut-fields input { width: 7em; font-variant-numeric: tabular-nums; }
+.cut-fields .cut-length { margin: 0 0 0 auto; font-variant-numeric: tabular-nums; }
+.cut-reset { margin-right: auto; }
+
 /* ---- Narrow window (the phone as remote control) ---- */
 
 /* Each output becomes: header on top, its lane right below. The headers keep
@@ -1089,8 +1162,8 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   .listen select, .listen button, .listen input[type="number"] { min-height: 38px; }
   .pool-bar button { padding: 8px 10px; }
   .pool-remove, .pool-queue, .info { width: 36px; height: 36px; }
-  .pool-body { flex-direction: column; align-items: stretch; }
-  .queue { flex: none; }
+  .pool-row { grid-template-columns: minmax(0, 1fr); }
+  .queue-bar .icon-button { width: 40px; height: 40px; }
   /* The bar is wide enough for a finger, too. */
   .timeline { --rail-w: 46px; --rail-button: 38px; }
   .tl-corner, .th { padding-left: calc(var(--rail-w) + 10px); }

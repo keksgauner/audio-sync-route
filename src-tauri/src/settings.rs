@@ -51,8 +51,16 @@ pub struct Settings {
     pub check_updates: bool,
     /// Whether it is also offered previews, which are not finished yet.
     pub preview_updates: bool,
+    /// Which mpv and which yt-dlp run.
+    pub programs: crate::tools::Programs,
     /// The browser yt-dlp takes cookies from; empty for none.
     pub ytdlp_cookies: String,
+    /// What runs JavaScript for yt-dlp; empty for whatever is there.
+    pub ytdlp_runtime: String,
+    /// Whether yt-dlp may fetch its scripts for YouTube from its project.
+    pub ytdlp_scripts: bool,
+    /// How many fetched videos are kept that nothing uses any more.
+    pub kept_videos: usize,
     /// Further arguments for every start of yt-dlp.
     pub ytdlp_args: String,
     /// Further arguments for every start of mpv.
@@ -62,11 +70,11 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            // Without a login the remote control stays off until asked for.
-            remote_enabled: false,
+            // There at once for a phone or a second computer, but encrypted.
+            remote_enabled: true,
             remote_address: "0.0.0.0".to_string(),
             remote_port: 7420,
-            remote_https: false,
+            remote_https: true,
             remote_certificate_file: None,
             remote_key_file: None,
             remote_login: false,
@@ -77,15 +85,18 @@ impl Default for Settings {
             max_sound: None,
             show_waveform: false,
             language: Lang::De,
-            // Sound leaves the machine only once that was asked for.
-            allow_listening: false,
-            allow_picture: false,
+            allow_listening: true,
+            allow_picture: true,
             allow_control: true,
-            // Files from elsewhere fill the disk.
-            allow_upload: false,
+            allow_upload: true,
             check_updates: true,
             preview_updates: false,
+            programs: crate::tools::Programs::default(),
             ytdlp_cookies: String::new(),
+            ytdlp_runtime: String::new(),
+            // What it fetches is run: only if the user wants that.
+            ytdlp_scripts: false,
+            kept_videos: crate::downloads::DEFAULT_KEPT,
             ytdlp_args: String::new(),
             mpv_args: String::new(),
         }
@@ -155,13 +166,18 @@ mod tests {
     }
 
     #[test]
-    fn remote_is_off_and_picture_on_until_changed() {
+    fn remote_and_picture_are_on_until_changed() {
         let defaults = Settings::default();
-        assert!(!defaults.remote_enabled);
+        assert!(defaults.remote_enabled && defaults.remote_https);
+        assert!(defaults.allow_control && defaults.allow_upload);
+        assert!(defaults.allow_listening && defaults.allow_picture);
         assert!(defaults.show_video);
         assert!(!defaults.show_waveform);
         assert_eq!(defaults.language, Lang::De);
-        assert!(!defaults.allow_listening);
+        // What was switched off before stays off.
+        let kept: Settings =
+            serde_json::from_str(r#"{"remoteEnabled":false,"allowUpload":false}"#).unwrap();
+        assert!(!kept.remote_enabled && !kept.allow_upload);
         // A file from before the picture setting existed keeps the picture on.
         let dir = scratch("older");
         fs::create_dir_all(&dir).unwrap();

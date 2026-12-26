@@ -48,8 +48,8 @@ Pfade werden nie fest eingetragen, sondern über die Pfad-Schnittstelle von Taur
 - Unter `pictures/` liegt das Bild von Streams für Browser. Es gilt dasselbe: beim Start
   geleert, höchstens acht Dateien.
 - Unter `downloads/` liegen Videos von Videoportalen: je Video ein Ordner mit Bild, Ton je
-  Sprache und `video.json`. Sie bleiben über die Sitzung hinaus, die letzten vier; was
-  unfertig ist, entfernt die App beim Start.
+  Sprache und `video.json`. Sie bleiben über die Sitzung hinaus: was im Pool ist immer, sonst die
+  zuletzt benutzten (einstellbar, von Haus aus zehn), höchstens sieben Tage nach der letzten Nutzung; was unfertig ist, entfernt die App beim Start.
 - Hochgeladene Dateien bleiben, bis der Anwender sie aus dem Pool nimmt; die App löscht
   sie nicht von selbst. Unfertige (`.part`) entfernt sie beim Start.
 - Das Protokoll `app.log` wird ab 2 MB zu `app.old.log`. Zugangsdaten und Abfragen in

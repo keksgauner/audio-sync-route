@@ -85,7 +85,13 @@ local function render()
     end
     left = left + 48
     add(text(button(left, 54, function() send("skip", tostring(SKIP_S)) end), middle, "+10 s"))
-    left = left + 72
+    left = left + 60
+    if state.next then
+        c = button(left, 42, function() send("next") end)
+        add(shape("EEEAE8", string.format("m %d %d l %d %d %d %d", c - 8, middle - 9, c + 5, middle, c - 8, middle + 9) .. " " .. box(c + 5, middle - 9, c + 8, middle + 9)))
+        left = left + 48
+    end
+    left = left + 12
 
     right = right - 42
     c = button(right, 42, function() mp.commandv("cycle", "fullscreen") end)
@@ -224,6 +230,7 @@ local function key(name, action, repeats)
     mp.add_forced_key_binding(name, "key-" .. name, action, { repeatable = repeats })
 end
 key("SPACE", function() send("toggle") end)
+key("n", function() send("next") end)
 key("LEFT", function() send("skip", tostring(-SKIP_S)) end, true)
 key("RIGHT", function() send("skip", tostring(SKIP_S)) end, true)
 local function louder(step)

@@ -6,7 +6,7 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { commandError, getLanguage, t, type Language } from './i18n.ts';
-import type { AppInfo, BrowserPictureState, Clock, DirListing, ListenState, LogEntry, OutputDevice, PlayerState, RemoteInfo, ToolOptions, Tools, ToolsNews, Update, WaveformState } from './types.ts';
+import type { AppInfo, BrowserPictureState, Clock, DirListing, ListenState, LogEntry, OutputDevice, PlayerState, RemoteInfo, ToolOptions, ToolOrigin, Tools, ToolsNews, Update, WaveformState } from './types.ts';
 
 /** Position of an output in `PlayerState.slots`. */
 export type SlotIndex = number;
@@ -234,6 +234,21 @@ export function setQueue(items: number[]): Promise<PlayerState> {
   return call('set_queue', { items }, { method: 'PUT', path: '/api/queue', body: { items } });
 }
 
+/** Goes on with the next title of the queue now. The state tells once it plays. */
+export function nextTitle(): Promise<PlayerState> {
+  return call('next_title', {}, { method: 'POST', path: '/api/next' });
+}
+
+/** Tries an entry of the pool again that failed or broke off. */
+export function retryPoolItem(item: number): Promise<PlayerState> {
+  return call('retry_pool_item', { item }, { method: 'POST', path: `/api/pool/${item}/retry` });
+}
+
+/** The waveform of an entry's first audio track. Worked out in the background. */
+export function getPoolWaveform(item: number): Promise<WaveformState> {
+  return call('get_pool_waveform', { item }, { method: 'GET', path: `/api/pool/${item}/waveform` });
+}
+
 /** Lets an output play an entry of the pool; without a track one that no other output plays. */
 export function assignFromPool(slot: SlotIndex, item: number, track: number | null): Promise<PlayerState> {
   return call('assign_from_pool', { slot, item, track }, { method: 'PUT', path: `/api/slots/${slot}/pool`, body: { item, track } });
@@ -377,6 +392,11 @@ export function setPictureDetached(detached: boolean): Promise<void> {
 /** Desktop on Windows only. Full screen of the picture's own window: on or off, or off only. */
 export function togglePictureFullscreen(onlyLeave: boolean): Promise<void> {
   return invokeCommand('toggle_picture_fullscreen', { onlyLeave });
+}
+
+/** Desktop only. Fills the app's screen with the picture; leaving full screen puts it back into the app. */
+export function fillScreenWithPicture(): Promise<void> {
+  return invokeCommand('fill_screen_with_picture');
 }
 
 /** Lays the picture over this part of the window. */
@@ -539,7 +559,12 @@ export async function pickProgram(): Promise<string | null> {
   return typeof chosen === 'string' ? chosen : null;
 }
 
-/** Desktop only. Takes the user's own file as mpv (Windows only) or yt-dlp. */
+/** Desktop only. Which mpv or yt-dlp runs, from the next source loaded on. */
+export function setToolOrigin(name: 'mpv' | 'ytdlp', origin: ToolOrigin): Promise<Tools> {
+  return invokeCommand('set_tool_origin', { name, origin });
+}
+
+/** Desktop only. Uses the user's own file as mpv or yt-dlp. */
 export function ownTool(name: 'mpv' | 'ytdlp', path: string): Promise<Tools> {
   return invokeCommand('own_tool', { name, path });
 }

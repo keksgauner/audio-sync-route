@@ -27,8 +27,11 @@ use crate::http::{file_response, send_file};
 use crate::log;
 use crate::waveform::{end, stream_key};
 
-/// Videos kept in the cache; of those not in use the oldest go first.
-const MAX_KEPT: usize = 4;
+/// Videos kept in the cache that neither an output nor the pool uses; those
+/// not used for the longest time go first.
+pub const DEFAULT_KEPT: usize = 10;
+/// Not used for this long, a video goes in any case.
+const KEPT_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// More languages than there can be outputs are not needed.
 const MAX_LANGUAGES: usize = 8;
 /// The most lines a picture has unless the user wants another number. Larger
@@ -213,6 +216,15 @@ impl Download {
         self.parts().any(|part| part.growth.is_failed())
     }
 
+    /// The date of its manifest says when it was last used.
+    fn note_use(&self) {
+        if let Some(folder) = self.main.path.parent()
+            && let Ok(manifest) = fs::File::options().append(true).open(folder.join(MANIFEST))
+        {
+            let _ = manifest.set_modified(SystemTime::now());
+        }
+    }
+
     fn is_playable(&self) -> bool {
         self.parts().all(|part| part.is_playable())
     }
@@ -262,6 +274,14 @@ struct Manifest {
     audio: Vec<(String, Option<String>)>,
 }
 
+struct Kept(usize);
+
+impl Default for Kept {
+    fn default() -> Self {
+        Self(DEFAULT_KEPT)
+    }
+}
+
 /// The most lines a picture may have; `None` for the best there is.
 struct MaxHeight(Option<u32>);
 
@@ -277,6 +297,8 @@ struct Shared {
     /// One address can be here several times, with pictures of different heights.
     entries: Mutex<Vec<Arc<Download>>>,
     max_height: Mutex<MaxHeight>,
+    /// How many videos nobody uses are kept.
+    kept: Mutex<Kept>,
     /// The most kbit/s the sound of a video may have; `None` for the best there is.
     max_sound: Mutex<Option<u32>>,
     /// Addresses that turned out to be nothing for yt-dlp, and when.
@@ -290,8 +312,8 @@ struct Shared {
     /// Addresses turned away as copy-protected; only these are opened in the browser.
     protected: Mutex<HashSet<String>>,
     stop: AtomicBool,
-    /// Why a video that was already playing broke off.
-    broken: Mutex<Option<String>>,
+    /// Addresses of videos that broke off, and why.
+    broken: Mutex<Vec<(String, String)>>,
     /// Port of the server on this machine, once it runs.
     port: Mutex<Option<u16>>,
 }
@@ -344,6 +366,12 @@ impl Downloads {
     /// Applies to what is fetched from now on. Gives the value before.
     pub fn set_max_height(&self, height: Option<u32>) -> Option<u32> {
         std::mem::replace(&mut lock(&self.0.max_height).0, height)
+    }
+
+    /// How many videos are kept that neither an output nor the pool uses.
+    pub fn set_kept(&self, count: usize) {
+        lock(&self.0.kept).0 = count;
+        self.prune();
     }
 
     /// The most kbit/s sound may have; `None` for the best there is.
@@ -415,7 +443,10 @@ impl Downloads {
         self.0.cancelled.store(false, Ordering::Relaxed);
         let _waiting = Waiting::begin(&self.0.waiting);
         let download = match self.fitting(url) {
-            Some(download) => download,
+            Some(download) => {
+                download.note_use();
+                download
+            }
             None => {
                 let asked = lock(&self.0.direct).get(url).copied();
                 if asked.is_some_and(|asked| asked.elapsed() < ASK_AGAIN) {
@@ -437,7 +468,11 @@ impl Downloads {
     fn wait(&self, download: &Arc<Download>, ready: &dyn Fn() -> bool) -> Result<()> {
         loop {
             if download.is_failed() {
-                let why = lock(&self.0.broken).take();
+                let mut broken = lock(&self.0.broken);
+                let why = broken
+                    .iter()
+                    .position(|(url, _)| *url == download.url)
+                    .map(|index| broken.remove(index).1);
                 return Err(crate::ytdl::failed(why.unwrap_or_default()));
             }
             if ready() {
@@ -498,8 +533,9 @@ impl Downloads {
             std::process::id()
         ));
         let started = Instant::now();
-        let mut command = Command::new(ytdl.unwrap_or_else(|| PathBuf::from("yt-dlp")));
-        command.args(crate::ytdl::arguments());
+        let ytdl = ytdl.unwrap_or_else(|| PathBuf::from("yt-dlp"));
+        let mut command = Command::new(&ytdl);
+        command.args(crate::ytdl::arguments_for(&ytdl));
         command
             .args(["--dump-single-json", "--flat-playlist", "--playlist-end"])
             .arg(limit.to_string())
@@ -524,7 +560,7 @@ impl Downloads {
         let started = Instant::now();
         let answer = folder.join("answer.json");
         let mut command = Command::new(ytdl);
-        command.args(crate::ytdl::arguments());
+        command.args(crate::ytdl::arguments_for(ytdl));
         command
             // The user's own settings apply here: a site may want their login.
             .args(["--dump-single-json", "--no-playlist", "--playlist-items"])
@@ -645,13 +681,14 @@ impl Downloads {
         })
     }
 
-    /// Why a video that was playing broke off, told once.
-    pub fn take_broken(&self) -> Option<String> {
+    /// The videos that broke off after they could be played, by address, and
+    /// why. Each is told once.
+    pub fn take_broken(&self) -> Vec<(String, String)> {
         // Whoever waits for it gets the reason as the answer.
         if self.0.waiting.load(Ordering::Relaxed) {
-            return None;
+            return Vec::new();
         }
-        lock(&self.0.broken).take()
+        std::mem::take(&mut *lock(&self.0.broken))
     }
 
     /// What mpv is asked to open for a part: the file, or while it grows its
@@ -709,8 +746,12 @@ impl Downloads {
             })
             .collect();
         old.sort();
-        let surplus = entries.len().saturating_sub(MAX_KEPT);
-        for (_, folder) in old.into_iter().take(surplus) {
+        let surplus = old.len().saturating_sub(lock(&self.0.kept).0);
+        for (index, (used, folder)) in old.into_iter().enumerate() {
+            let expired = used.elapsed().is_ok_and(|since| since > KEPT_FOR);
+            if index >= surplus && !expired {
+                continue;
+            }
             entries.retain(|download| download.main.path.parent() != Some(&folder));
             let _ = fs::remove_dir_all(folder);
         }
@@ -770,7 +811,9 @@ impl Job {
                         log::info("download", format!("format {format} was given up"));
                     } else {
                         log::error("yt-dlp", format!("format {format} failed: {why}"));
-                        *lock(&self.downloads.0.broken) = Some(why);
+                        if let Some(download) = self.download.upgrade() {
+                            lock(&self.downloads.0.broken).push((download.url.clone(), why));
+                        }
                     }
                     self.give_up(queue);
                     return;
@@ -793,7 +836,7 @@ impl Job {
         stopped: &dyn Fn() -> bool,
     ) -> std::result::Result<(), String> {
         let mut command = Command::new(&self.ytdl);
-        command.args(crate::ytdl::arguments());
+        command.args(crate::ytdl::arguments_for(&self.ytdl));
         command
             // What was set for the site is in the answer already; the rest could
             // put the file elsewhere.
@@ -949,7 +992,11 @@ fn reason(said: &str) -> String {
         .filter_map(|mark| line.find(mark))
         .min()
         .unwrap_or(line.len());
-    line[..end].trim().to_string()
+    let line = line[..end].trim();
+    if crate::ytdl::lacks_javascript(said) {
+        return format!("{line} {}", crate::ytdl::NO_JAVASCRIPT);
+    }
+    line.to_string()
 }
 
 /// Whether `url` leads to a web page. Films and streams are left to mpv.
@@ -1536,6 +1583,68 @@ mod tests {
             "[youtube] abc: Sign in to confirm you're not a bot"
         );
         assert_eq!(reason(""), "yt-dlp gave no answer in time");
+        // The error alone would not say what is missing on this computer.
+        let said = "WARNING: [youtube] abc: n challenge solving failed: Some formats may be missing.\nWARNING: Only images are available for download.\nERROR: [youtube] abc: Requested format is not available. Use --list-formats for a list\n";
+        assert!(matches!(
+            crate::ytdl::failed(reason(said)),
+            AppError::NeedsJavaScript(_)
+        ));
+    }
+
+    #[test]
+    fn the_cache_keeps_what_was_used_last() {
+        let dir =
+            std::env::temp_dir().join(format!("audio-sync-route-prune-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let day = Duration::from_secs(24 * 60 * 60);
+        let age = |name: &str, days: u32| {
+            let folder = dir.join(name);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("0.mp4"), b"x").unwrap();
+            let download = Download {
+                url: format!("https://x/{name}"),
+                title: None,
+                has_video: false,
+                height: None,
+                heights: None,
+                main: Arc::new(kept_part(&folder, "0.mp4", None)),
+                main_has_audio: true,
+                audio: Vec::new(),
+            };
+            write_manifest(&folder, &download).unwrap();
+            fs::File::options()
+                .append(true)
+                .open(folder.join(MANIFEST))
+                .unwrap()
+                .set_modified(SystemTime::now() - day * days)
+                .unwrap();
+        };
+        age("expired", 8);
+        age("oldest", 6);
+        for number in 0..DEFAULT_KEPT {
+            age(&format!("new{number}"), 1);
+        }
+        let downloads = Downloads::default();
+        downloads.set_dir(dir.clone());
+        assert!(!dir.join("expired").exists() && !dir.join("oldest").exists());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), DEFAULT_KEPT);
+
+        downloads.set_kept(DEFAULT_KEPT - 1);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), DEFAULT_KEPT - 1);
+        downloads.set_kept(DEFAULT_KEPT);
+
+        // What is in use stays; used again it is young.
+        let last = format!("new{}", DEFAULT_KEPT - 1);
+        let held = downloads
+            .obtain(&format!("https://x/{last}"), None)
+            .unwrap()
+            .unwrap();
+        let used = fs::metadata(dir.join(&last).join(MANIFEST)).unwrap();
+        assert!(used.modified().unwrap().elapsed().unwrap() < day / 2);
+        downloads.set_kept(0);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        drop(held);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

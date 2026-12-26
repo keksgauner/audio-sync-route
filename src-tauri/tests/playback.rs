@@ -841,6 +841,26 @@ fn the_next_title_follows_on_the_outputs_that_played_the_last() {
     assert_eq!(state.slots[1].path.as_deref(), Some(titles[1].as_str()));
     // An output with something else keeps it.
     assert_eq!(state.slots[2].path.as_deref(), Some(titles[2].as_str()));
+    // Without waiting for the end: on to the next one at once.
+    player.set_queue(vec![one]).unwrap();
+    player.next().unwrap();
+    let state = wait_for(&player, Duration::from_secs(2), |state| {
+        state.slots[MASTER].path.as_deref() == Some(titles[0].as_str()) && state.playing
+    });
+    assert!(
+        state.playing && state.queue.is_empty(),
+        "{}",
+        trace(&player)
+    );
+    assert_eq!(
+        state.slots[MASTER].path.as_deref(),
+        Some(titles[0].as_str())
+    );
+    player.set_queue(vec![two]).unwrap();
+    player.next().unwrap();
+    wait_for(&player, Duration::from_secs(2), |state| {
+        state.slots[MASTER].path.as_deref() == Some(titles[1].as_str()) && state.playing
+    });
     // At the end of the last title playback just ends.
     let state = wait_for(&player, Duration::from_secs(10), |state| !state.playing);
     assert!(!state.playing);
@@ -1052,10 +1072,12 @@ fn fake_site(dir: &Path) -> (PathBuf, String) {
     let program = dir.join("yt-dlp");
     // The picture takes some six seconds to arrive.
     let script = r#"#!/bin/sh
+if [ "$1" = --version ]; then echo 2026.12.12; exit; fi
 here=$(dirname "$0")
-if [ "$1" = --dump-single-json ]; then echo lookup >> "$here/calls"; cat "$here/info.json"; exit; fi
 while [ $# -gt 0 ]; do
-  case "$1" in --format) format=$2;; --output) out=$2;; esac
+  case "$1" in
+  --dump-single-json) echo lookup >> "$here/calls"; cat "$here/info.json"; exit;;
+  --format) format=$2;; --output) out=$2;; esac
   shift
 done
 echo "$format" >> "$here/calls"

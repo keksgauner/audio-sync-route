@@ -62,7 +62,8 @@ pub(crate) fn stream_args(ytdl: Option<&Path>) -> Vec<String> {
         "--demuxer-max-bytes=64MiB".to_string(),
         "--demuxer-max-back-bytes=16MiB".to_string(),
     ];
-    args.extend(crate::ytdl::raw_options(&crate::ytdl::arguments()));
+    let used = ytdl.unwrap_or(Path::new("yt-dlp"));
+    args.extend(crate::ytdl::raw_options(&crate::ytdl::arguments_for(used)));
     if let Some(ytdl) = ytdl {
         args.push(format!(
             "--script-opts-append=ytdl_hook-ytdl_path={}",

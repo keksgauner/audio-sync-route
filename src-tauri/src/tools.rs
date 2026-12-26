@@ -4,8 +4,8 @@
 //! Neither comes with the app. mpv plays everything: on Linux it is a package
 //! of the system, on Windows the app fetches it. yt-dlp is optional: mpv uses
 //! it for pages of video sites. Sites change often, so the app can fetch the
-//! current one. What the app fetched lies in its data folder and wins over
-//! any other.
+//! current one into its data folder. For each program the user chooses which
+//! one runs: the fetched one, a file of their own or the one on the computer.
 
 use std::fs;
 use std::io::{Read, Write};
@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::error::{AppError, Result};
@@ -30,11 +30,63 @@ const MPV_RELEASE: &str =
 const MAX_BYTES: u64 = 200 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(20);
 
+/// Where a program comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Origin {
+    /// Fetched by the app into its data folder.
+    App,
+    /// A file the user chose, run where it lies.
+    Own,
+    /// Next to the app or on the PATH.
+    Pc,
+}
+
+/// What the user chose for a program.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Choice {
+    /// `None` until something is chosen: then whatever is there runs.
+    pub origin: Option<Origin>,
+    /// The user's own file; stays known while another one runs.
+    pub file: Option<PathBuf>,
+}
+
+/// The choices for both programs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Programs {
+    pub mpv: Choice,
+    pub ytdlp: Choice,
+}
+
+impl Choice {
+    /// The origin that applies. `fetched` is the place of the app's own one,
+    /// `None` if there is none to fetch here; `on_pc` whether the computer has one.
+    fn applying(&self, fetched: Option<&Path>, on_pc: bool) -> Origin {
+        match self.origin {
+            Some(Origin::Own) if self.file.is_some() => Origin::Own,
+            Some(Origin::App) if fetched.is_some() => Origin::App,
+            Some(Origin::Pc) => Origin::Pc,
+            _ if fetched.is_some_and(Path::is_file) => Origin::App,
+            _ if on_pc || fetched.is_none() => Origin::Pc,
+            // Nothing there at all: the app can fetch it.
+            _ => Origin::App,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Tool {
     /// `None` if the program was not found or does not start.
     pub version: Option<String>,
+    pub origin: Origin,
+    /// The user's own file, if one was chosen.
+    pub file: Option<PathBuf>,
+    /// The app can fetch one for this kind of computer; mpv only on Windows,
+    /// elsewhere it is a package of the system.
+    pub fetchable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -42,14 +94,6 @@ pub struct Tool {
 pub struct Tools {
     pub mpv: Tool,
     pub ytdlp: Tool,
-    /// The yt-dlp in use is the one the app fetched.
-    pub ytdlp_fetched: bool,
-    /// There is a yt-dlp to fetch for this kind of computer.
-    pub ytdlp_fetchable: bool,
-    /// The mpv in use is the one the app fetched.
-    pub mpv_fetched: bool,
-    /// The app can fetch mpv here: on Windows. Elsewhere it is a package of the system.
-    pub mpv_fetchable: bool,
 }
 
 /// The name of yt-dlp's ready-made program for this system, if there is one.
@@ -68,11 +112,44 @@ pub fn fetched_mpv(dir: &Path) -> PathBuf {
     dir.join("mpv.exe")
 }
 
-/// The mpv to use: the fetched one, else one next to the app or on the PATH.
-pub fn mpv_in_use(dir: Option<&Path>) -> PathBuf {
-    dir.map(fetched_mpv)
-        .filter(|path| cfg!(windows) && path.is_file())
-        .unwrap_or_else(locate_binary)
+/// The file `name` in the folders of the PATH.
+fn on_path(name: &str) -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|dir| dir.join(name))
+        .find(|path| path.is_file())
+}
+
+/// The computer's mpv: next to the app or on the PATH.
+fn pc_mpv() -> Option<PathBuf> {
+    let found = locate_binary();
+    if found.is_absolute() {
+        return Some(found);
+    }
+    on_path(found.to_str()?)
+}
+
+/// The computer's yt-dlp: next to its mpv or on the PATH.
+fn pc_ytdl() -> Option<PathBuf> {
+    pc_mpv().and_then(|mpv| locate_ytdl(&mpv)).or_else(|| {
+        on_path(if cfg!(windows) {
+            "yt-dlp.exe"
+        } else {
+            "yt-dlp"
+        })
+    })
+}
+
+/// The mpv to use, and where it comes from. It need not be there.
+pub fn mpv_in_use(dir: Option<&Path>, choice: &Choice) -> (PathBuf, Origin) {
+    let fetched = dir.map(fetched_mpv).filter(|_| mpv_build().is_some());
+    let on_pc = pc_mpv();
+    let origin = choice.applying(fetched.as_deref(), on_pc.is_some());
+    let path = match origin {
+        Origin::App => fetched,
+        Origin::Own => choice.file.clone(),
+        Origin::Pc => on_pc,
+    };
+    (path.unwrap_or_else(locate_binary), origin)
 }
 
 /// What is known about the newest version of a program.
@@ -148,13 +225,11 @@ pub fn check(dir: Option<&Path>, tools: &Tools) -> Result<News> {
     let mpv = match (&tools.mpv.version, mpv_build()) {
         (None, _) => None,
         // The builds for Windows are named after their day.
-        (Some(_), Some(_)) if tools.mpv_fetched => {
+        (Some(_), Some(_)) if tools.mpv.origin == Origin::App => {
             let latest = latest_tag("shinchiro/mpv-winbuild-cmake")?;
             let fetched = dir.and_then(|dir| fs::read_to_string(mpv_note(dir)).ok());
-            let fetched = fetched.as_deref().map(str::trim);
-            // The user's own mpv is theirs to renew.
-            (fetched != Some(OWN)).then(|| ToolNews {
-                newer: fetched != Some(latest.as_str()),
+            Some(ToolNews {
+                newer: fetched.as_deref().map(str::trim) != Some(latest.as_str()),
                 latest,
             })
         }
@@ -218,12 +293,18 @@ pub fn fetched_ytdl(dir: &Path) -> PathBuf {
     })
 }
 
-/// The yt-dlp mpv is to use: the fetched one, else one that came with mpv.
-/// `None` leaves mpv to look on the PATH.
-pub fn ytdl_in_use(dir: Option<&Path>, mpv: &Path) -> Option<PathBuf> {
-    dir.map(fetched_ytdl)
-        .filter(|path| path.is_file())
-        .or_else(|| locate_ytdl(mpv))
+/// The yt-dlp to use, and where it comes from. It need not be there; `None`
+/// if the computer has none.
+pub fn ytdl_in_use(dir: Option<&Path>, choice: &Choice) -> (Option<PathBuf>, Origin) {
+    let fetched = dir.map(fetched_ytdl).filter(|_| release_file().is_some());
+    let on_pc = pc_ytdl();
+    let origin = choice.applying(fetched.as_deref(), on_pc.is_some());
+    let path = match origin {
+        Origin::App => fetched,
+        Origin::Own => choice.file.clone(),
+        Origin::Pc => on_pc,
+    };
+    (path, origin)
 }
 
 /// The version in what a program prints for `--version`: mpv says
@@ -239,7 +320,7 @@ fn version_in(output: &str) -> Option<String> {
         .then(|| version.to_string())
 }
 
-fn version_of(program: &Path) -> Option<String> {
+pub(crate) fn version_of(program: &Path) -> Option<String> {
     let mut command = Command::new(program);
     command
         .arg("--version")
@@ -256,23 +337,22 @@ fn version_of(program: &Path) -> Option<String> {
 }
 
 /// Looks which programs are there. Starts them, which takes a moment.
-pub fn look(dir: Option<&Path>) -> Tools {
-    let mpv = mpv_in_use(dir);
-    let mpv_fetched = dir.is_some_and(|dir| mpv == fetched_mpv(dir));
-    let ytdl = ytdl_in_use(dir, &mpv);
-    let ytdlp_fetched = dir.is_some_and(|dir| ytdl.as_deref() == Some(&fetched_ytdl(dir)));
-    let ytdl = ytdl.unwrap_or_else(|| PathBuf::from("yt-dlp"));
+pub fn look(dir: Option<&Path>, programs: &Programs) -> Tools {
+    let (mpv, mpv_origin) = mpv_in_use(dir, &programs.mpv);
+    let (ytdl, ytdl_origin) = ytdl_in_use(dir, &programs.ytdlp);
     Tools {
         mpv: Tool {
             version: version_of(&mpv),
+            origin: mpv_origin,
+            file: programs.mpv.file.clone(),
+            fetchable: mpv_build().is_some(),
         },
         ytdlp: Tool {
-            version: version_of(&ytdl),
+            version: ytdl.as_deref().and_then(version_of),
+            origin: ytdl_origin,
+            file: programs.ytdlp.file.clone(),
+            fetchable: release_file().is_some(),
         },
-        ytdlp_fetched,
-        ytdlp_fetchable: release_file().is_some(),
-        mpv_fetched,
-        mpv_fetchable: mpv_build().is_some(),
     }
 }
 
@@ -418,39 +498,15 @@ pub fn fetch_mpv(dir: &Path) -> Result<PathBuf> {
     Ok(target)
 }
 
-/// What the note says about an mpv the user brought: no build to compare.
-const OWN: &str = "own";
-
-/// Puts the user's own mpv (Windows only) in the place of the fetched one.
-pub fn own_mpv(dir: &Path, file: &Path) -> Result<PathBuf> {
-    mpv_build().ok_or(AppError::NoDownload)?;
-    let target = fetched_mpv(dir);
-    put_own(dir, file, &target)?;
-    let _ = fs::write(mpv_note(dir), OWN);
-    Ok(target)
-}
-
-/// Puts the user's own yt-dlp in the place of the fetched one.
-pub fn own_ytdl(dir: &Path, file: &Path) -> Result<PathBuf> {
-    let target = fetched_ytdl(dir);
-    put_own(dir, file, &target)?;
-    Ok(target)
-}
-
-/// Copies `file` to `target` if it is a program that tells its version.
-fn put_own(dir: &Path, file: &Path, target: &Path) -> Result<()> {
+/// Takes `file` as the user's own program if it tells its version.
+pub fn own(file: &Path) -> Result<Choice> {
     if version_of(file).is_none() {
         return Err(AppError::NotTheProgram);
     }
-    fs::create_dir_all(dir).map_err(failed)?;
-    let partial = target.with_extension("part");
-    fs::copy(file, &partial).map_err(failed)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&partial, fs::Permissions::from_mode(0o755)).map_err(failed)?;
-    }
-    put_in_place(&partial, target)
+    Ok(Choice {
+        origin: Some(Origin::Own),
+        file: Some(file.to_path_buf()),
+    })
 }
 
 /// Removes the mpv the app fetched; one installed elsewhere, if any, is used
@@ -537,36 +593,25 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir =
             std::env::temp_dir().join(format!("audio-sync-route-tools-own-{}", std::process::id()));
-        fs::create_dir_all(dir.join("data")).unwrap();
+        fs::create_dir_all(&dir).unwrap();
         let script = |name: &str, body: &str| {
             let path = dir.join(name);
             fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
             fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
             path
         };
-        let data = dir.join("data");
         let good = script("good", "echo 2026.01.02");
-        assert_eq!(own_ytdl(&data, &good).unwrap(), fetched_ytdl(&data));
+        let choice = own(&good).unwrap();
         assert_eq!(
-            version_of(&fetched_ytdl(&data)),
-            Some("2026.01.02".to_string())
+            ytdl_in_use(Some(&dir), &choice),
+            (Some(good.clone()), Origin::Own)
         );
-        // Anything else leaves the one in place alone.
+        assert_eq!(mpv_in_use(Some(&dir), &choice), (good, Origin::Own));
         let bad = script("bad", "echo hello");
-        assert!(matches!(
-            own_ytdl(&data, &bad),
-            Err(AppError::NotTheProgram)
-        ));
+        assert!(matches!(own(&bad), Err(AppError::NotTheProgram)));
         let text = dir.join("text.txt");
         fs::write(&text, "x").unwrap();
-        assert!(matches!(
-            own_ytdl(&data, &text),
-            Err(AppError::NotTheProgram)
-        ));
-        assert_eq!(
-            version_of(&fetched_ytdl(&data)),
-            Some("2026.01.02".to_string())
-        );
+        assert!(matches!(own(&text), Err(AppError::NotTheProgram)));
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -587,13 +632,15 @@ mod tests {
 
     #[test]
     fn nothing_is_asked_about_a_program_that_is_missing() {
+        let missing = |fetchable| Tool {
+            version: None,
+            origin: Origin::Pc,
+            file: None,
+            fetchable,
+        };
         let none = Tools {
-            mpv: Tool { version: None },
-            ytdlp: Tool { version: None },
-            ytdlp_fetched: false,
-            ytdlp_fetchable: true,
-            mpv_fetched: false,
-            mpv_fetchable: false,
+            mpv: missing(false),
+            ytdlp: missing(true),
         };
         let news = check(None, &none).unwrap();
         assert_eq!((news.mpv, news.ytdlp), (None, None));
@@ -611,26 +658,40 @@ mod tests {
     }
 
     #[test]
-    fn the_fetched_yt_dlp_wins_over_one_that_came_with_mpv() {
+    fn the_chosen_origin_applies_and_else_what_is_there() {
         let dir =
             std::env::temp_dir().join(format!("audio-sync-route-tools-{}", std::process::id()));
-        fs::create_dir_all(dir.join("mpv")).unwrap();
-        let mpv = dir.join("mpv").join("mpv");
-        assert_eq!(ytdl_in_use(Some(&dir), &mpv), None);
-        assert_eq!(ytdl_in_use(None, &mpv), None);
-        let bundled = dir.join("mpv").join(if cfg!(windows) {
-            "yt-dlp.exe"
-        } else {
-            "yt-dlp"
-        });
-        fs::write(&bundled, "").unwrap();
-        assert_eq!(ytdl_in_use(Some(&dir), &mpv), Some(bundled.clone()));
-        fs::write(fetched_ytdl(&dir), "").unwrap();
-        assert_eq!(ytdl_in_use(Some(&dir), &mpv), Some(fetched_ytdl(&dir)));
-        assert_eq!(ytdl_in_use(None, &mpv), Some(bundled));
+        fs::create_dir_all(&dir).unwrap();
+        let fetched = fetched_ytdl(&dir);
+        let place = Some(fetched.as_path());
+        let choice = |origin, file: Option<&str>| Choice {
+            origin,
+            file: file.map(PathBuf::from),
+        };
+        let any = Choice::default();
+        // Nothing fetched yet: the computer's, else the one to be fetched.
+        assert_eq!(any.applying(place, true), Origin::Pc);
+        assert_eq!(any.applying(place, false), Origin::App);
+        assert_eq!(any.applying(None, false), Origin::Pc);
+        fs::write(&fetched, "").unwrap();
+        assert_eq!(any.applying(place, true), Origin::App);
+        // A choice holds, whatever else is there.
+        let pc = choice(Some(Origin::Pc), Some("/own"));
+        assert_eq!(pc.applying(place, false), Origin::Pc);
+        let own = choice(Some(Origin::Own), Some("/own"));
+        assert_eq!(own.applying(place, true), Origin::Own);
+        // One that cannot apply here does not.
+        assert_eq!(
+            choice(Some(Origin::Own), None).applying(None, true),
+            Origin::Pc
+        );
+        assert_eq!(
+            choice(Some(Origin::App), None).applying(None, true),
+            Origin::Pc
+        );
         remove_ytdl(&dir).unwrap();
         remove_ytdl(&dir).unwrap();
-        assert!(!fetched_ytdl(&dir).exists());
+        assert!(!fetched.exists());
         fs::remove_dir_all(dir).unwrap();
     }
 

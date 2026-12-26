@@ -22,6 +22,9 @@ use crate::player::Player;
 static EMBEDDED: AtomicBool = AtomicBool::new(false);
 /// Whether the picture is in a window of its own right now.
 static DETACHED: AtomicBool = AtomicBool::new(false);
+/// Whether its own window is only there to fill the app's screen: leaving full
+/// screen then puts the picture back into the app.
+static FILLING: AtomicBool = AtomicBool::new(false);
 
 /// A place inside the app window, in the web UI's pixels. An empty one hides
 /// the picture.
@@ -75,6 +78,17 @@ pub fn embedded() -> bool {
 
 pub fn detached() -> bool {
     DETACHED.load(Ordering::Relaxed)
+}
+
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+pub(crate) fn filling() -> bool {
+    FILLING.load(Ordering::Relaxed)
+}
+
+/// Puts the picture back into the app. Main thread only.
+#[cfg(target_os = "linux")]
+pub(crate) fn back_into_app() {
+    linux::set_detached(false);
 }
 
 /// Script that tells the web UI whether the picture is in its own window.
@@ -201,6 +215,18 @@ mod linux {
         });
     }
 
+    /// Fills the screen the app is on with the picture. Main thread only.
+    pub fn fill_screen() {
+        if !super::detached() {
+            super::FILLING.store(true, super::Ordering::Relaxed);
+            set_detached(true);
+            // Without a window there is nothing to leave.
+            if !super::detached() {
+                super::FILLING.store(false, super::Ordering::Relaxed);
+            }
+        }
+    }
+
     /// Moves the picture into a window of its own or back into the app. With
     /// a second screen it goes there, filling it. Main thread only.
     pub fn set_detached(detached: bool) {
@@ -263,7 +289,11 @@ mod linux {
             .and_then(|monitor| {
                 (0..screens).find(|index| display.monitor(*index).as_ref() == Some(&monitor))
             });
-        let target = app_screen.and_then(|app| super::other_screen(screens, app));
+        let target = if super::filling() {
+            app_screen
+        } else {
+            app_screen.and_then(|app| super::other_screen(screens, app))
+        };
         if let Some(place) = target.and_then(|index| display.monitor(index)) {
             let place = place.geometry();
             window.move_(place.x(), place.y());
@@ -271,6 +301,8 @@ mod linux {
         own.show();
         if let (Some(index), Some(screen)) = (target, gdk::Screen::default()) {
             window.fullscreen_on_monitor(&screen, index);
+        } else if super::filling() {
+            window.fullscreen();
         }
         let (width, height) = window.size();
         area.picture.move_resize(0, 0, width.max(1), height.max(1));
@@ -292,6 +324,7 @@ mod linux {
         area.picture.set_cursor(None);
         area.content.register_window(&area.picture);
         super::DETACHED.store(false, super::Ordering::Relaxed);
+        super::FILLING.store(false, super::Ordering::Relaxed);
         if let Some(own) = &area.own {
             own.window.unfullscreen();
             own.window.hide();
@@ -388,6 +421,23 @@ pub fn set_detached(app: &tauri::AppHandle, detached: bool) {
     #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = (app, detached);
+    }
+}
+
+/// Fills the screen the app is on with the picture. Leaving that puts it back
+/// into the app. Safe to call from any thread.
+pub fn fill_screen(app: &tauri::AppHandle) {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = app.run_on_main_thread(linux::fill_screen);
+    }
+    #[cfg(windows)]
+    {
+        let _ = app.run_on_main_thread(windows::fill_screen);
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        let _ = app;
     }
 }
 

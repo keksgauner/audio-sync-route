@@ -19,7 +19,7 @@ use crate::player::{Player, PlayerState};
 use crate::settings::Settings;
 use crate::setup::Setup;
 use crate::tls;
-use crate::tools::{self, Tools};
+use crate::tools::{self, Choice, Origin, Programs, Tools};
 use crate::updates::{self, Update};
 use crate::waveform::WaveformState;
 
@@ -282,6 +282,24 @@ pub async fn set_queue(player: Shared<'_>, items: Vec<u32>) -> Result<PlayerStat
     blocking(&player, move |p| p.set_queue(items)).await
 }
 
+/// Goes on with the next title of the queue now.
+#[tauri::command]
+pub async fn next_title(player: Shared<'_>) -> Result<PlayerState> {
+    blocking(&player, Player::next).await
+}
+
+/// Tries an entry of the pool again that failed or broke off.
+#[tauri::command]
+pub async fn retry_pool_item(player: Shared<'_>, item: u32) -> Result<PlayerState> {
+    blocking(&player, move |p| p.retry(item)).await
+}
+
+/// The waveform of an entry of the pool; see `Player::pool_waveform`.
+#[tauri::command]
+pub fn get_pool_waveform(player: Shared<'_>, item: u32) -> Result<WaveformState> {
+    player.pool_waveform(item)
+}
+
 /// Lets an output play an entry of the pool.
 #[tauri::command]
 pub async fn assign_from_pool(
@@ -317,9 +335,10 @@ pub fn log_from_window(text: String) {
 #[tauri::command]
 pub async fn export_log(app: AppHandle, player: Shared<'_>, path: String) -> Result<String> {
     let dir = tools_dir(&app);
+    let programs = settings_of(&app).programs;
     let version = app.package_info().version.to_string();
     blocking(&player, move |p| {
-        let tools = tools::look(dir.as_deref());
+        let tools = tools::look(dir.as_deref(), &programs);
         let or_missing = |tool: tools::Tool| tool.version.unwrap_or("missing".to_string());
         let mut head = vec![
             format!("Video Audio Sync Route {version}"),
@@ -421,7 +440,52 @@ async fn off_the_window<T: Send + 'static>(
 #[tauri::command]
 pub async fn tools(app: AppHandle) -> Result<Tools> {
     let dir = tools_dir(&app);
-    off_the_window(move || Ok(tools::look(dir.as_deref()))).await
+    let programs = settings_of(&app).programs;
+    off_the_window(move || Ok(tools::look(dir.as_deref(), &programs))).await
+}
+
+/// Changes something about the programs, keeps the choice and uses it for
+/// everything loaded from now on.
+async fn change_programs(
+    app: AppHandle,
+    player: Shared<'_>,
+    change: impl FnOnce(&std::path::Path, &mut Programs) -> Result<()> + Send + 'static,
+) -> Result<Tools> {
+    let dir = tools_dir(&app).ok_or_else(|| AppError::Internal("no data folder".to_string()))?;
+    let player = Arc::clone(&player);
+    off_the_window(move || {
+        let mut programs = settings_of(&app).programs;
+        change(&dir, &mut programs)?;
+        remember(&app, |settings| settings.programs = programs.clone())?;
+        player.set_binary(tools::mpv_in_use(Some(&dir), &programs.mpv).0);
+        player.set_ytdl(tools::ytdl_in_use(Some(&dir), &programs.ytdlp).0);
+        Ok(tools::look(Some(&dir), &programs))
+    })
+    .await
+}
+
+/// The choice for the program `name`: `mpv` or `ytdlp`.
+fn choice_for<'a>(programs: &'a mut Programs, name: &str) -> Result<&'a mut Choice> {
+    match name {
+        "mpv" => Ok(&mut programs.mpv),
+        "ytdlp" => Ok(&mut programs.ytdlp),
+        _ => Err(AppError::NoDownload),
+    }
+}
+
+/// Which `mpv` or `ytdlp` runs: the fetched one, the user's own or the computer's.
+#[tauri::command]
+pub async fn set_tool_origin(
+    app: AppHandle,
+    player: Shared<'_>,
+    name: String,
+    origin: Origin,
+) -> Result<Tools> {
+    change_programs(app, player, move |_, programs| {
+        choice_for(programs, &name)?.origin = Some(origin);
+        Ok(())
+    })
+    .await
 }
 
 /// What the user set for the programs: whose cookies yt-dlp takes, and
@@ -430,6 +494,11 @@ pub async fn tools(app: AppHandle) -> Result<Tools> {
 #[serde(rename_all = "camelCase")]
 pub struct ToolOptions {
     pub ytdlp_cookies: String,
+    /// Empty for whatever runtime is there.
+    pub ytdlp_runtime: String,
+    pub ytdlp_scripts: bool,
+    /// How many fetched videos are kept that nothing uses any more.
+    pub kept_videos: usize,
     pub ytdlp_args: String,
     pub mpv_args: String,
     /// The browsers cookies can be taken from.
@@ -443,6 +512,9 @@ pub fn tool_options(app: AppHandle) -> ToolOptions {
     let settings = settings_of(&app);
     ToolOptions {
         ytdlp_cookies: settings.ytdlp_cookies,
+        ytdlp_runtime: settings.ytdlp_runtime,
+        ytdlp_scripts: settings.ytdlp_scripts,
+        kept_videos: settings.kept_videos,
         ytdlp_args: settings.ytdlp_args,
         mpv_args: settings.mpv_args,
         browsers: crate::ytdl::BROWSERS.map(str::to_string).to_vec(),
@@ -462,9 +534,19 @@ pub fn set_tool_options(
         String::new()
     };
     crate::ytdl::set(&cookies, &options.ytdlp_args);
+    let runtime = if crate::ytdl::RUNTIMES.contains(&options.ytdlp_runtime.as_str()) {
+        options.ytdlp_runtime
+    } else {
+        String::new()
+    };
+    crate::ytdl::set_javascript(&runtime, options.ytdlp_scripts);
+    player.set_kept_videos(options.kept_videos);
     player.set_extra_args(crate::ytdl::split(&options.mpv_args));
     remember(&app, |settings| {
         settings.ytdlp_cookies = cookies;
+        settings.ytdlp_runtime = runtime;
+        settings.ytdlp_scripts = options.ytdlp_scripts;
+        settings.kept_videos = options.kept_videos;
         settings.ytdlp_args = options.ytdlp_args;
         settings.mpv_args = options.mpv_args;
     })?;
@@ -475,18 +557,21 @@ pub fn set_tool_options(
 #[tauri::command]
 pub async fn check_tools(app: AppHandle) -> Result<tools::News> {
     let dir = tools_dir(&app);
-    off_the_window(move || tools::check(dir.as_deref(), &tools::look(dir.as_deref()))).await
+    let programs = settings_of(&app).programs;
+    off_the_window(move || {
+        let dir = dir.as_deref();
+        tools::check(dir, &tools::look(dir, &programs))
+    })
+    .await
 }
 
 /// Fetches the newest yt-dlp; outputs loaded from now on use it.
 #[tauri::command]
 pub async fn fetch_ytdlp(app: AppHandle, player: Shared<'_>) -> Result<Tools> {
-    let dir = tools_dir(&app).ok_or_else(|| AppError::Internal("no data folder".to_string()))?;
-    let player = Arc::clone(&player);
-    off_the_window(move || {
-        let fetched = tools::fetch_ytdl(&dir)?;
-        player.set_ytdl(Some(fetched));
-        Ok(tools::look(Some(&dir)))
+    change_programs(app, player, |dir, programs| {
+        tools::fetch_ytdl(dir)?;
+        programs.ytdlp.origin = Some(Origin::App);
+        Ok(())
     })
     .await
 }
@@ -494,13 +579,10 @@ pub async fn fetch_ytdlp(app: AppHandle, player: Shared<'_>) -> Result<Tools> {
 /// Fetches mpv (Windows only); sources loaded from now on are played with it.
 #[tauri::command]
 pub async fn fetch_mpv(app: AppHandle, player: Shared<'_>) -> Result<Tools> {
-    let dir = tools_dir(&app).ok_or_else(|| AppError::Internal("no data folder".to_string()))?;
-    let player = Arc::clone(&player);
-    off_the_window(move || {
-        let fetched = tools::fetch_mpv(&dir)?;
-        player.set_binary(fetched);
-        player.set_ytdl(tools::ytdl_in_use(Some(&dir), &player.binary()));
-        Ok(tools::look(Some(&dir)))
+    change_programs(app, player, |dir, programs| {
+        tools::fetch_mpv(dir)?;
+        programs.mpv.origin = Some(Origin::App);
+        Ok(())
     })
     .await
 }
@@ -589,8 +671,7 @@ pub async fn open_project(url: Option<String>) -> Result<()> {
         .map_err(|error| AppError::OpenFailed(error.to_string()))
 }
 
-/// Takes the user's own program file in place of the fetched one: `mpv`
-/// (Windows only) or `ytdlp`.
+/// Uses the user's own program file as `mpv` or `ytdlp`. It stays where it is.
 #[tauri::command]
 pub async fn own_tool(
     app: AppHandle,
@@ -598,19 +679,9 @@ pub async fn own_tool(
     name: String,
     path: String,
 ) -> Result<Tools> {
-    let dir = tools_dir(&app).ok_or_else(|| AppError::Internal("no data folder".to_string()))?;
-    let player = Arc::clone(&player);
-    off_the_window(move || {
-        let file = std::path::Path::new(&path);
-        match name.as_str() {
-            "mpv" => player.set_binary(tools::own_mpv(&dir, file)?),
-            "ytdlp" => {
-                tools::own_ytdl(&dir, file)?;
-            }
-            _ => return Err(AppError::NoDownload),
-        }
-        player.set_ytdl(tools::ytdl_in_use(Some(&dir), &player.binary()));
-        Ok(tools::look(Some(&dir)))
+    change_programs(app, player, move |_, programs| {
+        *choice_for(programs, &name)? = tools::own(std::path::Path::new(&path))?;
+        Ok(())
     })
     .await
 }
@@ -619,13 +690,10 @@ pub async fn own_tool(
 /// nothing plays until it is fetched again.
 #[tauri::command]
 pub async fn remove_mpv(app: AppHandle, player: Shared<'_>) -> Result<Tools> {
-    let dir = tools_dir(&app).ok_or_else(|| AppError::Internal("no data folder".to_string()))?;
-    let player = Arc::clone(&player);
-    off_the_window(move || {
-        tools::remove_mpv(&dir)?;
-        player.set_binary(tools::mpv_in_use(Some(&dir)));
-        player.set_ytdl(tools::ytdl_in_use(Some(&dir), &player.binary()));
-        Ok(tools::look(Some(&dir)))
+    change_programs(app, player, |dir, programs| {
+        tools::remove_mpv(dir)?;
+        programs.mpv.origin = None;
+        Ok(())
     })
     .await
 }
@@ -633,12 +701,10 @@ pub async fn remove_mpv(app: AppHandle, player: Shared<'_>) -> Result<Tools> {
 /// Removes the yt-dlp the app fetched.
 #[tauri::command]
 pub async fn remove_ytdlp(app: AppHandle, player: Shared<'_>) -> Result<Tools> {
-    let dir = tools_dir(&app).ok_or_else(|| AppError::Internal("no data folder".to_string()))?;
-    let player = Arc::clone(&player);
-    off_the_window(move || {
-        tools::remove_ytdl(&dir)?;
-        player.set_ytdl(tools::ytdl_in_use(Some(&dir), &player.binary()));
-        Ok(tools::look(Some(&dir)))
+    change_programs(app, player, |dir, programs| {
+        tools::remove_ytdl(dir)?;
+        programs.ytdlp.origin = None;
+        Ok(())
     })
     .await
 }
@@ -679,6 +745,12 @@ pub fn picture_detached() -> bool {
 #[tauri::command]
 pub fn set_picture_detached(app: AppHandle, detached: bool) {
     picture::set_detached(&app, detached);
+}
+
+/// Fills the app's screen with the picture; left again, it is back in the app.
+#[tauri::command]
+pub fn fill_screen_with_picture(app: AppHandle) {
+    picture::fill_screen(&app);
 }
 
 /// Full screen of the picture's own window on Windows: on or off, or off only.

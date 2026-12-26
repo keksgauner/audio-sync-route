@@ -531,6 +531,8 @@ struct Inner {
     /// The main output has played since the last title began: only then does
     /// its end bring the next one.
     queue_armed: bool,
+    /// The user wants the next title now, without waiting for the end.
+    skips: bool,
     /// The main output stands at its end, or at the end its entry is cut to.
     ended: bool,
     /// It has just played up to where its entry is cut and is to stop there.
@@ -1136,6 +1138,32 @@ impl Inner {
         loaded
     }
 
+    /// Opens `source` anew on every output that plays it, at the same place.
+    fn reopen(&mut self, source: &Source) -> Result<()> {
+        let master = self.master;
+        let on_main = self.slots[master].source.as_ref() == Some(source);
+        // It ended because it broke off: it goes on then.
+        let goes_on = self.playing || (on_main && self.ended && self.queue_armed);
+        let position = self.position;
+        let mut outcome = Ok(());
+        for index in 0..self.slots.len() {
+            if self.slots[index].source.as_ref() == Some(source) {
+                let track = self.slots[index].track;
+                outcome = outcome.and(self.load(index, source, track));
+            }
+        }
+        if on_main && !self.slots[master].live {
+            self.seek(position)?;
+            if let Some(mpv) = self.slots[master].mpv.as_mut() {
+                wait_seek(mpv)?;
+            }
+        }
+        if goes_on {
+            self.play()?;
+        }
+        outcome
+    }
+
     fn play(&mut self) -> Result<()> {
         self.ensure_loaded()?;
         // A cut entry begins at its start, also anew once it is through.
@@ -1349,8 +1377,10 @@ impl Inner {
     }
 
     fn tick(&mut self) {
-        if let Some(why) = self.downloads.take_broken() {
-            self.notice = Some(crate::ytdl::failed(why).message(self.language));
+        for (url, why) in self.downloads.take_broken() {
+            let error = crate::ytdl::failed(why);
+            self.pool.fail(&Source::Stream(url), &error);
+            self.notice = Some(error.message(self.language));
         }
         if self.slots[self.master].mpv.is_none() {
             // Nothing to follow; only those the user closed go.
@@ -1362,6 +1392,7 @@ impl Inner {
             return;
         }
         let step = self.sync_step();
+        self.notice_broken_stream();
         for slot in &self.slots {
             if let (true, Some(source)) = (slot.live, &slot.source) {
                 self.pool.is_live(source);
@@ -1394,6 +1425,31 @@ impl Inner {
                     )
                     .to_string(),
             );
+        }
+    }
+
+    /// A stream mpv reads itself just ends when the connection is lost. Well
+    /// before its end, or without one, that is no end: the pool offers to try again.
+    fn notice_broken_stream(&mut self) {
+        /// Lengths of streams are not exact, in seconds.
+        const EARLY: f64 = 5.0;
+        let main = &mut self.slots[self.master];
+        let Some(source) = main.source.clone() else {
+            return;
+        };
+        if !self.ended || !source.is_stream() || main.fetched.is_some() {
+            return;
+        }
+        let at_end = main
+            .mpv
+            .as_mut()
+            .and_then(|mpv| mpv.get_bool("eof-reached").ok().flatten())
+            .unwrap_or(false);
+        let early = main.live || main.duration.is_some_and(|end| self.position + EARLY < end);
+        if at_end && early && !self.pool.has_failed(&source) {
+            let error = AppError::StreamBroke(source.name());
+            log::warning("player", error.message(Lang::En));
+            self.pool.fail(&source, &error);
         }
     }
 
@@ -1451,6 +1507,7 @@ impl Inner {
             "duration": main.duration.unwrap_or(0.0),
             "volume": self.volume,
             "speed": self.speed,
+            "next": !self.queue.is_empty(),
             "comma": self.language == Lang::De,
         })
         .to_string();
@@ -1485,6 +1542,7 @@ impl Inner {
         match (action, value) {
             (Some("toggle"), _) if self.playing => self.pause_all(),
             (Some("toggle"), _) => self.play()?,
+            (Some("next"), _) => self.skips = true,
             (Some("skip"), Some(seconds)) => self.seek(self.position + seconds)?,
             (Some("seek"), Some(seconds)) => self.seek(seconds)?,
             (Some("volume"), Some(volume)) => self.set_general_volume(volume)?,
@@ -1630,6 +1688,7 @@ impl Inner {
             // What ended is gone: the queue waits for the next title to end.
             self.ended = false;
             self.queue_armed = false;
+            self.skips = false;
         }
         self.slots[slot].unload();
         self.slots[slot].source = None;
@@ -1638,10 +1697,12 @@ impl Inner {
         self.rebase();
     }
 
-    /// The next title, once the one that played has ended. Entries that left
-    /// the pool meanwhile are passed over.
-    fn next_title(&mut self) -> Option<(u32, Source)> {
-        if !(self.ended && self.queue_armed) {
+    /// The next title, once the one that played has ended or the user skips
+    /// it; the last value tells which. Entries that left the pool meanwhile
+    /// are passed over.
+    fn next_title(&mut self) -> Option<(u32, Source, bool)> {
+        let skips = std::mem::take(&mut self.skips);
+        if !(skips || self.ended && self.queue_armed) {
             return None;
         }
         while !self.queue.is_empty() {
@@ -1649,28 +1710,40 @@ impl Inner {
             if let Ok(source) = self.pool.queueable(item) {
                 self.ended = false;
                 self.queue_armed = false;
-                return Some((item, source));
+                return Some((item, source, skips));
             }
         }
         None
     }
 
     /// Goes on with `source`, the entry `item`, once it is `fetched`. `before`
-    /// is what the main output played when its turn came.
+    /// is what the main output played when its turn came. `skips`: the user did
+    /// not want to wait for its end, so it may still play.
     fn follow_on(
         &mut self,
         item: u32,
         source: &Source,
         before: Option<&Source>,
         fetched: Result<()>,
+        skips: bool,
     ) {
-        if self.playing || self.slots[self.master].source.as_ref() != before {
+        let was_playing = self.playing;
+        if (was_playing && !skips) || self.slots[self.master].source.as_ref() != before {
             // Meanwhile the user chose something else: its turn comes after that.
             self.queue.insert(0, item);
             return;
         }
         if let Err(error) = fetched.and_then(|()| self.play_next(source)) {
             log::error("player", error.message(Lang::En));
+            self.pool.fail(source, &error);
+            if skips {
+                // The old title is still there and goes on.
+                if was_playing && !self.playing {
+                    let _ = self.play();
+                }
+                self.notice = Some(error.message(self.language));
+                return;
+            }
             self.notice = Some(error.message(self.language));
             // The one after it has its turn.
             self.ended = true;
@@ -1840,6 +1913,7 @@ impl Player {
             pool: pool.clone(),
             queue: Vec::new(),
             queue_armed: false,
+            skips: false,
             ended: false,
             cut: false,
             downloads: downloads.clone(),
@@ -1861,7 +1935,7 @@ impl Player {
                     let mut inner = lock(&ticker_inner);
                     inner.tick();
                     inner.serve_pictures();
-                    if let Some((item, source)) = inner.next_title() {
+                    if let Some((item, source, skips)) = inner.next_title() {
                         let before = inner.slots[inner.master].source.clone();
                         let (downloads, ytdl) =
                             (inner.downloads.clone(), inner.options.ytdl.clone());
@@ -1872,7 +1946,7 @@ impl Player {
                             Source::File(_) => Ok(()),
                         };
                         inner = lock(&ticker_inner);
-                        inner.follow_on(item, &source, before.as_ref(), fetched);
+                        inner.follow_on(item, &source, before.as_ref(), fetched, skips);
                     }
                     publish(&ticker_snapshot, inner.state());
                 }
@@ -1929,8 +2003,66 @@ impl Player {
     pub fn open(&self, slot: usize, source: &str) -> Result<PlayerState> {
         let source = Source::parse(source)?;
         // Held until it is loaded, so that it counts as in use.
-        let _video = self.fetch(&source)?;
-        self.with(|inner| inner.load(slot, &source, None))
+        let outcome = self
+            .fetch(&source)
+            .and_then(|_video| self.with(|inner| inner.load(slot, &source, None)));
+        match &outcome {
+            Err(AppError::Cancelled | AppError::BadSlot(_)) | Ok(_) => {}
+            // It stands in the pool, where it can be tried again.
+            Err(error) => self.pool.fail(&source, error),
+        }
+        outcome
+    }
+
+    /// Tries an entry of the pool again that failed or broke off. Outputs that
+    /// play it open it anew and go on where they were.
+    pub fn retry(&self, item: u32) -> Result<PlayerState> {
+        let source = self.pool.source(item)?;
+        let path = source.text();
+        let state = self.state();
+        let used = |state: &PlayerState| {
+            let mut slots = state.slots.iter();
+            slots.any(|slot| slot.path.as_deref() == Some(&path))
+        };
+        if !used(&state) {
+            self.pool.retry(item, &self.look())?;
+            return Ok(self.state());
+        }
+        if !self.pool.has_failed(&source) {
+            return Ok(state);
+        }
+        let outcome = match &source {
+            Source::Stream(url) => {
+                let place = || {
+                    let duration = self.state().duration;
+                    if duration > 0.0 {
+                        self.clock().position / duration
+                    } else {
+                        0.0
+                    }
+                };
+                self.downloads.obtain_at(url, self.ytdl(), &place)
+            }
+            Source::File(_) => Ok(None),
+        }
+        .and_then(|_video| self.with(|inner| inner.reopen(&source)));
+        match &outcome {
+            Err(AppError::Cancelled) | Ok(_) => {}
+            Err(error) => {
+                log::error("player", error.message(Lang::En));
+                self.pool.fail(&source, error);
+            }
+        }
+        outcome
+    }
+
+    /// Goes on with the next title of the queue now. It takes a moment; the
+    /// state tells when it plays. With an empty queue nothing happens.
+    pub fn next(&self) -> Result<PlayerState> {
+        self.with(|inner| {
+            inner.skips = !inner.queue.is_empty();
+            Ok(())
+        })
     }
 
     /// How the pool finds out what is in a source.
@@ -2552,6 +2684,8 @@ impl Player {
     /// The yt-dlp mpv is to use for pages of video sites, from the next
     /// source loaded on. `None` leaves mpv to look on the PATH.
     pub fn set_ytdl(&self, ytdl: Option<PathBuf>) {
+        // Another version may lie in the same place now.
+        crate::ytdl::forget_known();
         lock(&self.inner).options.ytdl = ytdl.clone();
         *self.ytdl.lock().unwrap_or_else(PoisonError::into_inner) = ytdl;
     }
@@ -2823,6 +2957,11 @@ impl Player {
         self.stream_pictures.set_dir(dir);
     }
 
+    /// How many fetched videos are kept that nothing uses any more.
+    pub fn set_kept_videos(&self, count: usize) {
+        self.downloads.set_kept(count);
+    }
+
     /// Where videos of sites are kept, also for the next session.
     pub fn set_download_dir(&self, dir: PathBuf) {
         self.downloads.set_dir(dir);
@@ -2938,19 +3077,36 @@ impl Player {
             return Ok(WaveformState::None);
         };
         if output.fetched {
-            let video = self.downloads.known(path);
-            return Ok(match video.as_ref().and_then(|video| video.sound(track)) {
-                Some((part, inner)) if part.is_whole() => {
-                    self.waveforms.get(&self.binary(), part.path(), inner)
-                }
-                Some(_) => WaveformState::Pending,
-                None => WaveformState::None,
-            });
+            return Ok(self.fetched_waveform(path, track));
         }
         if output.is_stream {
             return Ok(WaveformState::None);
         }
         Ok(self.waveforms.get(&self.binary(), Path::new(path), track))
+    }
+
+    /// The waveform of an entry of the pool, for cutting it: that of its first
+    /// audio track. As `waveform`, but whatever the setting for the clips is.
+    pub fn pool_waveform(&self, item: u32) -> Result<WaveformState> {
+        let (source, tracks) = self.pool.ready(item)?;
+        let Some(track) = tracks.first().map(|track| track.id) else {
+            return Ok(WaveformState::None);
+        };
+        Ok(match &source {
+            Source::File(path) => self.waveforms.get(&self.binary(), path, track),
+            Source::Stream(url) => self.fetched_waveform(url, track),
+        })
+    }
+
+    fn fetched_waveform(&self, url: &str, track: i64) -> WaveformState {
+        let video = self.downloads.known(url);
+        match video.as_ref().and_then(|video| video.sound(track)) {
+            Some((part, inner)) if part.is_whole() => {
+                self.waveforms.get(&self.binary(), part.path(), inner)
+            }
+            Some(_) => WaveformState::Pending,
+            None => WaveformState::None,
+        }
     }
 
     pub fn shutdown(&self) {

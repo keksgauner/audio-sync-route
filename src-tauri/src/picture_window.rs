@@ -2,7 +2,8 @@
 //! it, and controls lie over its lower edge while the mouse is in use.
 //!
 //! Keys: space plays and pauses, left and right jump, up and down change the
-//! volume, F or F11 or a double-click switch full screen, Esc leaves it.
+//! volume, M mutes, N goes to the next title, F or F11 or a double-click switch
+//! full screen, Esc leaves it.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -113,6 +114,11 @@ struct Controls {
     play: gtk::Button,
     back: gtk::Button,
     ahead: gtk::Button,
+    /// To the next title of the queue; there only while something is queued.
+    next: gtk::Button,
+    /// Silent, or back to the volume before.
+    mute: gtk::Button,
+    loud: Cell<f64>,
     full: gtk::Button,
     speed: gtk::ComboBoxText,
     position: Rc<Slider>,
@@ -152,7 +158,13 @@ impl Controls {
             "Video Audio Sync Route – Bild",
             "Video Audio Sync Route – Picture",
         ));
-        let tips: [(&gtk::Widget, &str, &str); 6] = [
+        let tips: [(&gtk::Widget, &str, &str); 8] = [
+            (
+                self.next.upcast_ref(),
+                "Nächstes aus der Warteschlange (N)",
+                "Next in the queue (N)",
+            ),
+            (self.mute.upcast_ref(), "Stumm (M)", "Mute (M)"),
             (self.speed.upcast_ref(), "Geschwindigkeit", "Speed"),
             (
                 self.play.upcast_ref(),
@@ -203,6 +215,23 @@ impl Controls {
         self.show_bar();
     }
 
+    fn next(&self) {
+        self.send(Player::next);
+        self.show_bar();
+    }
+
+    fn toggle_mute(&self) {
+        let volume = self.player.state().volume;
+        let wanted = if volume > 0.0 {
+            self.loud.set(volume);
+            0.0
+        } else {
+            self.loud.get()
+        };
+        self.send(move |player| player.set_general_volume(wanted));
+        self.show_bar();
+    }
+
     fn skip(&self, seconds: f64) {
         self.send(move |player| player.skip(seconds));
         self.show_bar();
@@ -216,9 +245,18 @@ impl Controls {
 
     fn toggle_full(&self) {
         if self.is_full() {
-            self.window.unfullscreen();
+            self.leave_full();
         } else {
             self.window.fullscreen();
+        }
+    }
+
+    fn leave_full(&self) {
+        if crate::picture::filling() {
+            // Once this event is through: the window goes with it.
+            glib::idle_add_local_once(crate::picture::back_into_app);
+        } else {
+            self.window.unfullscreen();
         }
     }
 
@@ -244,9 +282,11 @@ impl Controls {
     fn key(&self, key: gdk::keys::Key) -> Propagation {
         use gdk::keys::constants as keys;
         match key {
-            keys::Escape => self.window.unfullscreen(),
+            keys::Escape => self.leave_full(),
             keys::F11 | keys::f | keys::F => self.toggle_full(),
             keys::space => self.toggle_play(),
+            keys::n | keys::N => self.next(),
+            keys::m | keys::M => self.toggle_mute(),
             keys::Left => self.skip(-SKIP),
             keys::Right => self.skip(SKIP),
             keys::Up => self.change_volume(VOLUME_STEP),
@@ -302,6 +342,15 @@ impl Controls {
         });
         self.volume_text
             .set_text(&format!("{:.0} %", self.volume.scale.value()));
+        self.next.set_visible(!state.queue.is_empty());
+        set_icon(
+            &self.mute,
+            if state.volume > 0.0 {
+                "audio-volume-high-symbolic"
+            } else {
+                "audio-volume-muted-symbolic"
+            },
+        );
         set_icon(
             &self.play,
             if state.playing {
@@ -377,8 +426,8 @@ impl OwnWindow {
         let position = Slider::new(1.0);
         position.scale.set_hexpand(true);
         let time = gtk::Label::new(None);
-        let speaker =
-            gtk::Image::from_icon_name(Some("audio-volume-high-symbolic"), gtk::IconSize::Button);
+        let next = icon_button("media-skip-forward-symbolic");
+        let mute = icon_button("audio-volume-high-symbolic");
         let volume = Slider::new(100.0);
         volume.scale.set_size_request(110, -1);
         let volume_text = gtk::Label::new(None);
@@ -394,9 +443,10 @@ impl OwnWindow {
             back.upcast_ref::<gtk::Widget>(),
             play.upcast_ref(),
             ahead.upcast_ref(),
+            next.upcast_ref(),
             position.scale.upcast_ref(),
             time.upcast_ref(),
-            speaker.upcast_ref(),
+            mute.upcast_ref(),
             volume.scale.upcast_ref(),
             volume_text.upcast_ref(),
             speed.upcast_ref(),
@@ -428,6 +478,9 @@ impl OwnWindow {
             play,
             back: back.clone(),
             ahead: ahead.clone(),
+            next: next.clone(),
+            mute: mute.clone(),
+            loud: Cell::new(100.0),
             full,
             speed,
             position,
@@ -459,6 +512,8 @@ impl OwnWindow {
         };
         controls.play.connect_clicked(on(Controls::toggle_play));
         controls.full.connect_clicked(on(Controls::toggle_full));
+        next.connect_clicked(on(Controls::next));
+        mute.connect_clicked(on(Controls::toggle_mute));
         back.connect_clicked(on(|controls| controls.skip(-SKIP)));
         ahead.connect_clicked(on(|controls| controls.skip(SKIP)));
         let own = Rc::clone(&controls);

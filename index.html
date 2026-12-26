@@ -58,7 +58,11 @@
     </header>
 
     <main>
-      <div id="banner" class="banner" role="alert" hidden></div>
+      <!-- Over the page, so that nothing moves when it comes and goes. -->
+      <div id="banner" class="banner" hidden>
+        <div id="banner-text" class="banner-text" role="alert"></div>
+        <button id="banner-close" class="icon-button" type="button" aria-label="Hinweis schließen" title="Hinweis schließen" data-i18n-label="closeNotice" data-i18n-title="closeNotice">×</button>
+      </div>
       <div id="update-notice" class="notice" role="status" hidden>
         <span id="update-notice-text"></span>
         <button id="update-notice-install" type="button" data-i18n="updateInstall" hidden>Installieren und neu starten</button>
@@ -150,7 +154,7 @@
             <p id="picture-note" class="picture-note"></p>
             <!-- In the place of a picture that there is not: `src/idle-picture.ts` fills it. -->
             <div id="idle-picture" class="idle-picture" hidden></div>
-            <!-- Browser only, and only in full screen: `src/picture-controls.ts` fills it. -->
+            <!-- Over the picture in a browser, below it in the app: `src/picture-controls.ts` fills it. -->
             <div id="picture-controls" class="picture-controls"></div>
             <!-- The picture windows that are open, and a tile to open one more. While the picture is in
                  the app, which covers this box, they stand below it. -->
@@ -166,6 +170,7 @@
 
         <!-- Browser remote only, and only if allowed at the computer: this device plays what an output plays. -->
 
+        <div class="pool-row">
         <!-- What there is to play, each file and address once. Its tracks are dragged onto the outputs. -->
         <section id="pool-panel" class="panel pool" aria-labelledby="pool-title">
           <div class="pool-bar">
@@ -178,6 +183,13 @@
                 <svg class="icon icon-small icon-line caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
               </summary>
               <div class="ways">
+              <div class="way">
+                <button id="open-film" class="way-button" type="button" aria-describedby="open-film-hint" disabled>
+                  <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7.5 5v14M16.5 5v14M3 9.7h4.5M3 14.3h4.5M16.5 9.7H21M16.5 14.3H21" /></svg>
+                  <span data-i18n="openFilm">Film öffnen</span>
+                </button>
+                <p id="open-film-hint" class="hint" data-i18n="openFilmHint">Eine Datei mit mehreren Tonspuren. Ersetzt, was geladen ist: jede Ausgabe bekommt eine andere Sprache.</p>
+              </div>
               <div class="way">
                 <button id="open-files" class="way-button" type="button" aria-describedby="open-files-hint" disabled>
                   <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h7l4 4v9.5a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM16 3v4h4M4.5 7.5V20a1 1 0 0 0 1 1H15" /></svg>
@@ -200,13 +212,6 @@
                 </button>
                 <p id="pool-upload-hint" class="hint" data-i18n="poolUploadHint">Dateien von diesem Gerät kommen auf den Rechner und in den Pool.</p>
               </div>
-              <div class="way">
-                <button id="open-film" class="way-button" type="button" aria-describedby="open-film-hint" disabled>
-                  <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7.5 5v14M16.5 5v14M3 9.7h4.5M3 14.3h4.5M16.5 9.7H21M16.5 14.3H21" /></svg>
-                  <span data-i18n="openFilm">Film öffnen</span>
-                </button>
-                <p id="open-film-hint" class="hint" data-i18n="openFilmHint">Eine Datei mit mehreren Tonspuren. Ersetzt, was geladen ist: jede Ausgabe bekommt eine andere Sprache.</p>
-              </div>
               </div>
             </details>
             <input id="pool-upload-files" type="file" multiple accept="audio/*,video/*,.mkv,.mka,.flac,.opus,.ac3,.dts,.ts" hidden />
@@ -216,6 +221,12 @@
             <progress id="upload-bar" max="100" value="0" aria-labelledby="upload-text"></progress>
             <button id="upload-cancel" type="button" data-i18n="cancel">Abbrechen</button>
           </div>
+          <!-- Files that did not arrive; the browser still has them. -->
+          <div id="upload-failed" class="download" role="status" hidden>
+            <span id="upload-failed-text" class="error-text"></span>
+            <button id="upload-retry" type="button" data-i18n="uploadRetry">Erneut hochladen</button>
+            <button id="upload-discard" type="button" data-i18n="uploadDiscard">Verwerfen</button>
+          </div>
           <!-- A video of a site that is being fetched, and how far that is. -->
           <div id="download" class="download" hidden>
             <span id="download-text" class="hint"></span>
@@ -223,15 +234,27 @@
             <button id="download-cancel" type="button" data-i18n="cancel">Abbrechen</button>
           </div>
           <p id="pool-empty" class="hint" data-i18n="poolEmpty">Hier sammeln sich Dateien und Adressen. Hinzufügen oder ins Fenster ziehen, dann eine Tonspur auf eine Ausgabe ziehen.</p>
-          <div class="pool-body">
-            <ul id="pool-list" class="pool-list"></ul>
-            <!-- What plays next, one after the other, once the main output's title ends. -->
-            <div id="queue" class="queue" hidden>
-              <h3 id="queue-title" data-i18n="queueTitle">Warteschlange</h3>
-              <ol id="queue-list" class="queue-list" aria-labelledby="queue-title"></ol>
-            </div>
-          </div>
+          <ul id="pool-list" class="pool-list"></ul>
         </section>
+
+        <!-- What plays next, one after the other, once the main output's title ends. -->
+        <section id="queue" class="panel queue" aria-labelledby="queue-title">
+          <div class="queue-bar">
+            <h2 id="queue-title" class="listen-title" data-i18n="queueTitle">Warteschlange</h2>
+            <button id="queue-next" class="icon-button" type="button" aria-label="Nächstes aus der Warteschlange" title="Nächstes aus der Warteschlange" data-i18n-label="queueNext" data-i18n-title="queueNext" disabled>
+              <svg class="icon icon-small" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.2v13.6a.6.6 0 0 0 .93.5L16 12.6V19h3V5h-3v6.4L5.93 4.7A.6.6 0 0 0 5 5.2z" /></svg>
+            </button>
+          </div>
+          <!-- What the main output plays right now. -->
+          <div id="queue-now" class="queue-now" hidden>
+            <span id="queue-now-label" class="queue-now-label"></span>
+            <span id="queue-now-name" class="pool-name"></span>
+            <span id="queue-now-time" class="pool-time"></span>
+          </div>
+          <p id="queue-empty" class="hint" data-i18n="queueEmpty">Mit „+“ am Eintrag im Pool kommt etwas hierher und spielt der Reihe nach.</p>
+          <ol id="queue-list" class="queue-list" aria-labelledby="queue-title"></ol>
+        </section>
+        </div>
 
         <section class="panel timeline" aria-label="Zeitleiste" data-i18n-label="timeline">
           <!-- The zoom bar: the strip stands for the whole length, its window for the part in view. -->
@@ -297,22 +320,23 @@
         <section id="media-setting" class="panel setting" aria-labelledby="media-title" hidden>
           <h3 id="media-title" data-i18n="mediaTitle">Bild und Ton</h3>
           <div class="setting-row setting-choice">
-            <label for="max-height" data-i18n="maxHeight">Videos aus dem Netz</label>
+            <label for="max-height" data-i18n="maxHeight">Standardauflösung für Videos</label>
             <select id="max-height" disabled></select>
             <button class="info" type="button" aria-expanded="false" aria-controls="info-maxheight" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
           </div>
           <p id="info-maxheight" class="hint" data-i18n="maxHeightHint" hidden>Auflösung für Videoseiten wie YouTube. Mehr als 1080p braucht Platz, eine schnelle Leitung und einen schnellen Rechner.</p>
+          <div class="setting-row setting-choice">
+            <label for="kept-videos" data-i18n="keptVideos">Geladene Videos behalten</label>
+            <select id="kept-videos"></select>
+            <button class="info" type="button" aria-expanded="false" aria-controls="info-keptvideos" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+          </div>
+          <p id="info-keptvideos" class="hint" data-i18n="keptVideosHint" hidden>So viele Videos bleiben nach der Nutzung auf dem Rechner, höchstens eine Woche. Erneut geöffnet, werden sie nicht noch einmal geladen. Was im Pool ist, zählt nicht mit. Ein Film kann über 1 GB belegen.</p>
           <div class="setting-row setting-choice">
             <label for="max-sound" data-i18n="maxSound">Ton aus dem Netz</label>
             <select id="max-sound" disabled></select>
             <button class="info" type="button" aria-expanded="false" aria-controls="info-maxsound" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
           </div>
           <p id="info-maxsound" class="hint" data-i18n="maxSoundHint" hidden>Tonqualität für Videoseiten wie YouTube. Gilt für Videos, die ab jetzt geladen werden. Weniger spart Datenvolumen.</p>
-          <div class="setting-row">
-            <label class="check"><input id="allow-upload" type="checkbox" disabled /> <span data-i18n="allowUpload">Hochladen im Browser erlauben</span></label>
-            <button class="info" type="button" aria-expanded="false" aria-controls="info-allowupload" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
-          </div>
-          <p id="info-allowupload" class="hint" data-i18n="allowUploadHint" hidden>Ein Browser, der steuern darf, lädt Dateien von seinem Gerät in den Pool. Sie belegen Platz, bis sie aus dem Pool genommen werden.</p>
           <div class="setting-row">
             <label class="check"><input id="show-waveform" type="checkbox" disabled /> <span data-i18n="showWaveform">Wellenform in den Clips anzeigen</span></label>
             <button class="info" type="button" aria-expanded="false" aria-controls="info-showwaveform" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
@@ -390,6 +414,11 @@
               <button class="info" type="button" aria-expanded="false" aria-controls="info-allowpicture" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
             </div>
             <p id="info-allowpicture" class="hint" data-i18n="allowPictureHint" hidden>Der Browser zeigt das Bild des Films im Takt. Nicht bei Live-Streams und nicht bei Dateien, die der Browser nicht abspielen kann.</p>
+            <div class="setting-row">
+              <label class="check"><input id="allow-upload" type="checkbox" disabled /> <span data-i18n="allowUpload">Hochladen im Browser erlauben</span></label>
+              <button class="info" type="button" aria-expanded="false" aria-controls="info-allowupload" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+            </div>
+            <p id="info-allowupload" class="hint" data-i18n="allowUploadHint" hidden>Ein Browser, der steuern darf, lädt Dateien von seinem Gerät in den Pool. Sie belegen Platz, bis sie aus dem Pool genommen werden.</p>
             <p id="remote-error" class="error-text" role="status"></p>
           </div>
         </section>
@@ -406,9 +435,15 @@
               <button class="info" type="button" aria-expanded="false" aria-controls="info-mpv" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
             </div>
             <div class="tool-actions">
+              <label for="mpv-origin" data-i18n="toolOrigin">Quelle</label>
+              <select id="mpv-origin">
+                <option value="app" data-i18n="toolOriginApp">Von der App geladen</option>
+                <option value="own" data-i18n="toolOriginOwn">Eigene Datei</option>
+                <option value="pc" data-i18n="toolOriginPc">Vom PC</option>
+              </select>
               <button id="check-mpv" type="button" data-i18n="checkNow">Jetzt suchen</button>
               <button id="fetch-mpv" type="button" hidden></button>
-              <button id="own-mpv" type="button" data-i18n="toolOwn" data-i18n-title="toolOwnHint" title="Eine eigene Programmdatei statt der geladenen verwenden." hidden>Eigene Datei …</button>
+              <button id="own-mpv" type="button" data-i18n="toolOwn" data-i18n-title="toolOwnHint" title="Eine Programmdatei auf diesem Rechner auswählen. Sie bleibt, wo sie ist." hidden>Eigene Datei …</button>
               <button id="remove-mpv" type="button" data-i18n="remove" hidden>Entfernen</button>
             </div>
           </div>
@@ -428,9 +463,15 @@
               <button class="info" type="button" aria-expanded="false" aria-controls="info-ytdlp" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
             </div>
             <div class="tool-actions">
+              <label for="ytdlp-origin" data-i18n="toolOrigin">Quelle</label>
+              <select id="ytdlp-origin">
+                <option value="app" data-i18n="toolOriginApp">Von der App geladen</option>
+                <option value="own" data-i18n="toolOriginOwn">Eigene Datei</option>
+                <option value="pc" data-i18n="toolOriginPc">Vom PC</option>
+              </select>
               <button id="check-ytdlp" type="button" data-i18n="checkNow">Jetzt suchen</button>
               <button id="fetch-ytdlp" type="button" hidden></button>
-              <button id="own-ytdlp" type="button" data-i18n="toolOwn" data-i18n-title="toolOwnHint" title="Eine eigene Programmdatei statt der geladenen verwenden.">Eigene Datei …</button>
+              <button id="own-ytdlp" type="button" data-i18n="toolOwn" data-i18n-title="toolOwnHint" title="Eine Programmdatei auf diesem Rechner auswählen. Sie bleibt, wo sie ist." hidden>Eigene Datei …</button>
               <button id="remove-ytdlp" type="button" data-i18n="remove" hidden>Entfernen</button>
             </div>
           </div>
@@ -441,10 +482,24 @@
             <select id="ytdlp-cookies"><option value="" data-i18n="toolCookiesNone">Keine</option></select>
           </div>
           <div class="setting-row tool-option">
-            <label for="ytdlp-args" data-i18n="toolArgs">Weitere Argumente</label>
-            <input id="ytdlp-args" type="text" placeholder="--js-runtimes node" spellcheck="false" autocapitalize="off" autocomplete="off" />
+            <label for="ytdlp-runtime" data-i18n="toolRuntime">JavaScript für YouTube</label>
+            <select id="ytdlp-runtime">
+              <option value="" data-i18n="toolRuntimeAny">Automatisch</option>
+              <option value="deno">Deno</option>
+              <option value="node">Node.js</option>
+              <option value="quickjs">QuickJS</option>
+              <option value="bun">Bun</option>
+            </select>
           </div>
-          <p class="hint" data-i18n="toolOptionsHint">Gilt für alles, was ab jetzt geöffnet wird. Cookies helfen, wenn eine Seite eine Anmeldung verlangt oder Videos verweigert.</p>
+          <div class="setting-row">
+            <label class="check"><input id="ytdlp-scripts" type="checkbox" /> <span data-i18n="toolScripts">YouTube-Skripte bei Bedarf von GitHub laden</span></label>
+            <button class="info" type="button" aria-expanded="false" aria-controls="info-ytdlpscripts" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+          </div>
+          <p id="info-ytdlpscripts" class="hint" data-i18n="toolScriptsHint" hidden>yt-dlp braucht für YouTube ein JavaScript-Programm und eigene Skripte dazu. Meist ist beides da. Meldet yt-dlp „n challenge solving failed“, obwohl Deno oder Node.js installiert ist, fehlen die Skripte: Mit dem Haken lädt yt-dlp sie von seinem Projekt und führt sie aus.</p>
+          <div class="setting-row tool-option">
+            <label for="ytdlp-args" data-i18n="toolArgs">Weitere Argumente</label>
+            <input id="ytdlp-args" type="text" placeholder="--force-ipv4" spellcheck="false" autocapitalize="off" autocomplete="off" />
+          </div>
           <p id="ytdlp-missing" class="hint" data-i18n="ytdlpMissing" hidden>Ohne yt-dlp lassen sich Seiten von Videoportalen nicht öffnen. Dateien und direkte Streams gehen trotzdem.</p>
           <p id="tools-error" class="error-text" role="alert"></p>
         </section>
@@ -580,6 +635,43 @@
         <div class="dialog-actions">
           <button id="playlist-cancel" type="button" data-i18n="cancel">Abbrechen</button>
           <button class="primary" type="submit" data-i18n="add">Hinzufügen</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Cuts an entry of the pool; `src/cut-dialog.ts` draws the band. -->
+    <dialog id="cut-dialog" class="cut-dialog" aria-labelledby="cut-title">
+      <form class="dialog-form" novalidate>
+        <div class="cut-head">
+          <h2 id="cut-title" data-i18n="cutTitle">Zuschneiden</h2>
+          <button class="cut-zoom-out" type="button" aria-label="Verkleinern" title="Verkleinern" data-i18n-label="zoomOut" data-i18n-title="zoomOut">−</button>
+          <button class="cut-zoom-in" type="button" aria-label="Vergrößern" title="Vergrößern" data-i18n-label="zoomIn" data-i18n-title="zoomIn">+</button>
+          <button class="cut-zoom-fit toggle" type="button" aria-pressed="true" title="Alles zeigen" data-i18n-title="zoomFitTitle" data-i18n="zoomFit">Alles</button>
+        </div>
+        <p class="cut-name dialog-text"></p>
+        <div class="cut-scroll">
+          <div class="cut-track">
+            <div class="cut-ruler" aria-hidden="true"></div>
+            <div class="cut-band">
+              <div class="cut-kept"></div>
+              <canvas class="cut-wave" aria-hidden="true"></canvas>
+              <div class="cut-handle start" role="slider" tabindex="0" aria-label="Anfang" data-i18n-label="cutStart"></div>
+              <div class="cut-handle end" role="slider" tabindex="0" aria-label="Ende" data-i18n-label="cutEnd"></div>
+            </div>
+          </div>
+        </div>
+        <p class="cut-note hint" role="status"></p>
+        <div class="cut-fields">
+          <label for="cut-from" data-i18n="clipFrom">Von</label>
+          <input id="cut-from" type="text" placeholder="0:00" autocomplete="off" />
+          <label for="cut-to" data-i18n="clipTo">Bis</label>
+          <input id="cut-to" type="text" autocomplete="off" />
+          <span class="cut-length hint"></span>
+        </div>
+        <div class="dialog-actions">
+          <button class="cut-reset" type="button" data-i18n="cutReset">Nicht zuschneiden</button>
+          <button class="cut-cancel" type="button" data-i18n="cancel">Abbrechen</button>
+          <button class="primary" type="submit" data-i18n="cutApply">Übernehmen</button>
         </div>
       </form>
     </dialog>

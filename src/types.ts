@@ -22,7 +22,7 @@ export interface SlotState { name: string | null; path: string | null; fileName:
  */
 /**
  * A file or address in the pool, there once however many outputs play it.
- * `loading`: its tracks are not known yet. `uploaded`: sent by a browser, the app's own copy.
+ * `loading`: its tracks are not known yet. `error` with `ready`: it broke off while it played. `uploaded`: sent by a browser, the app's own copy.
  */
 export interface PoolItem { /** Where playing begins and ends, in seconds, if the entry is cut. */ clipStart: number | null; clipEnd: number | null; id: number; path: string; fileName: string; isStream: boolean; uploaded: boolean; status: 'loading' | 'ready' | 'failed'; error: string | null; tracks: AudioTrack[]; duration: number | null; /** A radio or live stream, without an end. */ live: boolean; hasVideo: boolean }
 /** A video on its way. `percent` is null while the site is asked; `waiting`: nothing plays from it yet. */
@@ -36,15 +36,17 @@ export interface LogEntry { id: number; time: number; level: 'info' | 'warning' 
 export interface DirEntry { name: string; path: string; isDir: boolean }
 export interface DirListing { path: string; parent: string | null; entries: DirEntry[] }
 export interface RemoteInfo { enabled: boolean; address: string; port: number; https: boolean; login: boolean; user: string; hasPassword: boolean; certificateFile: string | null; keyFile: string | null; addresses: string[]; urls: string[]; error: string | null }
-/** A program the app relies on. `version` is null if it is missing or does not start. */
-export interface Tool { version: string | null }
-/** Desktop only. `…Fetched`: the one in use is the one the app fetched. `…Fetchable`: the app can fetch one here. */
-export interface Tools { mpv: Tool; ytdlp: Tool; ytdlpFetched: boolean; ytdlpFetchable: boolean; mpvFetched: boolean; mpvFetchable: boolean }
+/** Where a program comes from: fetched by the app, a file the user chose, or found on the computer. */
+export type ToolOrigin = 'app' | 'own' | 'pc';
+/** `version`: null if it is missing. `file`: the user's own file, if one was chosen. `fetchable`: the app can fetch one here. */
+export interface Tool { version: string | null; origin: ToolOrigin; file: string | null; fetchable: boolean }
+/** Desktop only. */
+export interface Tools { mpv: Tool; ytdlp: Tool }
 /** Desktop only. The newest version of each program; null where it cannot be told. `newer`: another than the one in use. */
 export interface ToolNews { latest: string; newer: boolean }
 export interface ToolsNews { mpv: ToolNews | null; ytdlp: ToolNews | null }
 /** Desktop only. Whose cookies yt-dlp takes and further arguments for the programs. */
-export interface ToolOptions { ytdlpCookies: string; ytdlpArgs: string; mpvArgs: string; browsers: string[] }
+export interface ToolOptions { ytdlpCookies: string; /** Empty for whatever is there. */ ytdlpRuntime: string; ytdlpScripts: boolean; /** How many fetched videos are kept that nothing uses any more. */ keptVideos: number; ytdlpArgs: string; mpvArgs: string; browsers: string[] }
 /** Desktop only. What the settings show about the app itself. */
 export interface AppInfo { version: string; checkUpdates: boolean; previewUpdates: boolean; project: string }
 /** Desktop only. The newest released version, seen from the one running. `installable`: the app can install it by itself. */

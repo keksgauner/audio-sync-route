@@ -28,12 +28,18 @@ pub enum AppError {
         "Der Stream lässt sich nicht abspielen: {0}. Er ist nicht erreichbar, kein Audio- oder Videostream oder kopiergeschützt."
     )]
     StreamFailed(String),
+    #[error("Der Stream ist abgebrochen oder vorzeitig zu Ende: {0}")]
+    StreamBroke(String),
     #[error("Das Video ließ sich nicht laden. Die Seite oder yt-dlp meldet: {0}")]
     SiteFailed(String),
     #[error(
         "Die Seite gibt das Video nicht her. Oft hilft eines davon: yt-dlp aktualisieren, in den Einstellungen bei yt-dlp die Cookies eines Browsers wählen, oder Deno installieren (deno.com), das yt-dlp für YouTube braucht. yt-dlp meldet: {0}"
     )]
     SiteRefused(String),
+    #[error(
+        "YouTube verlangt JavaScript, das yt-dlp auf diesem Rechner nicht ausführen kann. Deno (deno.com) oder Node.js installieren; hilft das nicht, in den Einstellungen unter „Programme“ das Laden der YouTube-Skripte einschalten. yt-dlp meldet: {0}"
+    )]
+    NeedsJavaScript(String),
     // The address stands at the end: the web UI offers to open it from there.
     #[error(
         "Dieser Inhalt ist kopiergeschützt (DRM). Die App kann ihn nicht abspielen, ein Browser oder die App des Anbieters schon: {0}"
@@ -142,9 +148,13 @@ impl AppError {
             Self::StreamFailed(name) => format!(
                 "The stream cannot be played: {name}. It cannot be reached, is not an audio or video stream, or is copy-protected."
             ),
+            Self::StreamBroke(name) => format!("The stream broke off or ended early: {name}"),
             Self::SiteFailed(why) => {
                 format!("The video could not be fetched. The site or yt-dlp says: {why}")
             }
+            Self::NeedsJavaScript(why) => format!(
+                "YouTube asks for JavaScript, which yt-dlp cannot run on this computer. Install Deno (deno.com) or Node.js; if that does not help, let yt-dlp fetch its scripts for YouTube in the settings under \"Programs\". yt-dlp says: {why}"
+            ),
             Self::SiteRefused(why) => format!(
                 "The site does not hand out the video. One of these often helps: update yt-dlp, choose a browser's cookies for yt-dlp in the settings, or install Deno (deno.com), which yt-dlp needs for YouTube. yt-dlp says: {why}"
             ),

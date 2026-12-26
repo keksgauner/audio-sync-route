@@ -37,6 +37,7 @@ import { toolNewsText, updateTexts } from './updates.ts';
 import { createListening } from './listening.ts';
 import { createLogView } from './log-view.ts';
 import { createPool, currentChoice, parseChoice, poolChoices, type DropTarget, type PoolPick } from './pool.ts';
+import { createCutDialog } from './cut-dialog.ts';
 import { createStreamDialog } from './stream-dialog.ts';
 import {
   MAX_SCALE,
@@ -65,7 +66,7 @@ import {
   type Layout,
   type TimeRange,
 } from './timeline.ts';
-import type { AppInfo, OutputDevice, PlayerState, RemoteInfo, SlotState, ToolOptions, Tools, ToolsNews, Update } from './types.ts';
+import type { AppInfo, OutputDevice, PlayerState, RemoteInfo, SlotState, ToolOptions, ToolOrigin, Tools, ToolsNews, Update } from './types.ts';
 import { columnHeights, decodePeaks, visiblePart } from './waveform.ts';
 
 const POLL_MS = 250;
@@ -293,12 +294,15 @@ const poolEmpty = $('#pool-empty');
 const poolUploadButton = $<HTMLButtonElement>('#pool-upload');
 const uploadFiles = $<HTMLInputElement>('#pool-upload-files');
 const uploadBox = $('#upload');
+const uploadFailed = $('#upload-failed');
 const uploadText = $('#upload-text');
 const uploadBar = $<HTMLProgressElement>('#upload-bar');
 const uploadCancel = $<HTMLButtonElement>('#upload-cancel');
 const timelineFoot = $('.timeline-foot');
 const showWaveformInput = $<HTMLInputElement>('#show-waveform');
 const transportBar = $('.transport');
+// Messages pop up right above it, however many lines it takes.
+new ResizeObserver(() => document.documentElement.style.setProperty('--transport-height', `${transportBar.offsetHeight}px`)).observe(transportBar);
 const openFilmButton = $<HTMLButtonElement>('#open-film');
 const openFilesButton = $<HTMLButtonElement>('#open-files');
 const openStreamButton = $<HTMLButtonElement>('#open-stream');
@@ -351,6 +355,8 @@ const mpvStatus = $('#mpv-status');
 const mpvMissing = $('#mpv-missing');
 const fetchMpvButton = $<HTMLButtonElement>('#fetch-mpv');
 const removeMpvButton = $<HTMLButtonElement>('#remove-mpv');
+const mpvOrigin = $<HTMLSelectElement>('#mpv-origin');
+const ytdlpOrigin = $<HTMLSelectElement>('#ytdlp-origin');
 const ownMpvButton = $<HTMLButtonElement>('#own-mpv');
 const ownYtdlpButton = $<HTMLButtonElement>('#own-ytdlp');
 const ytdlpStatus = $('#ytdlp-status');
@@ -452,7 +458,7 @@ function renderControl(current: PlayerState | null): void {
   setAttr(controlToggle, 'title', t(active ? 'controlOn' : 'controlOff'));
   setAttr(controlToggle, 'aria-pressed', String(active));
   controlBar.hidden = current === null;
-  const controls = [sourcePanel, poolPanel, ruler, addSlotButton, downloadCancel, ...transportBar.querySelectorAll<HTMLElement>('button, input, select')];
+  const controls = [sourcePanel, poolPanel, queueBox, ruler, addSlotButton, downloadCancel, ...transportBar.querySelectorAll<HTMLElement>('button, input, select')];
   for (const view of slotViews) controls.push(view.header, view.lane);
   for (const el of controls) if (el.inert === active) el.inert = !active;
 }
@@ -633,11 +639,18 @@ function dropTargetAt(x: number, y: number): DropTarget | null {
   return over(timelineFoot) && !addSlotButton.hidden ? 'new' : null;
 }
 
+const cutDialog = createCutDialog($<HTMLDialogElement>('#cut-dialog'), (item, start, end) => void run(() => backend.setClip(item, start, end)));
+
 const pool = createPool($<HTMLUListElement>('#pool-list'), {
   remove: (item) => void run(() => backend.removeFromPool(item)),
   openProtected,
   queue: (item) => void run(() => backend.setQueue([...(state?.queue ?? []), item])),
-  clip: (item, start, end) => void run(() => backend.setClip(item, start, end)),
+  cut: (item) => cutDialog.open(item),
+  retry: (item) => {
+    // What was to play right away does so once it opens after all.
+    if (item.status === 'failed' && state?.slots.every((slot) => slot.path === null)) void openSources([item.path]);
+    else void run(() => backend.retryPoolItem(item.id), true);
+  },
   drop: (pick, target) => void assignPick(pick, target),
   targetAt: dropTargetAt,
   mark: (target) => {
@@ -653,11 +666,28 @@ const pool = createPool($<HTMLUListElement>('#pool-list'), {
 
 const queueBox = $('#queue');
 const queueList = $<HTMLOListElement>('#queue-list');
+const queueNext = $<HTMLButtonElement>('#queue-next');
+queueNext.addEventListener('click', () => void run(backend.nextTitle));
 let queueSignature = '';
+
+/** Above the queue: the title the main output plays, and how long it still takes. */
+function renderPlayingNow(current: PlayerState): void {
+  const main = current.slots[current.master];
+  const box = $('#queue-now');
+  box.hidden = !main || main.path === null;
+  if (box.hidden) return;
+  box.classList.toggle('playing', current.playing);
+  setText($('#queue-now-label'), t(current.playing ? 'queuePlaying' : 'queuePaused'));
+  const name = $('#queue-now-name');
+  setText(name, sourceLabel(main));
+  name.title = main.path ?? '';
+}
 
 /** The queue beside the pool: each entry with its place, and buttons to move it or take it out. */
 function renderQueue(current: PlayerState): void {
-  queueBox.hidden = current.queue.length === 0;
+  renderPlayingNow(current);
+  $('#queue-empty').hidden = current.queue.length > 0;
+  queueNext.disabled = current.queue.length === 0 || sourcesBusy();
   const names = current.queue.map((id) => current.pool.find((item) => item.id === id));
   const signature = JSON.stringify([getLanguage(), current.queue, names.map((item) => [item?.fileName, item?.duration])]);
   if (signature === queueSignature) return;
@@ -805,6 +835,8 @@ function addSources(sources: string[] | null): void {
 
 /** The file being sent from this browser; null while none is. */
 let upload: { name: string; percent: number; abort: AbortController } | null = null;
+/** Files that did not arrive, to be sent again. */
+let unsent: File[] = [];
 const uploadQueue: File[] = [];
 
 function mayUpload(): boolean {
@@ -833,7 +865,10 @@ async function uploadAll(files: Iterable<File>): Promise<void> {
       true,
     );
     // The reason is on screen; the next file must not wipe it away.
-    if (!sent) uploadQueue.length = 0;
+    if (!sent) {
+      const left = uploadQueue.splice(0);
+      if (!current.abort.signal.aborted) unsent.push(sending, ...left);
+    }
   }
   upload = null;
   render();
@@ -849,8 +884,19 @@ uploadFiles.addEventListener('change', () => {
   void uploadAll(files);
 });
 uploadCancel.addEventListener('click', () => upload?.abort.abort());
+$('#upload-retry').addEventListener('click', () => {
+  const files = unsent;
+  unsent = [];
+  void uploadAll(files);
+});
+$('#upload-discard').addEventListener('click', () => {
+  unsent = [];
+  render();
+});
 
 function renderUpload(): void {
+  uploadFailed.hidden = unsent.length === 0 || upload !== null;
+  if (unsent.length > 0) setText($('#upload-failed-text'), t(unsent.length === 1 ? 'uploadFailedOne' : 'uploadFailedMany', { name: unsent[0].name, count: unsent.length }));
   uploadBox.hidden = upload === null;
   if (upload === null) return;
   uploadBar.value = upload.percent;
@@ -1737,6 +1783,12 @@ function openProtected(address: string): void {
 }
 
 let bannerSignature = '';
+/** Messages the user has closed; one comes back only after it was gone meanwhile. */
+let closedMessages = new Set<string>();
+$('#banner-close').addEventListener('click', () => {
+  for (const message of bannerSignature.split('\n')) closedMessages.add(message);
+  renderBanner();
+});
 
 function renderBanner(): void {
   renderConnection();
@@ -1746,12 +1798,16 @@ function renderBanner(): void {
     sourceNotice,
     state?.notice ?? null,
   ];
-  const messages = [...new Set(candidates.filter((message): message is string => !!message))];
+  const current = [...new Set(candidates.filter((message): message is string => !!message).map((message) => message.replace(/\n/g, ' ')))];
+  closedMessages = new Set(current.filter((message) => closedMessages.has(message)));
+  // What an entry of the pool says already is not said twice.
+  const told = (state?.pool ?? []).flatMap((item) => (item.error === null ? [] : [item.error.replace(/\n/g, ' ')]));
+  const messages = current.filter((message) => !closedMessages.has(message) && !told.some((error) => message.includes(error)));
   const signature = messages.join('\n');
   // Rewriting an unchanged alert would make screen readers announce it again.
   if (signature === bannerSignature) return;
   bannerSignature = signature;
-  banner.replaceChildren(
+  $('#banner-text').replaceChildren(
     ...messages.map((message) => messageLine('p', '', message, openProtected)),
   );
   banner.hidden = messages.length === 0;
@@ -2059,6 +2115,7 @@ function renderTransport(current: PlayerState): void {
   // A live stream has no end; its length is only what has been played so far.
   liveTag.hidden = !current.live;
   setText(timeText, timeReadout(shown, duration, current.live));
+  setText($('#queue-now-time'), timeReadout(shown, duration, current.live));
   const spoken = current.live
     ? t('timeLive', { time: formatTime(shown) })
     : t('timeOf', { time: formatTime(shown), total: formatTime(duration) });
@@ -2136,33 +2193,45 @@ function renderRemote(): void {
 }
 
 function renderTools(): void {
-  const status = (name: 'mpv' | 'ytdlp', fetched: boolean): string => {
+  const status = (name: 'mpv' | 'ytdlp'): string => {
     if (fetching === name) return t('toolFetching');
     if (tools === null) return t('toolLooking');
-    const version = tools[name].version;
-    if (version === null) return t('toolMissing');
-    return t(fetched ? 'toolVersionFetched' : 'toolVersion', { version });
+    const { version, origin, file } = tools[name];
+    if (origin === 'own' && file !== null) return version === null ? t('toolMissingOwn', { file }) : t('toolVersionOwn', { version, file });
+    return version === null ? t('toolMissing') : t('toolVersion', { version });
   };
-  setText(mpvStatus, status('mpv', tools?.mpvFetched ?? false));
-  setText(ytdlpStatus, status('ytdlp', tools?.ytdlpFetched ?? false));
+  setText(mpvStatus, status('mpv'));
+  setText(ytdlpStatus, status('ytdlp'));
   const busy = fetching !== null;
   const noMpv = tools !== null && tools.mpv.version === null;
   mpvMissing.hidden = !noMpv;
-  if (noMpv) setText(mpvMissing, t(tools?.mpvFetchable ? 'mpvMissingFetch' : 'mpvMissingInstall'));
-  // A program is only fetched anew once a look has found a newer one; one from elsewhere is left to whoever installed it.
-  fetchMpvButton.hidden = !(tools?.mpvFetchable && (noMpv || (tools.mpvFetched && toolsNews?.mpv?.newer === true)));
-  setText(fetchMpvButton, t(noMpv ? 'download' : 'update'));
-  const noYtdlp = tools !== null && tools.ytdlp.version === null;
-  ytdlpMissing.hidden = !noYtdlp;
-  fetchYtdlpButton.hidden = !(tools?.ytdlpFetchable && (noYtdlp || toolsNews?.ytdlp?.newer === true));
-  setText(fetchYtdlpButton, t(tools?.ytdlpFetched ? 'update' : 'download'));
-  removeYtdlpButton.hidden = !tools?.ytdlpFetched;
-  removeMpvButton.hidden = !tools?.mpvFetched;
-  ownMpvButton.hidden = !tools?.mpvFetchable;
-  ownMpvButton.disabled = ownYtdlpButton.disabled = busy;
-  fetchMpvButton.disabled = removeMpvButton.disabled = fetchYtdlpButton.disabled = removeYtdlpButton.disabled = busy;
-  setText(mpvNews, toolNewsText(toolsNews?.mpv, toolsLooking, tools?.mpvFetchable ? 'build' : 'package'));
-  setText(ytdlpNews, toolNewsText(toolsNews?.ytdlp, toolsLooking, 'app'));
+  if (noMpv) {
+    const fetchable = tools?.mpv.fetchable === true;
+    const origin = tools?.mpv.origin;
+    setText(mpvMissing, t(origin === 'app' ? 'mpvMissingFetch' : origin === 'pc' && !fetchable ? 'mpvMissingInstall' : 'mpvMissingChoose'));
+  }
+  ytdlpMissing.hidden = !(tools !== null && tools.ytdlp.version === null);
+  for (const [name, select, fetchButton, ownButton, removeButton] of [
+    ['mpv', mpvOrigin, fetchMpvButton, ownMpvButton, removeMpvButton],
+    ['ytdlp', ytdlpOrigin, fetchYtdlpButton, ownYtdlpButton, removeYtdlpButton],
+  ] as const) {
+    const tool = tools?.[name];
+    const missing = tool?.version === null;
+    for (const option of select.options) if (option.value === 'app') option.hidden = option.disabled = tool?.fetchable === false;
+    if (tool) select.value = tool.origin;
+    const fromApp = tool?.origin === 'app';
+    // Fetched anew only once a look has found a newer one; one from elsewhere is left to whoever installed it.
+    fetchButton.hidden = !(fromApp && (missing || toolsNews?.[name]?.newer === true));
+    setText(fetchButton, t(missing ? 'download' : 'update'));
+    removeButton.hidden = !fromApp || missing;
+    ownButton.hidden = tool?.origin !== 'own';
+    select.disabled = busy || tool === undefined;
+    fetchButton.disabled = ownButton.disabled = removeButton.disabled = busy;
+  }
+  // On Windows no package manager is spoken of.
+  const packaged = tools?.mpv.fetchable === false;
+  setText(mpvNews, toolNewsText(toolsNews?.mpv, toolsLooking, packaged && tools?.mpv.origin === 'pc' ? 'package' : tools?.mpv.origin === 'app' ? 'build' : 'app'));
+  setText(ytdlpNews, toolNewsText(toolsNews?.ytdlp, toolsLooking, packaged && tools?.ytdlp.origin === 'pc' ? 'package' : 'app'));
   mpvNews.classList.toggle('news', !toolsLooking && toolsNews?.mpv?.newer === true);
   ytdlpNews.classList.toggle('news', !toolsLooking && toolsNews?.ytdlp?.newer === true);
   for (const button of checkToolButtons) button.disabled = busy || toolsLooking || tools === null;
@@ -2311,21 +2380,25 @@ function openBrowserWindow(): void {
   if (pictureLink?.open() === false) reportError(new Error(t('pictureWindowBlocked')));
 }
 
-/** Browser only: the controls over the picture while it fills the screen. */
-const pictureControls = backend.isDesktop
-  ? null
-  : createPictureControls($('#picture-controls'), {
-      run: (command) => void run(command),
-      toggleFull: (onlyLeave) => fillScreen(onlyLeave),
-      takeControl: () => setControl(true),
-    });
+/** The controls: over the picture in a browser, below it in the app, where the picture covers the page. */
+const pictureControlsBar = $('#picture-controls');
+const pictureControls = createPictureControls(pictureControlsBar, {
+  run: (command) => void run(command),
+  toggleFull: (onlyLeave) => fillScreen(onlyLeave),
+  takeControl: () => setControl(true),
+});
+pictureBox.classList.toggle('bar-below', backend.isDesktop);
 
 /** The box and not the video fills the screen, so that the controls come along. */
 function fillScreen(onlyLeave = false): void {
+  if (backend.isDesktop) {
+    if (!onlyLeave) void backend.fillScreenWithPicture().catch(reportError);
+    return;
+  }
   toggleFullscreen(pictureBox, pictureVideo, onlyLeave);
 }
 
-if (pictureControls !== null) {
+if (!backend.isDesktop) {
   hideWhenIdle(pictureBox);
   fillScreenButton.addEventListener('click', () => fillScreen());
   window.addEventListener(
@@ -2498,7 +2571,10 @@ function renderSource(current: PlayerState | null): void {
   setAttr(hidePictureButton, 'aria-label', hideLabel);
   setAttr(hidePictureButton, 'title', hideLabel);
   fillScreenButton.hidden = backend.isDesktop || (!idle && browserView !== 'showing' && browserView !== 'loading') || !canFillScreen(pictureVideo);
-  if (current !== null) pictureControls?.show(current, controlling() ? 'active' : current.allowControl ? 'watching' : 'locked');
+  // Only over what is shown here; in the app a picture elsewhere has its own.
+  pictureControlsBar.hidden = tilesInside || main?.path == null || (backend.isDesktop ? pictureDetached : !idle && browserView !== 'showing');
+  pictureControls.canFill = backend.isDesktop ? main?.hasVideo === true : canFillScreen(pictureVideo);
+  if (current !== null) pictureControls.show(current, controlling() ? 'active' : current.allowControl ? 'watching' : 'locked');
   // The film is gone or the picture moved away: no black screen.
   if (pictureBox.hidden && document.fullscreenElement === pictureBox) void document.exitFullscreen();
   // Once the box has its size.
@@ -2781,15 +2857,18 @@ function pictureRect(): backend.PictureRect {
     if (ways && ways.left < box.right && ways.right > box.left && ways.top < box.bottom && ways.bottom > box.top) return none;
   }
   // Scrolled partly out of view, the picture is cut off, not squeezed.
-  const lowest = Math.min(transportBar.getBoundingClientRect().top - 6, window.innerHeight);
+  const over = banner.hidden ? Infinity : banner.getBoundingClientRect().top - 6;
+  const lowest = Math.min(transportBar.getBoundingClientRect().top - 6, over, window.innerHeight);
   const clipTop = Math.max(0, Math.round(-box.top));
-  const clipBottom = Math.max(0, Math.round(box.bottom - lowest));
-  if (box.height - clipTop - clipBottom < PICTURE_MIN_VISIBLE || box.width < PICTURE_MIN_VISIBLE) return none;
+  const bottom = box.bottom - pictureControlsBar.offsetHeight;
+  const height = bottom - box.top;
+  const clipBottom = Math.max(0, Math.round(bottom - lowest));
+  if (height - clipTop - clipBottom < PICTURE_MIN_VISIBLE || box.width < PICTURE_MIN_VISIBLE) return none;
   return {
     x: Math.round(box.left),
     y: Math.round(box.top),
     width: Math.round(box.width),
-    height: Math.round(box.height),
+    height: Math.round(height),
     clipTop,
     clipBottom,
   };
@@ -2920,15 +2999,27 @@ if (backend.isDesktop) {
   void changeTools(null, backend.getTools);
   fetchMpvButton.addEventListener('click', () => void changeTools('mpv', backend.fetchMpv));
   fetchYtdlpButton.addEventListener('click', () => void changeTools('ytdlp', backend.fetchYtdlp));
-  for (const [button, name] of [[ownMpvButton, 'mpv'], [ownYtdlpButton, 'ytdlp']] as const) {
-    button.addEventListener('click', () => {
-      void backend.pickProgram().then((path) => (path === null ? undefined : changeTools(name, () => backend.ownTool(name, path))));
+  const chooseOwn = async (name: 'mpv' | 'ytdlp'): Promise<void> => {
+    const path = await backend.pickProgram();
+    if (path !== null) await changeTools(null, () => backend.ownTool(name, path), name);
+    // Without a file the choice stays as it was.
+    else renderTools();
+  };
+  for (const [button, select, name] of [[ownMpvButton, mpvOrigin, 'mpv'], [ownYtdlpButton, ytdlpOrigin, 'ytdlp']] as const) {
+    button.addEventListener('click', () => void chooseOwn(name));
+    select.addEventListener('change', () => {
+      const origin = select.value as ToolOrigin;
+      if (origin === 'own' && !tools?.[name].file) void chooseOwn(name);
+      else void changeTools(null, () => backend.setToolOrigin(name, origin), name);
     });
   }
   // What the programs are started with; kept when a field is left or Enter is pressed.
   const cookies = $<HTMLSelectElement>('#ytdlp-cookies');
   const ytdlpArgs = $<HTMLInputElement>('#ytdlp-args');
   const mpvArgs = $<HTMLInputElement>('#mpv-args');
+  const runtime = $<HTMLSelectElement>('#ytdlp-runtime');
+  const scripts = $<HTMLInputElement>('#ytdlp-scripts');
+  const kept = $<HTMLSelectElement>('#kept-videos');
   const showOptions = (options: ToolOptions): void => {
     for (const browser of options.browsers) {
       if ([...cookies.options].some((option) => option.value === browser)) continue;
@@ -2936,15 +3027,20 @@ if (backend.isDesktop) {
     }
     cookies.value = options.ytdlpCookies;
     ytdlpArgs.value = options.ytdlpArgs;
+    runtime.value = options.ytdlpRuntime;
+    scripts.checked = options.ytdlpScripts;
+    const counts = [...new Set([0, 5, 10, 25, 50, options.keptVideos])].sort((a, b) => a - b);
+    kept.replaceChildren(...counts.map((count) => new Option(count === 0 ? t('keptNone') : t('keptCount', { count }), String(count))));
+    kept.value = String(options.keptVideos);
     mpvArgs.value = options.mpvArgs;
   };
   void backend.getToolOptions().then(showOptions).catch(reportError);
-  for (const field of [cookies, ytdlpArgs, mpvArgs]) {
+  for (const field of [cookies, ytdlpArgs, mpvArgs, runtime, scripts, kept]) {
     field.addEventListener('change', () => {
       const errorBox = toolErrors[field === mpvArgs ? 'mpv' : 'ytdlp'];
       setText(errorBox, '');
       backend
-        .setToolOptions({ ytdlpCookies: cookies.value, ytdlpArgs: ytdlpArgs.value.trim(), mpvArgs: mpvArgs.value.trim(), browsers: [] })
+        .setToolOptions({ ytdlpCookies: cookies.value, ytdlpRuntime: runtime.value, ytdlpScripts: scripts.checked, keptVideos: Number(kept.value), ytdlpArgs: ytdlpArgs.value.trim(), mpvArgs: mpvArgs.value.trim(), browsers: [] })
         .then(showOptions)
         .catch((error: unknown) => setText(errorBox, errorMessage(error)));
     });

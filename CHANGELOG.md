@@ -5,6 +5,45 @@ Changes per version, from the user's point of view. The format follows
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-26
+
+### Added
+
+- What failed to load or broke off while streaming or downloading says so in the pool and
+  can be loaded again there. Outputs that play it go on where they were.
+- Files whose upload from a browser failed can be uploaded again without choosing them anew.
+- A button in the queue goes on to the next title at once. The controls of the picture have
+  it as well, also as the key N.
+- The picture in the app's window has controls below it, with full screen on the same
+  screen. In a browser they show over the picture, not only in full screen.
+- The settings let you choose where mpv and yt-dlp come from: fetched by the app, a file of
+  your own, or the one on your computer. Your own file now stays where it is.
+- Settings for YouTube: which JavaScript program yt-dlp uses, and whether it may fetch its
+  own scripts for it.
+
+### Changed
+
+- The queue is a box of its own to the right of the pool and always there. At its top it
+  shows what plays right now.
+- The scissors open a window with the waveform of the title. The part to keep is set with a
+  handle at each end, or typed as a time.
+- The controls of the picture are tidier: the place in the film has a line of its own, the
+  buttons are symbols, and one switches the sound off (also the key M).
+- "Add" offers the film first, then files, then addresses.
+- The remote control is on from the start, encrypted (HTTPS), and browsers may control,
+  upload, link and show the picture. It asks for no login until you set one. Settings saved
+  earlier stay as they are.
+- Fetched videos stay longer, so that opening one again does not fetch it again: the ten
+  used last, for a week; those in the pool do not count. The settings change the number.
+- Messages pop up above the playback bar and can be closed. They no longer push the page
+  down, nor repeat what an entry of the pool says already.
+- "Allow uploads from the browser" is back under "Remote control in the network".
+
+### Fixed
+
+- YouTube: besides Deno also Node.js, QuickJS and Bun are used if they are installed. If
+  none works, the message says what is missing instead of "Requested format is not available".
+
 ## [2.0.0] - 2026-12-26
 
 ### Added

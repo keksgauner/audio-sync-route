@@ -12,17 +12,17 @@ a particular address of the computer or "This computer only"; the port is 7420 a
 no other is chosen (1024 to 65535 are possible).
 The setting is kept across restarts.
 
-**HTTPS** is optional. The app issues the certificate itself, so every
+**HTTPS** is on unless it is switched off. The app issues the certificate itself, so every
 browser warns when opening it for the first time; `curl` needs `-k`. Anyone who then still calls `http://` is
 redirected.
 
-**The login** is optional as well (HTTP Basic, `curl -u name:password`). If it is on,
+**The login** is optional (HTTP Basic, `curl -u name:password`). If it is on,
 everything answers with 401 without a valid login. Without HTTPS the password travels
 through the network unencrypted.
 
 **Without a login the following applies:** anyone who reaches the port can control playback and
-list folder contents (folders and media files, no file contents). That is why the
-API is off by default. Switch it on only in networks you trust, and
+list folder contents (folders and media files, no file contents). The API is
+on by default: set a login or switch it off in networks you do not trust, and
 do not forward the port to the internet.
 
 Calls that change something are rejected (403) if they come from a foreign web page
@@ -82,6 +82,9 @@ to the new one.
 | POST | `/api/pool/upload?name=ton.mp3` | the file itself | Send a file into the pool. Needs `Content-Length`, and must be allowed on the computer (`allowUpload` in the state), otherwise 403 |
 | DELETE | `/api/pool/{id}` | – | Remove an entry, also from the queue and from the outputs that play it. An uploaded file is deleted |
 | PATCH | `/api/pool/{id}` | `{"start": 10, "end": 95.5}` | Cut an entry: where it begins and ends, in seconds; a side left out or `null` is not cut. 422 if the end is not after the start |
+| POST | `/api/pool/{id}/retry` | – | Try an entry again that failed or broke off. Outputs that play it open it anew and go on where they were; the answer comes once they have. Nothing happens if it is fine |
+| GET | `/api/pool/{id}/waveform` | – | The waveform of the entry's first audio track, as for an output |
+| POST | `/api/next` | – | Go on with the next title of the queue now; the state tells once it plays. Nothing happens if the queue is empty |
 | PUT | `/api/queue` | `{"items": [2, 5]}` | Set which entries of the pool play after the current title, in this order; 404 for an unknown id, 422 for one without an end |
 | POST | `/api/playlist` | `{"address": "https://…", "limit": 50}` | The addresses of the videos in a playlist as `{"entries": […]}`, at most `limit` (1 to 200, 50 if left out); empty for anything else |
 | PUT | `/api/slots/{n}/pool` | `{"item": 3, "track": 2}` | Let an output play an entry of the pool; without `track` one that no other output plays. 404 if the entry is not `ready` |
@@ -224,7 +227,8 @@ and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files
 - `maxSound`: the most kbit/s the sound of a fetched video may have, `null` for the best.
 - `maxHeight`: the most lines the picture of a fetched video may have, `null` for the best.
 - `pool`: what there is to play. `status` is `loading` (tracks not known yet), `ready` or
-  `failed` (`error` says why); `uploaded` marks files sent by a browser.
+  `failed` (`error` says why). With `ready`, `error` says why it broke off while it played.
+  `uploaded` marks files sent by a browser.
 - `download`: a video that is being fetched, otherwise `null`: `percent` (or `null`) and
   `waiting`, which says that opening still waits for it.
 - `live` of an output: It plays a live stream.

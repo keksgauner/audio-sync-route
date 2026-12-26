@@ -2,7 +2,7 @@
 // one of its tracks is dragged onto an output.
 
 import type { AudioTrack, PoolItem, SlotState } from './types.ts';
-import { formatTime, parseTime, trackLabel } from './format.ts';
+import { formatTime, trackLabel } from './format.ts';
 import { t } from './i18n.ts';
 import { messageLine } from './protected.ts';
 
@@ -53,8 +53,10 @@ export interface PoolActions {
   /** Opens a copy-protected page in the browser. */
   openProtected(address: string): void;
   remove(item: number): void;
-  /** Cuts the entry to the part between the two times, in seconds. */
-  clip(item: number, start: number | null, end: number | null): void;
+  /** Opens the window in which the entry is cut. */
+  cut(item: PoolItem): void;
+  /** Tries an entry again that failed or broke off. */
+  retry(item: PoolItem): void;
   /** Puts the entry at the end of the queue. */
   queue(item: number): void;
   drop(pick: PoolPick, target: DropTarget): void;
@@ -72,8 +74,6 @@ export interface PoolView {
 
 export function createPool(list: HTMLUListElement, actions: PoolActions): PoolView {
   let signature = '';
-  /** The entries whose fields for start and end are folded out. */
-  const cutting = new Set<number>();
   let drag: { pick: PoolPick; label: string; source: HTMLElement; pointerId: number; startX: number; startY: number; x: number; y: number; ghost: HTMLElement | null } | null = null;
 
   function endDrag(commit: boolean): void {
@@ -157,7 +157,7 @@ export function createPool(list: HTMLUListElement, actions: PoolActions): PoolVi
 
   function row(item: PoolItem, slots: readonly SlotState[]): HTMLLIElement {
     const li = document.createElement('li');
-    li.className = `pool-item ${item.status}`;
+    li.className = `pool-item ${item.error === null ? item.status : 'failed'}`;
     const head = document.createElement('div');
     head.className = 'pool-head';
     const name = span('pool-name', item.fileName);
@@ -187,13 +187,20 @@ export function createPool(list: HTMLUListElement, actions: PoolActions): PoolVi
       cut.textContent = '✂';
       cut.title = t('clipTitle');
       cut.setAttribute('aria-label', t('clipName', { name: item.fileName }));
-      cut.setAttribute('aria-expanded', String(cutting.has(item.id)));
+      cut.setAttribute('aria-haspopup', 'dialog');
       cut.classList.toggle('used', isCut);
-      cut.addEventListener('click', () => {
-        if (!cutting.delete(item.id)) cutting.add(item.id);
-        redraw();
-      });
+      cut.addEventListener('click', () => actions.cut(item));
       head.append(cut);
+    }
+    if (item.error !== null) {
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'pool-queue pool-retry';
+      retry.textContent = '↻';
+      retry.title = t('poolRetry');
+      retry.setAttribute('aria-label', t('poolRetryName', { name: item.fileName }));
+      retry.addEventListener('click', () => actions.retry(item));
+      head.append(retry);
     }
     // What has no end never lets the next one have its turn.
     const endless = item.status === 'ready' && !(item.duration !== null && item.duration > 0);
@@ -217,35 +224,6 @@ export function createPool(list: HTMLUListElement, actions: PoolActions): PoolVi
     remove.addEventListener('click', () => actions.remove(item.id));
     head.append(remove);
     li.append(head);
-    if (finite && cutting.has(item.id)) {
-      const fields = document.createElement('div');
-      fields.className = 'pool-clip';
-      const field = (label: string, value: number | null): HTMLInputElement => {
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.placeholder = '0:00';
-        input.value = value === null ? '' : formatTime(value);
-        const text = document.createElement('label');
-        text.append(label, ' ', input);
-        fields.append(text);
-        return input;
-      };
-      const from = field(t('clipFrom'), item.clipStart);
-      const to = field(t('clipTo'), item.clipEnd);
-      const known = [from.value, to.value];
-      // The field shows whole seconds; left as it is, the exact time stays.
-      const read = (input: HTMLInputElement, shown: string, value: number | null): number | null => (input.value === shown ? value : parseTime(input.value));
-      for (const input of [from, to]) {
-        input.addEventListener('change', () => {
-          const unreadable = input.value.trim() !== '' && parseTime(input.value) === null;
-          input.setCustomValidity(unreadable ? t('clipUnreadable') : '');
-          // Something that is no time must not take the cut away.
-          if (unreadable) input.reportValidity();
-          else actions.clip(item.id, read(from, known[0], item.clipStart), read(to, known[1], item.clipEnd));
-        });
-      }
-      li.append(fields);
-    }
     if (item.error !== null) li.append(messageLine('span', 'error-text', item.error, actions.openProtected));
     if (item.tracks.length > 0) {
       const tracks = document.createElement('div');
@@ -262,20 +240,14 @@ export function createPool(list: HTMLUListElement, actions: PoolActions): PoolVi
     return li;
   }
 
-  let last: { items: readonly PoolItem[]; slots: readonly SlotState[] } = { items: [], slots: [] };
-  function redraw(): void {
-    list.replaceChildren(...last.items.map((item) => row(item, last.slots)));
-  }
-
   return {
     render(items, slots, language) {
-      // What is being dragged or typed must stay; the next state brings the rest.
-      if (drag !== null || (document.activeElement instanceof HTMLInputElement && list.contains(document.activeElement))) return;
+      // What is being dragged must stay; the next state brings the rest.
+      if (drag !== null) return;
       const next = JSON.stringify([language, items, slots.map((slot) => [slot.path, slot.track])]);
       if (next === signature) return;
       signature = next;
-      last = { items, slots };
-      redraw();
+      list.replaceChildren(...items.map((item) => row(item, slots)));
     },
   };
 }

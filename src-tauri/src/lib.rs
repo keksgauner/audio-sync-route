@@ -97,6 +97,9 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::add_to_pool,
             commands::remove_from_pool,
             commands::set_queue,
+            commands::next_title,
+            commands::retry_pool_item,
+            commands::get_pool_waveform,
             commands::set_clip,
             commands::playlist,
             commands::assign_from_pool,
@@ -126,6 +129,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::remove_ytdlp,
             commands::remove_mpv,
             commands::own_tool,
+            commands::set_tool_origin,
             commands::add_picture,
             commands::remove_picture,
             commands::set_general_volume,
@@ -135,6 +139,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::picture_detached,
             commands::set_picture_detached,
             commands::toggle_picture_fullscreen,
+            commands::fill_screen_with_picture,
             commands::get_remote,
             commands::set_remote,
             commands::set_remote_endpoint,
@@ -187,10 +192,9 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
                 remote.set_enabled(true);
             }
             if let Ok(dir) = app.path().app_data_dir() {
-                // What the app fetched itself wins over any other.
                 let dir = dir.join("tools");
-                player.set_binary(tools::mpv_in_use(Some(&dir)));
-                player.set_ytdl(tools::ytdl_in_use(Some(&dir), &player.binary()));
+                player.set_binary(tools::mpv_in_use(Some(&dir), &settings.programs.mpv).0);
+                player.set_ytdl(tools::ytdl_in_use(Some(&dir), &settings.programs.ytdlp).0);
             }
             if let Ok(dir) = app.path().app_data_dir()
                 && let Err(error) = player.set_upload_dir(dir.join("uploads"))
@@ -201,12 +205,14 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
                 player.set_cache_dir(dir.join("waveforms"));
                 player.set_listen_dir(dir.join("listen"));
                 player.set_picture_dir(dir.join("pictures"));
+                player.set_kept_videos(settings.kept_videos);
                 player.set_download_dir(dir.join("downloads"));
             }
             let _ = player.set_allow_listening(settings.allow_listening);
             let _ = player.set_allow_picture(settings.allow_picture);
             let _ = player.set_allow_control(settings.allow_control);
             let _ = player.set_allow_upload(settings.allow_upload);
+            ytdl::set_javascript(&settings.ytdlp_runtime, settings.ytdlp_scripts);
             ytdl::set(&settings.ytdlp_cookies, &settings.ytdlp_args);
             player.set_extra_args(ytdl::split(&settings.mpv_args));
             let _ = player.set_max_height(settings.max_height);

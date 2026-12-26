@@ -181,7 +181,7 @@ pub(crate) fn fetched_type(file: &mut File) -> Option<&'static str> {
 /// Lets yt-dlp fetch the picture of the page or stream at `url` into `to`.
 fn fetch_picture(stopped: &dyn Fn() -> bool, ytdl: &Path, url: &str, to: &Path) -> bool {
     let mut command = Command::new(ytdl);
-    command.args(crate::ytdl::arguments());
+    command.args(crate::ytdl::arguments_for(ytdl));
     command
         // The user's own settings could put the file elsewhere.
         .args(["--ignore-config", "--quiet", "--no-part", "--no-mtime"])

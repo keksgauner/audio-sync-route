@@ -36,22 +36,29 @@ Files and addresses gather in the pool above the outputs, each once, with its au
 - The numbers on a track show which outputs play it.
 - The cross removes an entry, also from the outputs that play it; it is yellow while one
   does. The file itself stays, unless it was uploaded.
-- From a browser files of that device can be uploaded, if the settings allow it.
+- What did not open, or broke off while streaming or downloading, says why and has a round
+  arrow that loads it again. Outputs that play it go on where they were.
+- From a browser files of that device can be uploaded, if the settings allow it. If that
+  fails, "Upload again" sends them once more.
 
 ## Queue
 
-What plays next stands in the queue, to the right of the pool.
+What plays next stands in the queue, a box to the right of the pool. At its top is what the
+main output plays right now.
 
 - "+" at an entry of the pool puts it at the end of the queue; an entry may come twice.
   The arrows move it, "×" takes it out.
+- The button at the top of the queue goes on to the next title at once.
 - When the title of the main output ends, the next one starts on the main output and on
   every output that played the same title. Outputs with something else keep it.
 - What has no end, a radio or a live stream, cannot be queued: the next one would never
   have its turn.
 - An address of a playlist at a video site asks how many videos to take, at most 200.
   They go into the pool and into the queue, in the list's order.
-- The scissors at an entry of the pool cut it: "From" and "To" set where it begins and
-  ends, as `1:23` or in seconds. Play starts there, and at the end the next title follows.
+- The scissors at an entry of the pool open a window with its waveform. Drag the handles to
+  where it begins and ends, move them with the arrow keys (finer with Shift), or type "From"
+  and "To" as `1:23.5` or in seconds. "+" and "−" zoom. Play starts there, and at the end the
+  next title follows.
   The timeline still shows the whole title.
 - Queue and cuts are not saved with a project and are gone after a restart.
 
@@ -121,8 +128,8 @@ The menu at the top right:
 
 ## Remote control in the browser
 
-Off until switched on in the settings. Then a phone or another computer on the same
-network opens the address shown there and gets the same interface as the app.
+On from the start, encrypted and with everything below allowed; the settings switch it
+off, whole or in part. A phone or another computer on the same network opens the address shown there and gets the same interface as the app.
 
 | Setting | What it does |
 | --- | --- |
@@ -135,7 +142,8 @@ network opens the address shown there and gets the same interface as the app.
 | Allow the picture in the browser | A browser may show the film's picture. |
 
 Without a login, whoever reaches the address can do what these permissions allow:
-control playback, upload files, listen and watch. Use it only in networks you trust.
+control playback, look through folders, upload files, listen and watch. Set a login or switch
+the remote control off in networks you do not trust.
 
 ### Linking a browser to an output
 
@@ -157,13 +165,13 @@ example a phone with headphones.
 
 ### Picture in the browser
 
-With the permission switched on, the remote control shows the film's picture and keeps
+Unless the permission is switched off, the remote control shows the film's picture and keeps
 it in step.
 
 - The left button above the picture moves it into a browser window of its own, for example
   for a projector. The tile with the plus opens more, up to four; not on phones. Each has
   controls, which work once control is taken. The cross on a tile closes its window.
-- The frame button fills the screen, with the same controls. A phone turns the picture
+- Controls lie over the picture and go while nothing moves. The frame button fills the screen. A phone turns the picture
   sideways where its browser allows that. A double-click does the same.
 - The eye hides the picture on this device, which then does not load it. The browser
   remembers that.
@@ -177,17 +185,18 @@ it in step.
 
 - General: German or English, for the app and the remote control; light, dark or the same as
   the system, which each browser chooses for itself.
-- Picture and sound: resolution and sound quality of videos from the web, uploads from the
-  browser, waveforms.
+- Picture and sound: default resolution and sound quality of videos from the web, how many fetched
+  videos are kept, waveforms.
 - Remote control with the settings above. For HTTPS the certificate is made by the app,
   or comes from your own PEM files (certificate and key), for example from Let's Encrypt.
 - Programs: whether mpv (required) and yt-dlp (optional) are there, and in which version.
   If mpv is missing, the app says so at the top of the window. "Look now" asks whether a
   newer one is out; the app also asks at its start, with the same switch as for its own
-  updates. "Download" fetches yt-dlp into the app's data folder, "Update" appears once a
-  newer one was found, "Remove" takes the fetched one away again, and "Own file …" puts a
-  program file of your own in its place; on Windows the same goes for mpv. On Linux mpv comes from the package manager, and the app only tells that
-  a newer one is out.
+  updates. "Source" chooses for each program which one runs: the one fetched by the app, a
+  file of your own, or the one on the computer. Fetched by the app, "Download" puts it into
+  the app's data folder, "Update" appears once a newer one was found and "Remove" takes it
+  away again. The app fetches mpv on Windows only; on Linux it comes from the package
+  manager. For yt-dlp also: a browser's cookies, and what runs JavaScript for YouTube.
 - Log: what the app, mpv and yt-dlp report, to search and to export as a text file.
 - Update: the version installed and right behind it whether it is the newest; the line
   below holds the buttons. The app asks GitHub at its start, which can be switched off, and on

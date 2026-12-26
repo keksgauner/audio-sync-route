@@ -53,7 +53,8 @@ flowchart TD
   because an address can come from another computer.
 - **Fetched videos:** sites refuse many requests for the same video, so yt-dlp is asked
   once. Picture and each language are files of their own, which mpv reads from a small
-  server on `127.0.0.1` while they arrive. The last four are kept, those in the pool always.
+  server on `127.0.0.1` while they arrive. Those in the
+  pool are always kept, of the others the ones used last (ten unless set otherwise), for a week.
   In another resolution the picture is fetched while the old one plays on.
 - **Streams:** mpv leaves their timestamps unchanged (`--rebase-start-time=no`), so that
   outputs that joined at different moments still mean the same time. A stream whose length
@@ -63,7 +64,10 @@ flowchart TD
 - **The pool** (`pool.rs`) lists each source once and reads its tracks before an output
   plays it. Only files sent by a browser are ever deleted from the disk.
 - **The queue** is a list of pool ids in `player.rs`. At the end of the main output the
-  next one is loaded there and on the outputs that played the same source.
+  next one is loaded there and on the outputs that played the same source; so does the
+  thread that keeps time when the user skips.
+- **What broke off** stays in the pool with its error. A fetched video tells by its job, a
+  stream mpv reads itself by ending well before its end. `Player::retry` opens it anew.
 
 ## The picture
 
@@ -103,7 +107,7 @@ measure how late its sound arrives, so there is a delay to set per device. Not f
 
 ## Remote control and safety
 
-- Off at the start, like HTTPS and the login; set only in the app's window.
+- On at the start with HTTPS and all permissions, without a login; set only in the app's window.
 - `tls.rs` holds the port and passes connections on to `tiny_http` on `127.0.0.1`. The
   certificate is the app's own or the user's. `vendor/tiny_http` is a copy with one fix.
 - The login is HTTP Basic; only an Argon2 hash is stored.
@@ -116,8 +120,11 @@ measure how late its sound arrives, so there is a delay to set per device. Not f
 ## Programs and updates
 
 - `tools.rs` fetches yt-dlp, and mpv on Windows, into the data folder and checks their
-  checksums. These win over programs next to the app or on the `PATH`. Nothing is looked
-  up or installed without a press of a button.
+  checksums. For each program the settings hold where it comes from: fetched, the user's own
+  file, or next to the app or on the `PATH`. Until one is chosen, a fetched one wins. Nothing
+  is installed without a press of a button.
+- `ytdl.rs` holds the arguments for every start of yt-dlp, the app's and mpv's, among them the
+  JavaScript runtimes. A yt-dlp too old to know those options does not get them.
 - `updates.rs` asks GitHub for the newest release; tauri-plugin-updater installs it after
   checking its signature.
 
