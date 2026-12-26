@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { updateTexts } from '../src/updates.ts';
+import { toolNewsText, updateTexts } from '../src/updates.ts';
 
 const found = (change = {}) => ({ current: '1.3.4', latest: '1.4.0', newer: true, preview: false, installable: true, url: '', ...change });
 const view = (change = {}) => ({ update: null, looking: false, error: '', progress: null, ...change });
@@ -33,4 +33,14 @@ test('the progress of an installation comes before everything else', () => {
   const loading = updateTexts(view({ update: found(), progress: 40, error: 'alt' }));
   assert.equal(loading.status, 'Version 1.4.0 wird geladen: 40 %');
   assert.equal(updateTexts(view({ update: found(), progress: 100 })).notice, 'Version 1.4.0 wird installiert …');
+});
+
+test('a program says whether a newer one is out, each kind in its words', () => {
+  assert.equal(toolNewsText(undefined, false, 'app'), '');
+  assert.equal(toolNewsText(null, false, 'app'), '');
+  assert.equal(toolNewsText(null, true, 'app'), 'Suche …');
+  assert.equal(toolNewsText({ latest: '2026.12.12', newer: false }, false, 'app'), 'Das ist die neueste Version.');
+  assert.equal(toolNewsText({ latest: '2026.12.12', newer: true }, false, 'app'), 'Version 2026.12.12 ist erschienen.');
+  assert.equal(toolNewsText({ latest: '20261210', newer: true }, false, 'build'), 'Ein neuerer Build (20261210) ist erschienen.');
+  assert.match(toolNewsText({ latest: '0.43.0', newer: true }, false, 'package'), /^Version 0\.43\.0 ist erschienen\. .*Paketverwaltung\.$/);
 });

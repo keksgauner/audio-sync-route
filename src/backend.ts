@@ -6,7 +6,7 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { commandError, getLanguage, t, type Language } from './i18n.ts';
-import type { AppInfo, BrowserPictureState, Clock, DirListing, ListenState, LogEntry, OutputDevice, PlayerState, RemoteInfo, Tools, Update, WaveformState } from './types.ts';
+import type { AppInfo, BrowserPictureState, Clock, DirListing, ListenState, LogEntry, OutputDevice, PlayerState, RemoteInfo, Tools, ToolsNews, Update, WaveformState } from './types.ts';
 
 /** Position of an output in `PlayerState.slots`. */
 export type SlotIndex = number;
@@ -495,9 +495,30 @@ export function getTools(): Promise<Tools> {
   return invokeCommand('tools');
 }
 
+/** Desktop only. Asks whether newer versions of mpv and yt-dlp are out. */
+export function checkTools(): Promise<ToolsNews> {
+  return invokeCommand('check_tools');
+}
+
 /** Desktop only. Fetches the newest yt-dlp into the app's data folder. */
 export function fetchYtdlp(): Promise<Tools> {
   return invokeCommand('fetch_ytdlp');
+}
+
+/** Desktop only. Asks for a program file; null if none was chosen. */
+export async function pickProgram(): Promise<string | null> {
+  const chosen = await open({ multiple: false, directory: false });
+  return typeof chosen === 'string' ? chosen : null;
+}
+
+/** Desktop only. Takes the user's own file as mpv (Windows only) or yt-dlp. */
+export function ownTool(name: 'mpv' | 'ytdlp', path: string): Promise<Tools> {
+  return invokeCommand('own_tool', { name, path });
+}
+
+/** Desktop only, Windows only. Removes the mpv the app fetched. */
+export function removeMpv(): Promise<Tools> {
+  return invokeCommand('remove_mpv');
 }
 
 /** Desktop only. Removes the yt-dlp the app fetched. */

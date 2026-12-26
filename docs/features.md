@@ -7,13 +7,14 @@ Everything Video Audio Sync Route can do, briefly. How it works inside is descri
 
 | What | How |
 | --- | --- |
-| A film with several audio tracks | "Open" → "Open film". Each output gets a different language. |
-| Several audio files | "Open" → "Separate files", one per output. A single file goes to a free output. |
-| A stream | "Open" → "Open stream": `http`, `https`, `rtsp`, `rtmp`, `srt`, `udp`, `rtp`, `mms`. |
-| A page of a video site | "Open stream" with the page's address, through yt-dlp. The app fetches the video once for all outputs and plays it meanwhile. Of a playlist the first video is played. |
-| A source for one output alone | Drag it there from the [pool](#pool), or "More" at that output. |
+| Files | "Add" in the pool → "Files". |
+| A stream | "Add" → "Addresses": `http`, `https`, `rtsp`, `rtmp`, `srt`, `udp`, `rtp`, `mms`. |
+| A page of a video site | "Addresses" with the page's address, through yt-dlp. The app fetches the video once for all outputs and plays it meanwhile. Of a playlist the first video is played. |
+| A film with several audio tracks | "Add" → "Open film". It replaces what is loaded, and each output gets a different language. |
+| A source for one output alone | Choose it in the list at that output, or drag it there from the [pool](#pool). |
 
-Opening at the top replaces what is loaded in the outputs. Files can be anything mpv
+Files and addresses go into the pool. While no output has a source they play right away:
+one source on every output, several on one output each. Files can be anything mpv
 reads, for example `mkv`, `mp4`, `mov`, `avi`, `webm`, `mp3`, `flac`, `wav`, `ac3`, `dts`.
 Copy-protected streams (DRM) cannot be played.
 
@@ -21,11 +22,11 @@ Copy-protected streams (DRM) cannot be played.
 
 Files and addresses gather in the pool above the outputs, each once, with its audio tracks.
 
-- Add files or addresses with the buttons, or drag files from the file manager into the
-  window. Everything opened some other way appears there too.
+- "Add" brings in files and addresses; files can also be dragged from the file manager
+  into the window.
 - Drag a track onto an output, or the entry by its handle: the output then gets a track no
   other output plays. Dropped on the bar below the outputs it gets a new output.
-- Under "More" the same can be chosen from a list.
+- The list at the top of an output offers the same.
 - The red bin beside an output's name takes off what it plays; the pool keeps it. Without
   a source on the main output nothing plays.
 - The numbers on a track show which outputs play it.
@@ -47,9 +48,9 @@ Files and addresses gather in the pool above the outputs, each once, with its au
 - Volumes start at 60 %, so that one output can be made louder than the others.
 - The main track sets the clock and shows the picture. The others follow it and are
   corrected all the time; each shows how far it currently is from its place.
-- Start offset per output, under "More" or by dragging the clip on the timeline: for a
+- Start offset per output, under "More" (its only content) or by dragging the clip on the timeline: for a
   device that sounds early or late, as Bluetooth headphones do.
-- "Remote only" under "More": the output is silent at the computer and heard only in
+- "Remote only", the screen in the bar at the left of an output: the output is silent at the computer and heard only in
   browsers linked to it.
 
 ## Playback
@@ -77,7 +78,7 @@ Files and addresses gather in the pool above the outputs, each once, with its au
   site offers. The old picture plays on until the new one is there. The choice also
   applies to the next videos and is in the settings as "Videos from the web"; it starts at
   1080p. Files, direct streams and live streams play in their own resolution.
-- The picture can be switched off in the settings.
+- The eye above the picture switches it off and on.
 
 ## Saving and resetting
 
@@ -86,7 +87,7 @@ sources, pool, speed and position. At the next start it is all there again, paus
 cannot be loaded, say from a drive that is not connected, is tried again at the start
 after that, unless you have changed something in between.
 
-The menu next to "Open":
+The menu at the top right:
 
 - **Save outputs**: writes outputs, devices, volumes, offsets, sources and the pool to a file
   ending in `.asproj`. The film and audio files themselves are not copied.
@@ -147,13 +148,16 @@ If the browser cannot show a file, it says so, and the sound can still be linked
 
 - Language: German or English, for the app and the remote control.
 - Appearance: light, dark or the same as the system. Each browser has its own choice.
-- Picture on or off, resolution of videos from the web, waveforms on or off.
+- Resolution of videos from the web, waveforms on or off.
 - Remote control with the settings above. For HTTPS the certificate is made by the app,
   or comes from your own PEM files (certificate and key), for example from Let's Encrypt.
-- Programs: whether mpv and yt-dlp are there, and in which version. If mpv is missing,
-  the app says so at the top of the window. "Download" fetches the newest yt-dlp into
-  the app's data folder, later "Update" renews it; on Windows the same goes for mpv.
-  On Linux mpv comes from the package manager.
+- Programs: whether mpv (required) and yt-dlp (optional) are there, and in which version.
+  If mpv is missing, the app says so at the top of the window. "Look now" asks whether a
+  newer one is out; the app also asks at its start, with the same switch as for its own
+  updates. "Download" fetches yt-dlp into the app's data folder, "Update" appears once a
+  newer one was found, "Remove" takes the fetched one away again, and "Own file …" puts a
+  program file of your own in its place; on Windows the same goes for mpv. On Linux mpv comes from the package manager, and the app only tells that
+  a newer one is out.
 - Log: what the app, mpv and yt-dlp report, to look at and to export as a text file.
 - Update: the version installed and, in the line below, whether a newer one is out and
   what to do about it. The app asks GitHub at its start, which can be switched off, and on

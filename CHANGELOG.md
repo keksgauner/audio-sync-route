@@ -5,6 +5,33 @@ Changes per version, from the user's point of view. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Programs: "Look now" asks whether a newer mpv or yt-dlp is out, and "Update" only
+  appears once one was found. Before, it was offered without knowing.
+- The mpv the app fetched on Windows can be removed again, like yt-dlp.
+- "Own file …" takes a program file of your own as yt-dlp, on Windows also as mpv.
+- A version with a suffix such as `-SNAPSHOT` is released as a preview.
+
+### Changed
+
+- mpv is marked as required, yt-dlp as optional.
+- "Open" moved into the pool as "Add": files and addresses go into the pool and play
+  right away while nothing is loaded. "Add files" and "Add addresses" are gone.
+- Outputs are slimmer: the pool's list sits above track and device, "Remote only" is a
+  button in the bar at the left, and "More" only holds the delayed start. "Choose file"
+  and "Stream address" at the output are gone.
+- The info texts in the settings are shorter.
+- The eye above the picture switches it off and on in the window as well; the setting
+  "Always show the film's picture" is gone.
+- In the browser "Link this device" sits above the picture and starts open, with "Take
+  control" beside it. Its colour tells who controls playback.
+- "Look now" stands first in its row and no longer moves.
+
+### Fixed
+
+- The picture no longer vanishes while a menu is open that does not cover it.
+
 ## [1.4.1] - 2026-12-26
 
 ### Changed

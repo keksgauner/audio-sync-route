@@ -66,15 +66,14 @@ The app writes nowhere else, apart from the files you save yourself.
 
 ## Quick start
 
-1. Press **Open** at the top right and choose:
-   - **Open film**: one file with several audio tracks. Each output gets a different language.
-   - **Separate files**: several audio files, one per output. A single file goes to a
-     free output and leaves the others as they are.
-   - **Open stream**: an address on the network or the internet.
+1. Press **Add** in the **Pool** and choose:
+   - **Files** or **Addresses**: they go into the pool. While nothing is loaded they
+     play right away: one source on every output, several on one output each.
+   - **Open film**: one file with several audio tracks. It replaces what is loaded, and
+     each output gets a different language.
 
-   Opening here replaces what is loaded in the outputs. To change one output alone, add
-   the file or address to the **Pool** and drag an audio track onto that output, or choose
-   it there under "More".
+   To change one output alone, choose the source in the list at that output, or drag an
+   audio track from the pool onto it.
 2. For each output pick the audio track and the device. Output 1 starts on the system
    default; the others stay silent until you choose a device. Volumes start at 60 %, so
    there is room to make one output louder than the others.

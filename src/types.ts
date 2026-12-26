@@ -39,6 +39,9 @@ export interface RemoteInfo { enabled: boolean; address: string; port: number; h
 export interface Tool { version: string | null }
 /** Desktop only. `…Fetched`: the one in use is the one the app fetched. `…Fetchable`: the app can fetch one here. */
 export interface Tools { mpv: Tool; ytdlp: Tool; ytdlpFetched: boolean; ytdlpFetchable: boolean; mpvFetched: boolean; mpvFetchable: boolean }
+/** Desktop only. The newest version of each program; null where it cannot be told. `newer`: another than the one in use. */
+export interface ToolNews { latest: string; newer: boolean }
+export interface ToolsNews { mpv: ToolNews | null; ytdlp: ToolNews | null }
 /** Desktop only. What the settings show about the app itself. */
 export interface AppInfo { version: string; checkUpdates: boolean; previewUpdates: boolean; project: string }
 /** Desktop only. The newest released version, seen from the one running. `installable`: the app can install it by itself. */

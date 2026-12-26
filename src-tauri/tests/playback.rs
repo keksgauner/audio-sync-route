@@ -809,6 +809,10 @@ fn a_playlist_plays_its_first_entry_and_browsers_hear_the_same() {
     let state = player.open(MASTER, &url).unwrap();
     // The address stays as entered; what plays is the first entry.
     assert_eq!(state.slots[MASTER].path.as_deref(), Some(url.as_str()));
+    // Over the network mpv knows the whole length a moment after the start.
+    let state = wait_for(&player, Duration::from_secs(5), |state| {
+        (state.duration - 4.0).abs() < 0.2
+    });
     assert!((state.duration - 4.0).abs() < 0.2, "{}", state.duration);
 
     // Only the first entry's 4 s of stereo at 48 kHz with 16 bit.

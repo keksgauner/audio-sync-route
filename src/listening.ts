@@ -111,8 +111,8 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
   const sinkNote = required<HTMLElement>(panel, '#listen-sink-note');
   const fold = required<HTMLDetailsElement>(panel, '#listen-fold');
   const brief = required<HTMLElement>(panel, '#listen-brief');
-  // Open the way it was left; shut for someone who has never linked.
-  fold.open = stored(FOLD_KEY) === 'open';
+  // Open, unless it was shut by hand.
+  fold.open = stored(FOLD_KEY) !== 'shut';
   fold.addEventListener('toggle', () => store(FOLD_KEY, fold.open ? 'open' : 'shut'));
   const sinkInfo = required<HTMLButtonElement>(panel, '#listen-sink-info');
   /** The reason why no output can be chosen is folded out. */

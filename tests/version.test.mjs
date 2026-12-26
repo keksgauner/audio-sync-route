@@ -9,7 +9,8 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 // A new version on main is released by itself, so a slip has to show before.
 test('the version is the same everywhere and has its notes', () => {
   const { version } = JSON.parse(read('src-tauri/tauri.conf.json'));
-  assert.match(version, /^\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?$/);
+  // With a suffix it is a preview: 1.5.0-SNAPSHOT, 1.5.0-beta.2.
+  assert.match(version, /^\d+\.\d+\.\d+(-(SNAPSHOT|snapshot|alpha|beta|rc)(\.\d+)?)?$/);
   assert.equal(JSON.parse(read('package.json')).version, version);
   assert.equal(/^version = "(.*)"$/m.exec(read('src-tauri/Cargo.toml'))[1], version);
   assert.equal(/name = "audio-sync-route"\nversion = "(.*)"/.exec(read('src-tauri/Cargo.lock'))[1], version);

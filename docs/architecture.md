@@ -64,7 +64,7 @@ Interface (src/, TypeScript)           same interface in the browser
 | `files.rs` | Folder listings for the remote control. |
 | `settings.rs` | Persistent settings. |
 | `waveform.rs` | Waveforms for the clips: computing them, keeping them in memory, storing them in the cache. |
-| `setup.rs` | Project file: the layout of the outputs, saved to a file and loaded from it (the two buttons next to "Open"). |
+| `setup.rs` | Project file: the layout of the outputs, saved to a file and loaded from it (the menu at the top right). |
 | `last.rs` | Keeps what was set up last (`last.asproj`) and brings it back at the start. |
 | `error.rs` | Error type with the messages for the user, German and English. |
 | `lang.rs` | The language of the interface: `de` or `en`. |
@@ -125,7 +125,7 @@ for itself.
   system default, so that an opened film can be heard.
 - The device is linked to the output: mute, volume, offset and audio track of the
   output apply there as well. The device's own volume is added on top.
-- "Remote only" under "More" switches off the sound of an output on the computer and keeps its
+- "Remote only" in the bar at the left switches off the sound of an output on the computer and keeps its
   device for later (`remote_only`). The switch is there as long as the remote control is on.
 - A linked browser names its output with every request for the clock. `links.rs`
   counts from that how many are linked; one that does not ask for four seconds no longer counts.
@@ -215,9 +215,16 @@ its data folder and wins over a program next to the app or on the `PATH`:
 
 The checksums come from the same place as the files, so they catch a broken download,
 not a release that was tampered with. A new program applies to what is loaded from then
-on. Fetching is offered in the app's window only: `tools`, `fetch_ytdlp`, `fetch_mpv`
-and `remove_ytdlp` are commands without REST routes, because installing programs on the
-computer is nothing for a remote control.
+on. Fetching is offered in the app's window only: `tools`, `check_tools`, `fetch_ytdlp`,
+`fetch_mpv`, `remove_ytdlp` and `remove_mpv` are commands without REST routes, because
+installing programs on the computer is nothing for a remote control.
+
+`check_tools` asks whether newer programs are out, and only after that does the window
+offer "Update". It asks for the page of a project's latest release and reads the tag from
+where it leads, which does not count against the limit of GitHub's API. yt-dlp and the
+mpv of a Linux system are compared by version. The builds of mpv for Windows are named
+after their day, and mpv itself does not tell which one it is, so the app notes the
+build it fetched in `mpv.release` next to it.
 
 `updates.rs` asks GitHub's API for the newest published release and compares the
 version numbers. If previews are switched on (`preview_updates`, off at the start), it
@@ -306,7 +313,7 @@ The picture is therefore not part of the web page, but lies on top of it:
 - For a stream that is not a fetched video yt-dlp fetches the picture into the cache first (`Listening::get_picture`),
   because a browser may not or cannot open most streams itself. The page asks
   `/api/picture/status` until it is there.
-- In the settings the picture can be switched off (`show_video` in `settings.json`).
+- The eye above the picture switches it off and on (`show_video` in `settings.json`).
   mpv then plays without a video track, and the field disappears.
 
 On Linux this works only with X11. On a Wayland desktop the app therefore runs through

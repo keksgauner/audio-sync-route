@@ -5,38 +5,15 @@ import { t } from './i18n.ts';
 import { parseAddresses } from './sources.ts';
 
 /** Where the addresses entered last are kept, to offer them again. */
-const STORAGE_KEY = 'audiosyncroute.streamAddresses';
-
 function required<T extends HTMLElement>(root: ParentNode, selector: string): T {
   const el = root.querySelector<T>(selector);
   if (!el) throw new Error(`missing element: ${selector}`);
   return el;
 }
 
-function remembered(): string {
-  try {
-    return localStorage.getItem(STORAGE_KEY) ?? '';
-  } catch {
-    // Storage can be switched off; then nothing is offered.
-    return '';
-  }
-}
-
-function remember(addresses: string[]): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, addresses.join('\n'));
-  } catch {
-    // Not being able to remember the addresses is no reason to fail.
-  }
-}
-
 export interface StreamDialog {
-  /** Asks for one address per output. Resolves with at least one address, or null if cancelled. */
-  askMany(): Promise<string[] | null>;
   /** Asks for addresses for the pool. */
   askPool(): Promise<string[] | null>;
-  /** Asks for the address of one output. `current` is offered as the start value. */
-  askOne(title: string, current: string): Promise<string | null>;
 }
 
 export function createStreamDialog(dialog: HTMLDialogElement): StreamDialog {
@@ -81,7 +58,6 @@ export function createStreamDialog(dialog: HTMLDialogElement): StreamDialog {
       field().focus();
       return;
     }
-    if (many) remember(addresses);
     result = addresses;
     dialog.close();
   });
@@ -128,8 +104,6 @@ export function createStreamDialog(dialog: HTMLDialogElement): StreamDialog {
   }
 
   return {
-    askMany: () => ask(t('openStream'), true, remembered()),
     askPool: () => ask(t('poolAddStreams'), true, '', t('poolStreamHint')),
-    askOne: async (heading, current) => (await ask(heading, false, current))?.[0] ?? null,
   };
 }

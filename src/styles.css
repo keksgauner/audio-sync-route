@@ -345,6 +345,9 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 .pool-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pool-bar h2 { margin-right: auto; }
 .pool-bar button { padding: 3px 10px; font-size: 0.87rem; }
+/* The menu's own buttons keep their size; the one that opens it is as small as its neighbours. */
+.pool-bar .way-button { padding: 8px 12px; font-size: inherit; }
+.pool-bar .open-button { min-height: 32px; padding: 3px 10px; gap: 5px; font-size: 0.87rem; }
 .pool > .hint { margin: 0; }
 .pool-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 8px; max-height: 16rem; overflow-y: auto; }
 .pool-list:empty { display: none; }
@@ -367,6 +370,9 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 .pool-select { width: 100%; }
 
 /* In the browser: whether this device steers the playback. */
+.listen-row #control-toggle { margin-left: auto; }
+#control-toggle[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--on-colour); }
+#control-toggle[aria-pressed="false"] { border-color: var(--accent); color: var(--accent); }
 .control-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; color: var(--muted); font-size: 0.9rem; }
 /* Out of reach while it does not. */
 [inert] { opacity: 0.6; }
@@ -727,6 +733,9 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 /* The tick of the main output is lit; on the others it waits to be chosen. */
 .rail .main-slot[aria-pressed="true"] { color: var(--on-colour); background: var(--ok); border-color: var(--ok); cursor: default; }
 .rail .main-slot[aria-pressed="false"] { opacity: 0.7; }
+.rail .remote-only[aria-pressed="true"] { color: var(--accent-text); background: var(--accent); border-color: var(--accent); }
+.rail .remote-only[aria-pressed="false"] { opacity: 0.7; }
+.rail .remote-only[aria-pressed="false"]:not(:disabled):hover { opacity: 1; }
 .rail .main-slot[aria-pressed="false"]:not(:disabled):hover { opacity: 1; }
 .move-slot { cursor: grab; touch-action: none; }
 .move-slot:active { cursor: grabbing; }
@@ -770,9 +779,6 @@ summary:hover::before { border-color: var(--accent); }
 .more > summary { width: fit-content; min-height: 20px; padding-right: 6px; font-size: 0.87rem; }
 .more-body { display: grid; gap: 8px; padding: 8px 0 4px; justify-items: start; }
 .more-body > .th-start { justify-self: stretch; }
-.slot-source { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.more-body .file-name { font-size: 0.87rem; }
-.file-row { gap: 6px; }
 .volume-row .volume { flex: 1 1 0; min-width: 0; }
 .volume-out { width: 6ch; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
 
@@ -999,8 +1005,8 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   /* The menus take the width of the window; at their button they would reach past its edge. */
   .open-menu { position: static; }
   .ways { top: 100%; left: 8px; right: 8px; width: auto; }
-  /* The folder says enough where the app's name needs the room. */
-  .open-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .pool-bar { position: relative; }
+  .pool-bar .ways { left: 0; right: 0; }
   /* Little room: the lost connection takes the place of the app's name, and its sign and time say enough. */
   header:has(.connection:not([hidden])) .app-name { display: none; }
   .connection-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

@@ -51,5 +51,7 @@
   schreiben und auf `main` pushen. Besteht die CI, baut GitHub die Version, setzt das Tag
   `vX.Y.Z` und veröffentlicht sie ohne weitere Freigabe; ab dann bieten installierte Apps
   das Update an. Eine Version auf `main` anzuheben heißt also, sie zu veröffentlichen.
-- Vorabversion: genauso, mit einer Version wie `1.4.0-beta.1` (`alpha`, `beta` oder `rc`).
+- Vorabversion: genauso, mit einem Zusatz an der Version, etwa `1.5.0-SNAPSHOT` oder
+  `1.5.0-beta.1` (`SNAPSHOT`, `alpha`, `beta` oder `rc`, bei Bedarf mit `.2`, `.3` …, denn
+  jede Version wird nur einmal veröffentlicht). Ohne Zusatz ist es eine Vollversion.
   Nur Apps mit eingeschalteten Vorabversionen bieten sie an.

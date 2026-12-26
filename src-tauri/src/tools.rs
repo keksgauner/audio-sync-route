@@ -75,6 +75,101 @@ pub fn mpv_in_use(dir: Option<&Path>) -> PathBuf {
         .unwrap_or_else(locate_binary)
 }
 
+/// What is known about the newest version of a program.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolNews {
+    /// The newest one released: a version, or the day of mpv's build for Windows.
+    pub latest: String,
+    /// It is another than the one in use.
+    pub newer: bool,
+}
+
+/// `None` where it cannot be told: the program is missing, or it is an mpv
+/// for Windows that the app did not fetch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct News {
+    pub mpv: Option<ToolNews>,
+    pub ytdlp: Option<ToolNews>,
+}
+
+/// The numbers in a version such as `0.42.0-dev` or `2026.12.12`.
+fn numbers(version: &str) -> Vec<u64> {
+    version
+        .split(|c: char| !c.is_ascii_digit())
+        .filter_map(|part| part.parse().ok())
+        .collect()
+}
+
+/// Whether `latest` is a later version than `installed`, by their first
+/// `count` numbers: what follows names a build, not a version.
+fn is_newer(installed: &str, latest: &str, count: usize) -> bool {
+    let first = |version: &str| {
+        let mut numbers = numbers(version);
+        numbers.resize(count, 0);
+        numbers
+    };
+    first(latest) > first(installed)
+}
+
+/// The tag in the address a project's "latest release" leads to.
+fn tag_in(address: &str) -> Option<String> {
+    let (_, tag) = address.rsplit_once("/releases/tag/")?;
+    let tag = tag.trim_start_matches('v');
+    (!tag.is_empty() && !tag.contains('/')).then(|| tag.to_string())
+}
+
+/// The newest release of a project at GitHub. Asks for the page, which leads
+/// on to the release: that way it does not count against the API's limit.
+fn latest_tag(project: &str) -> Result<String> {
+    let answer = get(&format!("https://github.com/{project}/releases/latest"))?;
+    tag_in(answer.get_url()).ok_or(AppError::BadDownload)
+}
+
+/// Where the app notes which build of mpv it fetched: mpv itself only names
+/// the commit it was built from.
+fn mpv_note(dir: &Path) -> PathBuf {
+    dir.join("mpv.release")
+}
+
+/// Asks whether newer versions of the programs are out. Nothing is fetched.
+pub fn check(dir: Option<&Path>, tools: &Tools) -> Result<News> {
+    let ytdlp = match &tools.ytdlp.version {
+        Some(installed) => {
+            let latest = latest_tag("yt-dlp/yt-dlp")?;
+            Some(ToolNews {
+                newer: is_newer(installed, &latest, 3),
+                latest,
+            })
+        }
+        None => None,
+    };
+    let mpv = match (&tools.mpv.version, mpv_build()) {
+        (None, _) => None,
+        // The builds for Windows are named after their day.
+        (Some(_), Some(_)) if tools.mpv_fetched => {
+            let latest = latest_tag("shinchiro/mpv-winbuild-cmake")?;
+            let fetched = dir.and_then(|dir| fs::read_to_string(mpv_note(dir)).ok());
+            let fetched = fetched.as_deref().map(str::trim);
+            // The user's own mpv is theirs to renew.
+            (fetched != Some(OWN)).then(|| ToolNews {
+                newer: fetched != Some(latest.as_str()),
+                latest,
+            })
+        }
+        (Some(_), Some(_)) => None,
+        (Some(installed), None) => {
+            let latest = latest_tag("mpv-player/mpv")?;
+            Some(ToolNews {
+                newer: is_newer(installed, &latest, 3),
+                latest,
+            })
+        }
+    };
+    Ok(News { mpv, ytdlp })
+}
+
 /// The part of the computer's kind in the names of mpv's builds for Windows.
 fn mpv_build() -> Option<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
@@ -294,7 +389,59 @@ pub fn fetch_mpv(dir: &Path) -> Result<PathBuf> {
     let _ = fs::remove_file(&archive);
     unpacked?;
     put_in_place(&partial, &target)?;
+    // Without it the next look takes this build for an old one, no more.
+    let tag = serde_json::from_str::<serde_json::Value>(&release)
+        .ok()
+        .and_then(|release| Some(release.get("tag_name")?.as_str()?.to_string()));
+    let _ = fs::write(mpv_note(dir), tag.unwrap_or_default());
     Ok(target)
+}
+
+/// What the note says about an mpv the user brought: no build to compare.
+const OWN: &str = "own";
+
+/// Puts the user's own mpv (Windows only) in the place of the fetched one.
+pub fn own_mpv(dir: &Path, file: &Path) -> Result<PathBuf> {
+    mpv_build().ok_or(AppError::NoDownload)?;
+    let target = fetched_mpv(dir);
+    put_own(dir, file, &target)?;
+    let _ = fs::write(mpv_note(dir), OWN);
+    Ok(target)
+}
+
+/// Puts the user's own yt-dlp in the place of the fetched one.
+pub fn own_ytdl(dir: &Path, file: &Path) -> Result<PathBuf> {
+    let target = fetched_ytdl(dir);
+    put_own(dir, file, &target)?;
+    Ok(target)
+}
+
+/// Copies `file` to `target` if it is a program that tells its version.
+fn put_own(dir: &Path, file: &Path, target: &Path) -> Result<()> {
+    if version_of(file).is_none() {
+        return Err(AppError::NotTheProgram);
+    }
+    fs::create_dir_all(dir).map_err(failed)?;
+    let partial = target.with_extension("part");
+    fs::copy(file, &partial).map_err(failed)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&partial, fs::Permissions::from_mode(0o755)).map_err(failed)?;
+    }
+    put_in_place(&partial, target)
+}
+
+/// Removes the mpv the app fetched; one installed elsewhere, if any, is used
+/// again. Windows does not let go of a program that runs.
+pub fn remove_mpv(dir: &Path) -> Result<()> {
+    match fs::remove_file(fetched_mpv(dir)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return Err(AppError::ProgramInUse),
+        Ok(()) => {}
+    }
+    let _ = fs::remove_file(mpv_note(dir));
+    Ok(())
 }
 
 /// Removes the yt-dlp the app fetched; another one, if any, is used again.
@@ -323,6 +470,97 @@ mod tests {
         assert_eq!(version_in(""), None);
         assert_eq!(version_in("command not found"), None);
         assert_eq!(version_in("mpv"), None);
+    }
+
+    #[test]
+    fn a_later_version_is_told_from_the_same_or_an_older_one() {
+        assert!(is_newer("2026.12.01", "2026.12.12", 3));
+        assert!(is_newer("0.39.0", "0.42.0", 3));
+        assert!(is_newer("0.9.0", "0.10.0", 3));
+        assert!(!is_newer("2026.12.12", "2026.12.12", 3));
+        // A nightly or a build from git counts as its version.
+        assert!(!is_newer("2026.12.12.232000", "2026.12.12", 3));
+        assert!(!is_newer("0.42.0-123-gafd3864", "0.42.0", 3));
+        assert!(!is_newer("0.43.0-dev", "0.42.0", 3));
+        assert!(!is_newer("0.42.0", "nightly", 3));
+    }
+
+    #[test]
+    fn the_newest_release_is_read_from_where_its_page_leads() {
+        let page = "https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12";
+        assert_eq!(tag_in(page), Some("2026.12.12".to_string()));
+        let page = "https://github.com/mpv-player/mpv/releases/tag/v0.42.0";
+        assert_eq!(tag_in(page), Some("0.42.0".to_string()));
+        // No release at all leads to the list.
+        assert_eq!(tag_in("https://github.com/x/y/releases"), None);
+        assert_eq!(tag_in("https://github.com/x/y/releases/tag/"), None);
+    }
+
+    #[test]
+    fn the_fetched_mpv_goes_with_the_note_of_its_build() {
+        let dir =
+            std::env::temp_dir().join(format!("audio-sync-route-tools-mpv-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(fetched_mpv(&dir), "x").unwrap();
+        fs::write(mpv_note(&dir), "20261210").unwrap();
+        remove_mpv(&dir).unwrap();
+        assert!(!fetched_mpv(&dir).exists() && !mpv_note(&dir).exists());
+        // Nothing there is no failure.
+        remove_mpv(&dir).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_own_program_must_tell_its_version() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir =
+            std::env::temp_dir().join(format!("audio-sync-route-tools-own-{}", std::process::id()));
+        fs::create_dir_all(dir.join("data")).unwrap();
+        let script = |name: &str, body: &str| {
+            let path = dir.join(name);
+            fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        let data = dir.join("data");
+        let good = script("good", "echo 2026.01.02");
+        assert_eq!(own_ytdl(&data, &good).unwrap(), fetched_ytdl(&data));
+        assert_eq!(
+            version_of(&fetched_ytdl(&data)),
+            Some("2026.01.02".to_string())
+        );
+        // Anything else leaves the one in place alone.
+        let bad = script("bad", "echo hello");
+        assert!(matches!(
+            own_ytdl(&data, &bad),
+            Err(AppError::NotTheProgram)
+        ));
+        let text = dir.join("text.txt");
+        fs::write(&text, "x").unwrap();
+        assert!(matches!(
+            own_ytdl(&data, &text),
+            Err(AppError::NotTheProgram)
+        ));
+        assert_eq!(
+            version_of(&fetched_ytdl(&data)),
+            Some("2026.01.02".to_string())
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn nothing_is_asked_about_a_program_that_is_missing() {
+        let none = Tools {
+            mpv: Tool { version: None },
+            ytdlp: Tool { version: None },
+            ytdlp_fetched: false,
+            ytdlp_fetchable: true,
+            mpv_fetched: false,
+            mpv_fetchable: false,
+        };
+        let news = check(None, &none).unwrap();
+        assert_eq!((news.mpv, news.ytdlp), (None, None));
     }
 
     #[test]

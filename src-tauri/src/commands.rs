@@ -389,6 +389,13 @@ pub async fn tools(app: AppHandle) -> Result<Tools> {
     off_the_window(move || Ok(tools::look(dir.as_deref()))).await
 }
 
+/// Asks whether newer versions of the programs are out. Nothing is fetched.
+#[tauri::command]
+pub async fn check_tools(app: AppHandle) -> Result<tools::News> {
+    let dir = tools_dir(&app);
+    off_the_window(move || tools::check(dir.as_deref(), &tools::look(dir.as_deref()))).await
+}
+
 /// Fetches the newest yt-dlp; outputs loaded from now on use it.
 #[tauri::command]
 pub async fn fetch_ytdlp(app: AppHandle, player: Shared<'_>) -> Result<Tools> {
@@ -498,6 +505,47 @@ pub async fn open_project(url: Option<String>) -> Result<()> {
         .unwrap_or_else(|| updates::PROJECT.to_string());
     tauri_plugin_opener::open_url(&url, None::<&str>)
         .map_err(|error| AppError::OpenFailed(error.to_string()))
+}
+
+/// Takes the user's own program file in place of the fetched one: `mpv`
+/// (Windows only) or `ytdlp`.
+#[tauri::command]
+pub async fn own_tool(
+    app: AppHandle,
+    player: Shared<'_>,
+    name: String,
+    path: String,
+) -> Result<Tools> {
+    let dir = tools_dir(&app).ok_or_else(|| AppError::Internal("no data folder".to_string()))?;
+    let player = Arc::clone(&player);
+    off_the_window(move || {
+        let file = std::path::Path::new(&path);
+        match name.as_str() {
+            "mpv" => player.set_binary(tools::own_mpv(&dir, file)?),
+            "ytdlp" => {
+                tools::own_ytdl(&dir, file)?;
+            }
+            _ => return Err(AppError::NoDownload),
+        }
+        player.set_ytdl(tools::ytdl_in_use(Some(&dir), &player.binary()));
+        Ok(tools::look(Some(&dir)))
+    })
+    .await
+}
+
+/// Removes the mpv the app fetched (Windows only). Without another mpv
+/// nothing plays until it is fetched again.
+#[tauri::command]
+pub async fn remove_mpv(app: AppHandle, player: Shared<'_>) -> Result<Tools> {
+    let dir = tools_dir(&app).ok_or_else(|| AppError::Internal("no data folder".to_string()))?;
+    let player = Arc::clone(&player);
+    off_the_window(move || {
+        tools::remove_mpv(&dir)?;
+        player.set_binary(tools::mpv_in_use(Some(&dir)));
+        player.set_ytdl(tools::ytdl_in_use(Some(&dir), &player.binary()));
+        Ok(tools::look(Some(&dir)))
+    })
+    .await
 }
 
 /// Removes the yt-dlp the app fetched.

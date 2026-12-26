@@ -30,18 +30,18 @@ test('every text has both versions with the same blanks to fill', () => {
 
 test('t: German at first, English once switched, blanks filled', () => {
   assert.equal(getLanguage(), 'de');
-  assert.equal(t('open'), 'Öffnen');
+  assert.equal(t('add'), 'Hinzufügen');
   assert.equal(t('output', { number: 3 }), 'Ausgabe 3');
   assert.equal(t('loadingStep', { step: 2, total: 3 }), 'Lade Ausgabe 2 von 3 …');
   // A blank without a value stays visible instead of vanishing.
   assert.equal(t('output', {}), 'Ausgabe {number}');
   inEnglish(() => {
-    assert.equal(t('open'), 'Open');
+    assert.equal(t('add'), 'Add');
     assert.equal(t('output', { number: 3 }), 'Output 3');
     assert.equal(locale(), 'en-GB');
     assert.equal(decimalSeparator(), '.');
   });
-  assert.equal(t('open'), 'Öffnen');
+  assert.equal(t('add'), 'Hinzufügen');
   assert.equal(locale(), 'de-DE');
   assert.equal(decimalSeparator(), ',');
 });

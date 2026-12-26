@@ -1,7 +1,7 @@
 // What the window says about a newer version of the app.
 
 import { t } from './i18n.ts';
-import type { Update } from './types.ts';
+import type { ToolNews, Update } from './types.ts';
 
 export interface UpdateView {
   /** What the last look found, if one worked. */
@@ -33,4 +33,17 @@ export function updateTexts({ update, looking, error, progress }: UpdateView): U
   // Ahead of the newest release, as before a release is published, the running version is the newest.
   if (update !== null) return { status: there !== '' ? there : t('updateNone', { version: update.current }), notice };
   return { status: t('updateNotLooked'), notice };
+}
+
+/**
+ * What is said next to "Look now" of a program. `kind`: `app` if the app fetches
+ * it and it has versions, `build` for mpv's builds for Windows, which are named
+ * after their day, `package` if the system's package manager brings it.
+ */
+export function toolNewsText(news: ToolNews | null | undefined, looking: boolean, kind: 'app' | 'build' | 'package'): string {
+  if (looking) return t('updateLooking');
+  // Not looked yet, or nothing can be told about this one.
+  if (news === null || news === undefined) return '';
+  if (!news.newer) return t('toolNewest');
+  return t(kind === 'build' ? 'toolNewerBuild' : kind === 'package' ? 'toolNewerPackage' : 'updateThere', { version: news.latest });
 }

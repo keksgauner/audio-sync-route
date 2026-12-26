@@ -21,37 +21,6 @@
         <span id="connection-since" class="connection-since" aria-hidden="true"></span>
       </span>
       <div id="source-panel" class="source">
-        <details id="open-menu" class="open-menu">
-          <summary id="open-summary" class="open-button" aria-disabled="true">
-            <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4.2l2 2.2H19A1.5 1.5 0 0 1 20.5 9.2V17a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 17z" /></svg>
-            <span class="open-label" data-i18n="open">Öffnen</span>
-            <svg class="icon icon-small icon-line caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-          </summary>
-          <div class="ways">
-          <p class="hint ways-note" data-i18n="openReplaces">Ersetzt, was in den Ausgaben geladen ist. Für eine einzelne Ausgabe: „Mehr“ an der Ausgabe.</p>
-          <div class="way">
-            <button id="open-film" class="way-button" type="button" aria-describedby="open-film-hint" disabled>
-              <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7.5 5v14M16.5 5v14M3 9.7h4.5M3 14.3h4.5M16.5 9.7H21M16.5 14.3H21" /></svg>
-              <span data-i18n="openFilm">Film öffnen</span>
-            </button>
-            <p id="open-film-hint" class="hint" data-i18n="openFilmHint">Eine Datei mit mehreren Tonspuren. Jede Ausgabe bekommt eine andere Sprache.</p>
-          </div>
-          <div class="way">
-            <button id="open-files" class="way-button" type="button" aria-describedby="open-files-hint" disabled>
-              <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h7l4 4v9.5a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM16 3v4h4M4.5 7.5V20a1 1 0 0 0 1 1H15" /></svg>
-              <span data-i18n="openFiles">Einzelne Dateien</span>
-            </button>
-            <p id="open-files-hint" class="hint" data-i18n="openFilesHint">Mehrere Audiodateien, eine je Ausgabe. Eine einzelne kommt in eine freie Ausgabe.</p>
-          </div>
-          <div class="way">
-            <button id="open-stream" class="way-button" type="button" aria-describedby="open-stream-hint" disabled>
-              <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none" /><path d="M8.6 8.6a4.8 4.8 0 0 0 0 6.8M15.4 8.6a4.8 4.8 0 0 1 0 6.8M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8" /></svg>
-              <span data-i18n="openStream">Stream öffnen</span>
-            </button>
-            <p id="open-stream-hint" class="hint" data-i18n="openStreamHint">Eine Adresse aus dem Netzwerk oder Internet.</p>
-          </div>
-          </div>
-        </details>
         <details id="setup-menu" class="open-menu">
           <summary id="setup-summary" class="icon-button menu-button" aria-disabled="true" aria-label="Ausgaben speichern, laden oder zurücksetzen" title="Ausgaben speichern, laden oder zurücksetzen" data-i18n-label="setupMenu" data-i18n-title="setupMenu">
             <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h10.5l3.5 3.5v11.5H5zM8.5 4.5v4.8h6V4.5M8 19.5v-6h8v6" /></svg>
@@ -104,38 +73,6 @@
           <button id="control-toggle" class="toggle" type="button" aria-pressed="false"></button>
         </div>
 
-        <!-- The preview: what the main output plays as its title, below it the film's picture. -->
-        <section id="picture-panel" class="panel preview" aria-labelledby="source-name">
-          <h2 class="loaded">
-            <!-- Above the picture, not on it: the picture covers everything below it. -->
-            <button id="detach-picture" class="icon-button toggle" type="button" aria-pressed="false" hidden>
-              <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5a1.5 1.5 0 0 0-1.5 1.5v12A1.5 1.5 0 0 0 5 20h12a1.5 1.5 0 0 0 1.5-1.5V14M14 4h6v6M20 4l-9 9" /></svg>
-            </button>
-            <!-- Browser remote only: whether this device shows the picture at all. -->
-            <button id="hide-picture" class="icon-button toggle" type="button" aria-pressed="false" hidden>
-              <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="2.8" /><path class="struck" d="M4 4l16 16" /></svg>
-            </button>
-            <span id="source-busy" class="spinner" aria-hidden="true" hidden></span>
-            <span id="source-name" class="file-name" role="status" data-i18n="noSource">Keine Quelle geladen</span>
-            <span id="source-stream" class="tag" hidden>Stream</span>
-            <span id="source-live" class="tag live" hidden>Live</span>
-          </h2>
-          <div id="download" class="download" hidden>
-            <span id="download-text" class="hint"></span>
-            <progress id="download-bar" max="100" aria-labelledby="download-text"></progress>
-            <button id="download-cancel" type="button" data-i18n="cancel">Abbrechen</button>
-          </div>
-          <div id="picture" class="picture" hidden>
-            <!-- Browser only: the app itself lays mpv's picture over this box. -->
-            <video id="picture-video" class="picture-video" muted playsinline hidden></video>
-            <p id="picture-note" class="picture-note"></p>
-            <!-- The picture windows that are open, and a tile to open one more. While the picture is in
-                 the app, which covers this box, they stand below it. -->
-            <div id="picture-tiles" class="picture-tiles" hidden></div>
-          </div>
-        </section>
-
-        <!-- Browser remote only, and only if allowed at the computer: this device plays what an output plays. -->
         <section id="listen-panel" class="panel" aria-labelledby="listen-title" hidden>
           <details id="listen-fold" class="listen">
           <summary><h2 id="listen-title" class="listen-title" data-i18n="listenTitle">Dieses Gerät koppeln</h2><span id="listen-brief" class="listen-brief" role="img" aria-label="Nicht gekoppelt" title="Nicht gekoppelt"><span class="link-sign" aria-hidden="true">
@@ -193,12 +130,74 @@
           </details>
         </section>
 
+        <!-- The preview: what the main output plays as its title, below it the film's picture. -->
+        <section id="picture-panel" class="panel preview" aria-labelledby="source-name">
+          <h2 class="loaded">
+            <!-- Above the picture, not on it: the picture covers everything below it. -->
+            <button id="detach-picture" class="icon-button toggle" type="button" aria-pressed="false" hidden>
+              <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5a1.5 1.5 0 0 0-1.5 1.5v12A1.5 1.5 0 0 0 5 20h12a1.5 1.5 0 0 0 1.5-1.5V14M14 4h6v6M20 4l-9 9" /></svg>
+            </button>
+            <!-- Whether the picture is shown: in the window for the app, in a browser for that device alone. -->
+            <button id="hide-picture" class="icon-button toggle" type="button" aria-pressed="false" hidden>
+              <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="2.8" /><path class="struck" d="M4 4l16 16" /></svg>
+            </button>
+            <span id="source-busy" class="spinner" aria-hidden="true" hidden></span>
+            <span id="source-name" class="file-name" role="status" data-i18n="noSource">Keine Quelle geladen</span>
+            <span id="source-stream" class="tag" hidden>Stream</span>
+            <span id="source-live" class="tag live" hidden>Live</span>
+          </h2>
+          <div id="download" class="download" hidden>
+            <span id="download-text" class="hint"></span>
+            <progress id="download-bar" max="100" aria-labelledby="download-text"></progress>
+            <button id="download-cancel" type="button" data-i18n="cancel">Abbrechen</button>
+          </div>
+          <div id="picture" class="picture" hidden>
+            <!-- Browser only: the app itself lays mpv's picture over this box. -->
+            <video id="picture-video" class="picture-video" muted playsinline hidden></video>
+            <p id="picture-note" class="picture-note"></p>
+            <!-- The picture windows that are open, and a tile to open one more. While the picture is in
+                 the app, which covers this box, they stand below it. -->
+            <div id="picture-tiles" class="picture-tiles" hidden></div>
+          </div>
+        </section>
+
+        <!-- Browser remote only, and only if allowed at the computer: this device plays what an output plays. -->
+
         <!-- What there is to play, each file and address once. Its tracks are dragged onto the outputs. -->
         <section id="pool-panel" class="panel pool" aria-labelledby="pool-title">
           <div class="pool-bar">
             <h2 id="pool-title" class="listen-title" data-i18n="poolTitle">Pool</h2>
-            <button id="pool-files" type="button" data-i18n="poolAddFiles">Dateien hinzufügen</button>
-            <button id="pool-streams" type="button" data-i18n="poolAddStreams">Adressen hinzufügen</button>
+            <!-- The ways to bring something in. It closes once a way is chosen. -->
+            <details id="open-menu" class="open-menu">
+              <summary id="open-summary" class="open-button" aria-disabled="true">
+                <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                <span class="open-label" data-i18n="add">Hinzufügen</span>
+                <svg class="icon icon-small icon-line caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+              </summary>
+              <div class="ways">
+              <div class="way">
+                <button id="open-files" class="way-button" type="button" aria-describedby="open-files-hint" disabled>
+                  <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h7l4 4v9.5a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM16 3v4h4M4.5 7.5V20a1 1 0 0 0 1 1H15" /></svg>
+                  <span data-i18n="openFiles">Dateien</span>
+                </button>
+                <p id="open-files-hint" class="hint" data-i18n="openFilesHint">Kommen in den Pool. Ist noch nichts geladen, spielen sie gleich.</p>
+              </div>
+              <div class="way">
+                <button id="open-stream" class="way-button" type="button" aria-describedby="open-stream-hint" disabled>
+                  <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none" /><path d="M8.6 8.6a4.8 4.8 0 0 0 0 6.8M15.4 8.6a4.8 4.8 0 0 1 0 6.8M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8" /></svg>
+                  <span data-i18n="openStream">Adressen</span>
+                </button>
+                <p id="open-stream-hint" class="hint" data-i18n="openStreamHint">Aus dem Netzwerk oder Internet. Kommen in den Pool; ist noch nichts geladen, spielen sie gleich.</p>
+              </div>
+              <div class="way">
+                <button id="open-film" class="way-button" type="button" aria-describedby="open-film-hint" disabled>
+                  <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7.5 5v14M16.5 5v14M3 9.7h4.5M3 14.3h4.5M16.5 9.7H21M16.5 14.3H21" /></svg>
+                  <span data-i18n="openFilm">Film öffnen</span>
+                </button>
+                <p id="open-film-hint" class="hint" data-i18n="openFilmHint">Eine Datei mit mehreren Tonspuren. Ersetzt, was geladen ist: jede Ausgabe bekommt eine andere Sprache.</p>
+              </div>
+              </div>
+            </details>
             <!-- Browser only, and only if allowed at the computer. -->
             <button id="pool-upload" type="button" data-i18n="poolUpload" hidden>Von diesem Gerät hochladen</button>
             <input id="pool-upload-files" type="file" multiple accept="audio/*,video/*,.mkv,.mka,.flac,.opus,.ac3,.dts,.ts" hidden />
@@ -278,16 +277,11 @@
         <section id="picture-setting" class="panel setting" aria-labelledby="picture-title" hidden>
           <h3 id="picture-title" data-i18n="pictureTitle">Bild</h3>
           <div class="setting-row">
-            <label class="check"><input id="show-video" type="checkbox" checked disabled /> <span data-i18n="showVideo">Bild des Films immer anzeigen</span></label>
-            <button class="info" type="button" aria-expanded="false" aria-controls="info-showvideo" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
-          </div>
-          <p id="info-showvideo" class="hint" data-i18n="showVideoHint" hidden>Das Feld für das Bild steht über den Ausgaben, auch bevor etwas geladen ist.</p>
-          <div class="setting-row">
             <label for="max-height" data-i18n="maxHeight">Videos aus dem Netz</label>
             <select id="max-height" disabled></select>
             <button class="info" type="button" aria-expanded="false" aria-controls="info-maxheight" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
           </div>
-          <p id="info-maxheight" class="hint" data-i18n="maxHeightHint" hidden>So fein ist das Bild von Videoseiten wie YouTube, wenn es das Video so gibt. Im Player lässt sich die Auflösung auch während der Wiedergabe wechseln. Mehr als 1080p braucht viel Platz auf der Platte, eine schnelle Leitung und einen schnellen Rechner; manche Browser zeigen solche Bilder nicht. Dateien, direkte Streams und Livestreams spielen immer in ihrer eigenen Auflösung.</p>
+          <p id="info-maxheight" class="hint" data-i18n="maxHeightHint" hidden>Auflösung für Videoseiten wie YouTube. Mehr als 1080p braucht Platz, eine schnelle Leitung und einen schnellen Rechner.</p>
         </section>
 
         <section id="waveform-setting" class="panel setting" aria-labelledby="waveform-title" hidden>
@@ -296,7 +290,7 @@
             <label class="check"><input id="show-waveform" type="checkbox" disabled /> <span data-i18n="showWaveform">Wellenform in den Clips anzeigen</span></label>
             <button class="info" type="button" aria-expanded="false" aria-controls="info-showwaveform" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
           </div>
-          <p id="info-showwaveform" class="hint" data-i18n="showWaveformHint" hidden>Zeigt in jedem Clip, wo es laut und leise ist. Das hilft beim Ausrichten. Bei einem langen Film dauert die Berechnung beim ersten Mal etwa eine halbe Minute.</p>
+          <p id="info-showwaveform" class="hint" data-i18n="showWaveformHint" hidden>Zeigt in jedem Clip, wo es laut und leise ist. Bei einem langen Film dauert das beim ersten Mal etwa eine halbe Minute.</p>
         </section>
 
         <section id="remote-setting" class="panel setting" aria-labelledby="remote-title" hidden>
@@ -313,7 +307,7 @@
               <label class="check"><input id="remote-https" type="checkbox" disabled /> <span data-i18n="remoteHttps">Verschlüsselt (HTTPS)</span></label>
               <button class="info" type="button" aria-expanded="false" aria-controls="info-https" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
             </div>
-            <p id="info-https" class="hint" data-i18n="remoteHttpsHint" hidden>Die App stellt sich das Zertifikat selbst aus. Jeder Browser warnt deshalb beim ersten Öffnen; die Warnung einmal bestätigen. Mit HTTPS lässt sich im Browser auch der Ausgang wählen, wenn er das kann.</p>
+            <p id="info-https" class="hint" data-i18n="remoteHttpsHint" hidden>Die App stellt sich das Zertifikat selbst aus. Der Browser warnt deshalb beim ersten Öffnen; einmal bestätigen.</p>
             <div id="certificate" hidden>
               <div class="endpoint">
                 <label for="certificate-source" data-i18n="certificate">Zertifikat</label>
@@ -323,7 +317,7 @@
                 </select>
                 <button class="info" type="button" aria-expanded="false" aria-controls="info-certificate" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
               </div>
-              <p id="info-certificate" class="hint" data-i18n="certificateHint" hidden>Eigene Dateien im PEM-Format, zum Beispiel von einer eigenen Zertifizierungsstelle oder von Let’s Encrypt (fullchain.pem und privkey.pem). Die Zertifikatsdatei darf die ganze Kette enthalten. Steht der Schlüssel in derselben Datei, bleibt das zweite Feld leer. Ein Schlüssel mit Passwort wird nicht unterstützt.</p>
+              <p id="info-certificate" class="hint" data-i18n="certificateHint" hidden>PEM-Dateien, etwa fullchain.pem und privkey.pem von Let’s Encrypt. Ein Schlüssel mit Passwort wird nicht unterstützt.</p>
               <form id="certificate-form" class="files" hidden>
                 <label for="certificate-file" data-i18n="certificateFile">Zertifikat</label>
                 <input id="certificate-file" type="text" autocomplete="off" spellcheck="false" required />
@@ -338,7 +332,7 @@
               <label class="check"><input id="remote-login" type="checkbox" disabled /> <span data-i18n="remoteLogin">Anmeldung verlangen</span></label>
               <button class="info" type="button" aria-expanded="false" aria-controls="info-login" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
             </div>
-            <p id="info-login" class="hint" data-i18n="remoteLoginHint" hidden>Der Browser fragt nach Benutzername und Passwort, bevor er etwas zeigt. Gilt auch für Skripte an der REST-Schnittstelle.</p>
+            <p id="info-login" class="hint" data-i18n="remoteLoginHint" hidden>Der Browser fragt nach Benutzername und Passwort. Gilt auch für Skripte.</p>
             <form id="login-form" class="endpoint" hidden>
               <label for="login-user" data-i18n="userName">Benutzername</label>
               <input id="login-user" type="text" maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" />
@@ -358,22 +352,22 @@
               <label class="check"><input id="allow-control" type="checkbox" disabled /> <span data-i18n="allowControl">Steuerung im Browser erlauben</span></label>
               <button class="info" type="button" aria-expanded="false" aria-controls="info-allowcontrol" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
             </div>
-            <p id="info-allowcontrol" class="hint" data-i18n="allowControlHint" hidden>Ein Browser sieht und hört zuerst nur zu und steuert erst nach „Steuerung übernehmen“. Ohne diesen Haken steuert nur noch der Rechner; das gilt auch für Skripte an der REST-Schnittstelle. Der Rechner kann immer steuern.</p>
+            <p id="info-allowcontrol" class="hint" data-i18n="allowControlHint" hidden>Ein Browser steuert erst nach „Steuerung übernehmen“. Ohne den Haken steuert nur der Rechner, auch keine Skripte.</p>
             <div class="setting-row">
               <label class="check"><input id="allow-upload" type="checkbox" disabled /> <span data-i18n="allowUpload">Hochladen im Browser erlauben</span></label>
               <button class="info" type="button" aria-expanded="false" aria-controls="info-allowupload" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
             </div>
-            <p id="info-allowupload" class="hint" data-i18n="allowUploadHint" hidden>Ein Browser, der steuern darf, kann dann Audio- und Videodateien von seinem Gerät in den Pool laden. Sie liegen im Datenordner der App, bis sie aus dem Pool genommen werden, und brauchen dort Platz.</p>
+            <p id="info-allowupload" class="hint" data-i18n="allowUploadHint" hidden>Ein Browser, der steuern darf, lädt Dateien von seinem Gerät in den Pool. Sie belegen Platz, bis sie aus dem Pool genommen werden.</p>
             <div class="setting-row">
               <label class="check"><input id="allow-listening" type="checkbox" disabled /> <span data-i18n="allowListening">Koppeln im Browser erlauben</span></label>
               <button class="info" type="button" aria-expanded="false" aria-controls="info-allowlistening" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
             </div>
-            <p id="info-allowlistening" class="hint" data-i18n="allowListeningHint" hidden>Ein Handy oder Laptop an der Fernbedienung kann sich dann an eine Ausgabe koppeln und ihren Ton selbst abspielen, zum Beispiel über Kopfhörer. Wer die Adresse erreicht, kann mithören. Geht mit Dateien und Streams, nicht mit Live-Streams.</p>
+            <p id="info-allowlistening" class="hint" data-i18n="allowListeningHint" hidden>Ein Handy oder Laptop spielt den Ton einer Ausgabe selbst ab, etwa über Kopfhörer. Nicht bei Live-Streams.</p>
             <div class="setting-row">
               <label class="check"><input id="allow-picture" type="checkbox" disabled /> <span data-i18n="allowPicture">Bild im Browser erlauben</span></label>
               <button class="info" type="button" aria-expanded="false" aria-controls="info-allowpicture" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
             </div>
-            <p id="info-allowpicture" class="hint" data-i18n="allowPictureHint" hidden>Die Fernbedienung im Browser zeigt dann das Bild des Films und hält es im Takt. Wer die Adresse erreicht, kann den Film sehen. Geht mit Dateien, die der Browser abspielen kann (meist mp4, webm und viele mkv), und mit Streams und Videoseiten, die ein Ende haben. Das Bild direkter Streams holt die App vorher mit yt-dlp.</p>
+            <p id="info-allowpicture" class="hint" data-i18n="allowPictureHint" hidden>Der Browser zeigt das Bild des Films im Takt. Nicht bei Live-Streams und nicht bei Dateien, die der Browser nicht abspielen kann.</p>
             <p id="remote-error" class="error-text" role="status"></p>
           </div>
         </section>
@@ -384,27 +378,36 @@
           <div class="tool">
             <div class="tool-head">
               <span class="tool-name">mpv</span>
+              <span class="tag" data-i18n="toolRequired">erforderlich</span>
               <span id="mpv-status" class="tool-status"></span>
               <button class="info" type="button" aria-expanded="false" aria-controls="info-mpv" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
             </div>
             <div class="tool-actions">
+              <button id="check-mpv" type="button" data-i18n="checkNow">Jetzt suchen</button>
               <button id="fetch-mpv" type="button" hidden></button>
+              <button id="own-mpv" type="button" data-i18n="toolOwn" data-i18n-title="toolOwnHint" title="Eine eigene Programmdatei statt der geladenen verwenden." hidden>Eigene Datei …</button>
+              <button id="remove-mpv" type="button" data-i18n="remove" hidden>Entfernen</button>
+              <span id="mpv-news" class="tool-news" role="status"></span>
             </div>
           </div>
-          <p id="info-mpv" class="hint" data-i18n="mpvHint" hidden>mpv spielt Ton und Bild; ohne mpv läuft nichts. Unter Linux kommt es aus der Paketverwaltung, die Pakete der App verlangen es von selbst. Unter Windows lädt die App es auf Knopfdruck von github.com/shinchiro/mpv-winbuild-cmake in ihren Datenordner.</p>
+          <p id="info-mpv" class="hint" data-i18n="mpvHint" hidden>Spielt Ton und Bild; ohne mpv läuft nichts. Unter Linux kommt es aus der Paketverwaltung, unter Windows lädt die App es von GitHub.</p>
           <p id="mpv-missing" class="hint warn" hidden></p>
           <div class="tool">
             <div class="tool-head">
               <span class="tool-name">yt-dlp</span>
+              <span class="tag" data-i18n="toolOptional">optional</span>
               <span id="ytdlp-status" class="tool-status"></span>
               <button class="info" type="button" aria-expanded="false" aria-controls="info-ytdlp" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
             </div>
             <div class="tool-actions">
+              <button id="check-ytdlp" type="button" data-i18n="checkNow">Jetzt suchen</button>
               <button id="fetch-ytdlp" type="button" hidden></button>
+              <button id="own-ytdlp" type="button" data-i18n="toolOwn" data-i18n-title="toolOwnHint" title="Eine eigene Programmdatei statt der geladenen verwenden.">Eigene Datei …</button>
               <button id="remove-ytdlp" type="button" data-i18n="remove" hidden>Entfernen</button>
+              <span id="ytdlp-news" class="tool-news" role="status"></span>
             </div>
           </div>
-          <p id="info-ytdlp" class="hint" data-i18n="ytdlpHint" hidden>Nur nötig für Seiten von Videoportalen wie YouTube. Die Portale ändern sich oft; hilft eine Adresse nicht mehr, yt-dlp aktualisieren. Die App lädt die neueste Fassung von github.com/yt-dlp/yt-dlp in ihren Datenordner; sie gilt dann vor einer anderen, die installiert ist.</p>
+          <p id="info-ytdlp" class="hint" data-i18n="ytdlpHint" hidden>Nur für Videoseiten wie YouTube. Geht eine Adresse nicht mehr, hilft oft eine neuere Version.</p>
           <p id="ytdlp-missing" class="hint" data-i18n="ytdlpMissing" hidden>Ohne yt-dlp lassen sich Seiten von Videoportalen nicht öffnen. Dateien und direkte Streams gehen trotzdem.</p>
           <p id="tools-error" class="error-text" role="alert"></p>
         </section>
@@ -415,7 +418,7 @@
             <label class="check"><input id="log-problems" type="checkbox" /> <span data-i18n="logProblems">Nur Warnungen und Fehler</span></label>
             <button class="info" type="button" aria-expanded="false" aria-controls="info-log" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
           </div>
-          <p id="info-log" class="hint" data-i18n="logHint" hidden>Was die App, mpv und yt-dlp melden. Der Export ist eine Textdatei, auch mit den letzten Sitzungen. Zugangsdaten in Adressen und der Name des Benutzerordners werden vorher entfernt; Dateinamen und Adressen der Quellen stehen darin.</p>
+          <p id="info-log" class="hint" data-i18n="logHint" hidden>Meldungen der App, von mpv und yt-dlp. Der Export enthält Dateinamen und Adressen der Quellen, aber keine Zugangsdaten.</p>
           <ol id="log-list" class="log-list" tabindex="0" aria-labelledby="log-title"></ol>
           <div class="endpoint">
             <button id="log-export" type="button" data-i18n="logExport">Protokoll exportieren</button>
@@ -433,9 +436,9 @@
               <span id="app-version" class="tool-status"></span>
             </div>
             <div class="tool-actions">
+              <button id="check-update" type="button" data-i18n="checkNow">Jetzt suchen</button>
               <button id="install-update" class="primary" type="button" data-i18n="updateInstall" hidden>Installieren und neu starten</button>
               <button id="open-update" type="button" data-i18n="updateOpen" hidden>Zur Download-Seite</button>
-              <button id="check-update" type="button" data-i18n="checkNow">Jetzt suchen</button>
               <span id="update-status" class="tool-news" role="status"></span>
             </div>
             <progress id="update-progress" max="100" value="0" aria-labelledby="update-status" hidden></progress>
@@ -444,12 +447,12 @@
             <label class="check"><input id="check-updates" type="checkbox" /> <span data-i18n="checkUpdates">Beim Start nach einer neuen Version suchen</span></label>
             <button class="info" type="button" aria-expanded="false" aria-controls="info-updates" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
           </div>
-          <p id="info-updates" class="hint" data-i18n="checkUpdatesHint" hidden>Die App fragt bei GitHub nach der neuesten Version und zeigt einen Hinweis, wenn es eine gibt. Installiert wird erst auf Knopfdruck. Die App startet danach neu; was geladen ist, vorher speichern.</p>
+          <p id="info-updates" class="hint" data-i18n="checkUpdatesHint" hidden>Fragt bei GitHub nach, auch für mpv und yt-dlp. Installiert wird erst auf Knopfdruck.</p>
           <div class="setting-row">
             <label class="check"><input id="preview-updates" type="checkbox" /> <span data-i18n="previewUpdates">Auch Vorabversionen anbieten</span></label>
             <button class="info" type="button" aria-expanded="false" aria-controls="info-previews" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
           </div>
-          <p id="info-previews" class="hint" data-i18n="previewUpdatesHint" hidden>Vorabversionen (Beta) bringen Neues früher, sind aber noch nicht fertig getestet. Schaltest du das wieder aus, bleibt die installierte Version, bis eine neuere fertige erscheint.</p>
+          <p id="info-previews" class="hint" data-i18n="previewUpdatesHint" hidden>Vorabversionen (Snapshots, Beta) bringen Neues früher, sind aber nicht fertig getestet.</p>
         </section>
 
         <section class="panel setting" aria-labelledby="about-title">
@@ -508,7 +511,7 @@
 
     <dialog id="stream-dialog" aria-labelledby="stream-title">
       <form id="stream-form" class="dialog-form" novalidate>
-        <h2 id="stream-title" data-i18n="openStream">Stream öffnen</h2>
+        <h2 id="stream-title" data-i18n="poolAddStreams">Adressen hinzufügen</h2>
         <label id="stream-label" class="field-label" for="stream-addresses" data-i18n="address">Adresse</label>
         <!-- Several outputs at once use the text area, a single output the one-line field. -->
         <textarea id="stream-addresses" rows="4" placeholder="https://…/master.m3u8" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
@@ -525,13 +528,17 @@
 
     <template id="slot-template">
       <section class="th">
-        <!-- The bar at the left edge: move the output, make it the main one, remove it. -->
+        <!-- The bar at the left edge: move the output, make it the main one, keep it for browsers only, remove it. -->
         <div class="rail">
           <button class="move-slot rail-button" type="button" aria-label="Ausgabe verschieben" title="Ziehen, um die Ausgabe zu verschieben. Pfeiltasten: nach oben oder unten." data-i18n-label="moveOutput" data-i18n-title="moveOutputTitle" hidden>
             <svg class="icon icon-small" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
           </button>
           <button class="main-slot rail-button" type="button" aria-pressed="false" aria-label="Haupttonspur" title="Als Haupttonspur festlegen" data-i18n-label="mainTrack" disabled>
             <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+          </button>
+          <!-- Only while the remote control is on, or to switch it off again. -->
+          <button class="remote-only rail-button" type="button" aria-pressed="false" aria-label="Nur für Remote" title="Kein Ton am Rechner, nur in gekoppelten Browsern. Das Gerät bleibt gemerkt." data-i18n-label="remoteOnly" data-i18n-title="remoteOnlyHint" hidden>
+            <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="11" rx="1.5" /><path d="M9 19.5h6M12 16v3.5" /></svg>
           </button>
           <button class="remove-slot rail-button" type="button" aria-label="Ausgabe entfernen" title="Ausgabe entfernen" data-i18n-label="removeOutput" data-i18n-title="removeOutput" hidden>
             <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
@@ -547,6 +554,9 @@
           </div>
           <span class="tag linked" title="So viele Browser sind an diese Ausgabe gekoppelt." data-i18n-title="linkedHint" hidden></span>
         </div>
+
+        <!-- What it plays, out of the pool. -->
+        <select class="pool-select" aria-label="Aus dem Pool wählen …" title="Aus dem Pool wählen …" data-i18n-label="poolChoose" data-i18n-title="poolChoose" hidden></select>
 
         <div class="th-selects">
           <select class="track-select" aria-label="Tonspur" title="Tonspur" data-i18n-label="track" data-i18n-title="track" disabled>
@@ -589,19 +599,6 @@
                 <button type="button" class="start-reset mini-button" aria-label="Start zurücksetzen" title="Start zurücksetzen" data-i18n-label="startReset" data-i18n-title="startReset">
                   <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 1 0 2.2-5.1M4.5 4.5v3.8h3.8" /></svg>
                 </button>
-              </div>
-              <!-- Only while the remote control is on, or to switch it off again. -->
-              <label class="check remote-only" title="Kein Ton am Rechner, nur in gekoppelten Browsern. Das Gerät bleibt gemerkt." data-i18n-title="remoteOnlyHint" hidden>
-                <input type="checkbox" /> <span data-i18n="remoteOnly">Nur für Remote</span>
-              </label>
-              <p class="slot-source">
-                <span class="file-name slot-file" data-i18n="noSource">Keine Quelle geladen</span>
-                <span class="tag slot-stream" hidden>Stream</span>
-              </p>
-              <select class="pool-select" aria-label="Aus dem Pool wählen …" data-i18n-label="poolChoose" hidden></select>
-              <div class="file-row">
-                <button class="choose-file" type="button" data-i18n="chooseFile" disabled>Datei wählen</button>
-                <button class="choose-stream" type="button" data-i18n="streamAddress" disabled>Stream-Adresse</button>
               </div>
             </div>
           </details>

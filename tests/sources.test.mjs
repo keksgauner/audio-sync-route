@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  freeOutput,
   MAX_OUTPUTS,
   MIN_OUTPUTS,
   compareNames,
@@ -206,12 +205,4 @@ test('progressText', () => {
 test('droppedText', () => {
   assert.equal(droppedText(1), 'Es sind höchstens 8 Ausgaben möglich. Geöffnet werden die ersten 8. Eine weitere Quelle wurde ausgelassen.');
   assert.equal(droppedText(3), 'Es sind höchstens 8 Ausgaben möglich. Geöffnet werden die ersten 8. 3 weitere Quellen wurden ausgelassen.');
-});
-
-test('freeOutput: the empty main output first, then the first empty one', () => {
-  assert.equal(freeOutput([false, false], 0), 0);
-  assert.equal(freeOutput([false, false], 1), 1);
-  assert.equal(freeOutput([true, false, false], 0), 1);
-  assert.equal(freeOutput([false, true], 1), 0);
-  assert.equal(freeOutput([true, true], 0), null);
 });

@@ -19,7 +19,6 @@ import {
   MAX_OUTPUTS,
   MIN_OUTPUTS,
   droppedText,
-  freeOutput,
   limitSources,
   planLoads,
   planOutputs,
@@ -30,7 +29,7 @@ import { getLanguage, isLanguage, locale, setLanguage, t, translatePage, type La
 import { SPEEDS, heightChoices, pictureSource } from './listen.ts';
 import { createBrowserPicture, pictureViewText } from './browser-picture.ts';
 import { linkPictureWindow } from './picture-link.ts';
-import { updateTexts } from './updates.ts';
+import { toolNewsText, updateTexts } from './updates.ts';
 import { createListening } from './listening.ts';
 import { createLogView } from './log-view.ts';
 import { createPool, currentChoice, parseChoice, poolChoices, type DropTarget, type PoolPick } from './pool.ts';
@@ -62,7 +61,7 @@ import {
   type Layout,
   type TimeRange,
 } from './timeline.ts';
-import type { AppInfo, OutputDevice, PlayerState, RemoteInfo, SlotState, Tools, Update } from './types.ts';
+import type { AppInfo, OutputDevice, PlayerState, RemoteInfo, SlotState, Tools, ToolsNews, Update } from './types.ts';
 import { columnHeights, decodePeaks, visiblePart } from './waveform.ts';
 
 const POLL_MS = 250;
@@ -275,7 +274,6 @@ const saveSetupButton = $<HTMLButtonElement>('#save-setup');
 const loadSetupButton = $<HTMLButtonElement>('#load-setup');
 /** Timer that takes the green light off the save button again. */
 let savedTimer: number | undefined;
-const showVideoInput = $<HTMLInputElement>('#show-video');
 const languageSetting = $('#language-setting');
 setUpTheme($<HTMLSelectElement>('#theme'));
 const languageInput = $<HTMLSelectElement>('#language');
@@ -285,8 +283,6 @@ const allowControlInput = $<HTMLInputElement>('#allow-control');
 const allowUploadInput = $<HTMLInputElement>('#allow-upload');
 const poolPanel = $('#pool-panel');
 const poolEmpty = $('#pool-empty');
-const poolFilesButton = $<HTMLButtonElement>('#pool-files');
-const poolStreamsButton = $<HTMLButtonElement>('#pool-streams');
 const poolUploadButton = $<HTMLButtonElement>('#pool-upload');
 const uploadFiles = $<HTMLInputElement>('#pool-upload-files');
 const uploadBox = $('#upload');
@@ -348,11 +344,20 @@ const toolsSetting = $('#tools-setting');
 const mpvStatus = $('#mpv-status');
 const mpvMissing = $('#mpv-missing');
 const fetchMpvButton = $<HTMLButtonElement>('#fetch-mpv');
+const removeMpvButton = $<HTMLButtonElement>('#remove-mpv');
+const ownMpvButton = $<HTMLButtonElement>('#own-mpv');
+const ownYtdlpButton = $<HTMLButtonElement>('#own-ytdlp');
 const ytdlpStatus = $('#ytdlp-status');
 const ytdlpMissing = $('#ytdlp-missing');
 const fetchYtdlpButton = $<HTMLButtonElement>('#fetch-ytdlp');
 const removeYtdlpButton = $<HTMLButtonElement>('#remove-ytdlp');
 const toolsError = $('#tools-error');
+const mpvNews = $('#mpv-news');
+const ytdlpNews = $('#ytdlp-news');
+const checkToolButtons = [$<HTMLButtonElement>('#check-mpv'), $<HTMLButtonElement>('#check-ytdlp')];
+/** What the last look for newer programs found; null before one. */
+let toolsNews: ToolsNews | null = null;
+let toolsLooking = false;
 /** Null until the programs have been looked for. */
 let tools: Tools | null = null;
 /** Which program is being fetched right now. */
@@ -414,6 +419,10 @@ const CONTROL_KEY = 'audiosyncroute.control';
 const controlBar = $('#control-bar');
 const controlText = $('#control-text');
 const controlToggle = $<HTMLButtonElement>('#control-toggle');
+const listenPanel = $('#listen-panel');
+const listenFold = $<HTMLDetailsElement>('#listen-fold');
+const listenRow = $('#listen-panel .listen-row');
+listenFold.addEventListener('toggle', () => render());
 let controlTaken = ((): boolean => {
   try {
     return sessionStorage.getItem(CONTROL_KEY) === 'yes';
@@ -440,13 +449,18 @@ controlToggle.addEventListener('click', () => {
 /** Tells who steers, and keeps the controls out of reach of a browser that does not. */
 function renderControl(current: PlayerState | null): void {
   if (backend.isDesktop) return;
-  controlBar.hidden = current === null;
   const allowed = current?.allowControl === true;
   const active = controlling();
-  setText(controlText, t(!allowed ? 'controlLocked' : active ? 'controlOn' : 'controlOff'));
+  // Who steers is told by the button and its colour; words only where there is no button.
+  setText(controlText, allowed ? '' : t('controlLocked'));
   controlToggle.hidden = !allowed;
   setText(controlToggle, t(active ? 'controlGive' : 'controlTake'));
+  setAttr(controlToggle, 'title', t(active ? 'controlOn' : 'controlOff'));
   setAttr(controlToggle, 'aria-pressed', String(active));
+  // Beside the button that links this device, while that one is in view.
+  const home = !listenPanel.hidden && listenFold.open ? listenRow : controlBar;
+  if (controlToggle.parentElement !== home) home.append(controlToggle);
+  controlBar.hidden = current === null || (allowed && home !== controlBar);
   const controls = [sourcePanel, poolPanel, ruler, addSlotButton, downloadCancel, ...transportBar.querySelectorAll<HTMLElement>('button, input, select')];
   for (const view of slotViews) controls.push(view.header, view.lane);
   for (const el of controls) if (el.inert === active) el.inert = !active;
@@ -561,19 +575,6 @@ function load(slot: SlotIndex, source: string): Promise<boolean> {
   return run(() => backend.loadFile(slot, source), true);
 }
 
-/** Loads one source (a file path or a stream address) into one output. */
-async function loadInto(slot: SlotIndex, source: string | null): Promise<void> {
-  if (source === null || sourcesBusy()) return;
-  progress = t('loadingOutput', { name: outputLabel(slot) });
-  render();
-  try {
-    await load(slot, source);
-  } finally {
-    progress = null;
-    render();
-  }
-}
-
 /**
  * Opens the chosen sources. One source goes to all outputs there are. Several
  * go to one output each: outputs are first added or removed until there is
@@ -604,23 +605,6 @@ async function openSources(chosen: string[] | null): Promise<void> {
     progress = null;
     render();
   }
-}
-
-/** Loads one file into a free output, adding one if all are in use. The others keep what they play. */
-async function openInFreeOutput(source: string): Promise<void> {
-  if (state === null || sourcesBusy()) return;
-  sourceNotice = null;
-  let slot = freeOutput(state.slots.map((output) => output.path !== null), state.master);
-  if (slot === null) {
-    if (state.slots.length >= MAX_OUTPUTS) {
-      sourceNotice = t('noFreeOutput', { max: MAX_OUTPUTS });
-      render();
-      return;
-    }
-    slot = state.slots.length;
-    if (!(await changeSlots(() => backend.addSlot(true)))) return;
-  }
-  await loadInto(slot, source);
 }
 
 // ---- The pool ----
@@ -671,11 +655,12 @@ const pool = createPool($<HTMLUListElement>('#pool-list'), {
   bottom: () => transportBar.getBoundingClientRect().top,
 });
 
-function addToPool(sources: string[] | null): void {
-  if (sources !== null && sources.length > 0) void run(() => backend.addToPool(sources));
+/** Adds sources to the pool. While no output plays anything they are opened right away. */
+function addSources(sources: string[] | null): void {
+  if (sources === null || sources.length === 0 || state === null) return;
+  if (state.slots.every((slot) => slot.path === null)) void openSources(sources);
+  else void run(() => backend.addToPool(sources));
 }
-poolFilesButton.addEventListener('click', () => void ask(backend.pickFiles).then(addToPool));
-poolStreamsButton.addEventListener('click', () => void ask(streamDialog.askPool).then(addToPool));
 
 /** The file being sent from this browser; null while none is. */
 let upload: { name: string; percent: number; abort: AbortController } | null = null;
@@ -730,14 +715,13 @@ function renderUpload(): void {
 
 function renderPool(current: PlayerState): void {
   poolEmpty.hidden = current.pool.length > 0;
-  poolFilesButton.disabled = poolStreamsButton.disabled = picking;
   poolUploadButton.hidden = backend.isDesktop || !current.allowUpload;
   renderUpload();
   pool.render(current.pool, current.slots, getLanguage());
 }
 
 if (backend.isDesktop) {
-  backend.onFilesDropped((inside) => poolPanel.classList.toggle('drop', inside), addToPool);
+  backend.onFilesDropped((inside) => poolPanel.classList.toggle('drop', inside), addSources);
 } else {
   const hasFiles = (event: DragEvent): boolean => event.dataTransfer?.types.includes('Files') === true;
   window.addEventListener('dragover', (event) => {
@@ -1116,11 +1100,7 @@ interface SlotView {
   /** Timer that takes the green light off the test tone button again. */
   testTimer: number | undefined;
   refreshDevicesButton: HTMLButtonElement;
-  fileName: HTMLElement;
-  streamTag: HTMLElement;
   poolSelect: HTMLSelectElement;
-  chooseFileButton: HTMLButtonElement;
-  chooseStreamButton: HTMLButtonElement;
   nameInput: HTMLInputElement;
   /** Hidden while the output has no source. */
   clearFileButton: HTMLButtonElement;
@@ -1139,8 +1119,9 @@ interface SlotView {
   driftText: HTMLElement;
   /** How many browsers are linked to the output; hidden while there are none. */
   linkedTag: HTMLElement;
-  remoteOnlyRow: HTMLElement;
-  remoteOnlyInput: HTMLInputElement;
+  remoteOnlyButton: HTMLButtonElement;
+  /** Only the delayed start is in there, which the main output has none of. */
+  more: HTMLElement;
   clip: HTMLElement;
   clipLock: SVGElement;
   /** The waveform behind the clip's label. */
@@ -1382,8 +1363,6 @@ function buildSlot(index: SlotIndex): SlotView {
   const deviceSelect = $<HTMLSelectElement>('.device-select', header);
   const volume = $<HTMLInputElement>('.volume', header);
   const testButton = $<HTMLButtonElement>('.test', header);
-  const chooseFileButton = $<HTMLButtonElement>('.choose-file', header);
-  const chooseStreamButton = $<HTMLButtonElement>('.choose-stream', header);
   const muteButton = $<HTMLButtonElement>('.mute', header);
   const clip = $('.clip', lane);
   trackSelect.id = id('track');
@@ -1410,11 +1389,7 @@ function buildSlot(index: SlotIndex): SlotView {
     testStatus: $('.test-status', header),
     testTimer: undefined,
     refreshDevicesButton: $<HTMLButtonElement>('.refresh-devices', header),
-    fileName: $('.slot-file', header),
-    streamTag: $('.slot-stream', header),
     poolSelect: $<HTMLSelectElement>('.pool-select', header),
-    chooseFileButton,
-    chooseStreamButton,
     nameInput,
     clearFileButton,
     removeSlotButton,
@@ -1428,8 +1403,8 @@ function buildSlot(index: SlotIndex): SlotView {
     startInput,
     driftText: $('.drift', header),
     linkedTag: $('.linked', header),
-    remoteOnlyRow: $('.remote-only', header),
-    remoteOnlyInput: $<HTMLInputElement>('.remote-only input', header),
+    remoteOnlyButton: $<HTMLButtonElement>('.remote-only', header),
+    more: $('.more', header),
     clip,
     clipLock: $<SVGElement>('.clip-lock', clip),
     wave: $<HTMLCanvasElement>('.clip-wave', clip),
@@ -1464,20 +1439,12 @@ function buildSlot(index: SlotIndex): SlotView {
   });
 
   testButton.addEventListener('click', () => void playTestTone(view));
-  view.remoteOnlyInput.addEventListener('change', () => {
+  view.remoteOnlyButton.addEventListener('click', () => {
     clearTestStatus(view);
-    const remoteOnly = view.remoteOnlyInput.checked;
+    const remoteOnly = view.remoteOnlyButton.getAttribute('aria-pressed') !== 'true';
     void run(() => backend.setRemoteOnly(index, remoteOnly));
   });
   view.refreshDevicesButton.addEventListener('click', () => void refreshDevices());
-  chooseFileButton.addEventListener('click', () => {
-    void ask(backend.pickFile).then((path) => loadInto(index, path));
-  });
-  chooseStreamButton.addEventListener('click', () => {
-    const slot = state?.slots[index];
-    const current = slot?.isStream ? (slot.path ?? '') : '';
-    void ask(() => streamDialog.askOne(t('streamAddressFor', { name: outputLabel(index) }), current)).then((address) => loadInto(index, address));
-  });
   view.poolSelect.addEventListener('change', () => {
     const pick = parseChoice(view.poolSelect.value);
     if (pick !== null) void assignPick(pick, index);
@@ -1649,9 +1616,9 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
   view.deviceSelect.disabled = slot.remoteOnly;
   // A browser that shows this page is the remote control; the window asks whether it is on.
   const remoteOn = !backend.isDesktop || remote?.enabled === true;
-  view.remoteOnlyRow.hidden = !remoteOn && !slot.remoteOnly;
-  // A poll must not flip the box back while the change is on its way.
-  if (pendingCommands === 0) view.remoteOnlyInput.checked = slot.remoteOnly;
+  view.remoteOnlyButton.hidden = !remoteOn && !slot.remoteOnly;
+  setAttr(view.remoteOnlyButton, 'aria-pressed', String(slot.remoteOnly));
+  view.remoteOnlyButton.disabled = sourcesBusy();
   view.linkedTag.hidden = slot.linked === 0;
   setText(view.linkedTag, t('linked', { count: slot.linked }));
   // Without a device there is nothing to test.
@@ -1659,16 +1626,11 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
   view.refreshDevicesButton.disabled = refreshingDevices;
 
   const busy = sourcesBusy();
-  setText(view.fileName, sourceLabel(slot));
-  view.fileName.title = slot.path ?? '';
-  view.streamTag.hidden = !(slot.path !== null && slot.isStream);
   const choice = currentChoice(current.pool, slot);
   const choices = poolChoices(current.pool, trackLabel);
   view.poolSelect.hidden = choices.length === 0;
   syncSelect(view.poolSelect, choice === '' ? [{ value: '', label: t('poolChoose') }, ...choices] : choices, choice, force);
   view.poolSelect.disabled = busy;
-  view.chooseFileButton.disabled = busy;
-  view.chooseStreamButton.disabled = busy;
   syncWaveform(view, slot);
 
   const main = current.master === view.index;
@@ -1689,6 +1651,7 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
   setAttr(view.mainButton, 'title', main ? t('clockHint') : t('makeMain'));
   view.mainButton.disabled = busy;
   view.startRow.hidden = main;
+  view.more.hidden = main;
   view.driftText.hidden = main;
 
   const volume = Math.round(slot.volume);
@@ -2011,14 +1974,23 @@ function renderTools(): void {
   const noMpv = tools !== null && tools.mpv.version === null;
   mpvMissing.hidden = !noMpv;
   if (noMpv) setText(mpvMissing, t(tools?.mpvFetchable ? 'mpvMissingFetch' : 'mpvMissingInstall'));
-  // A fetched program is offered anew, one from elsewhere is left to whoever installed it.
-  fetchMpvButton.hidden = !(tools?.mpvFetchable && (noMpv || tools.mpvFetched));
-  setText(fetchMpvButton, t(tools?.mpvFetched ? 'update' : 'download'));
-  ytdlpMissing.hidden = !(tools !== null && tools.ytdlp.version === null);
-  fetchYtdlpButton.hidden = !tools?.ytdlpFetchable;
+  // A program is only fetched anew once a look has found a newer one; one from elsewhere is left to whoever installed it.
+  fetchMpvButton.hidden = !(tools?.mpvFetchable && (noMpv || (tools.mpvFetched && toolsNews?.mpv?.newer === true)));
+  setText(fetchMpvButton, t(noMpv ? 'download' : 'update'));
+  const noYtdlp = tools !== null && tools.ytdlp.version === null;
+  ytdlpMissing.hidden = !noYtdlp;
+  fetchYtdlpButton.hidden = !(tools?.ytdlpFetchable && (noYtdlp || toolsNews?.ytdlp?.newer === true));
   setText(fetchYtdlpButton, t(tools?.ytdlpFetched ? 'update' : 'download'));
   removeYtdlpButton.hidden = !tools?.ytdlpFetched;
-  fetchMpvButton.disabled = fetchYtdlpButton.disabled = removeYtdlpButton.disabled = busy;
+  removeMpvButton.hidden = !tools?.mpvFetched;
+  ownMpvButton.hidden = !tools?.mpvFetchable;
+  ownMpvButton.disabled = ownYtdlpButton.disabled = busy;
+  fetchMpvButton.disabled = removeMpvButton.disabled = fetchYtdlpButton.disabled = removeYtdlpButton.disabled = busy;
+  setText(mpvNews, toolNewsText(toolsNews?.mpv, toolsLooking, tools?.mpvFetchable ? 'build' : 'package'));
+  setText(ytdlpNews, toolNewsText(toolsNews?.ytdlp, toolsLooking, 'app'));
+  mpvNews.classList.toggle('news', !toolsLooking && toolsNews?.mpv?.newer === true);
+  ytdlpNews.classList.toggle('news', !toolsLooking && toolsNews?.ytdlp?.newer === true);
+  for (const button of checkToolButtons) button.disabled = busy || toolsLooking || tools === null;
   renderBanner();
 }
 
@@ -2032,6 +2004,25 @@ async function changeTools(name: 'mpv' | 'ytdlp' | null, request: () => Promise<
     setText(toolsError, errorMessage(error));
   }
   fetching = null;
+  // What was found before is about the programs as they were.
+  const looked = toolsNews !== null;
+  toolsNews = null;
+  renderTools();
+  if (name !== null && looked) void lookForTools(true);
+}
+
+/** Asks for the newest programs. `quiet`: at the start, where no connection is nothing to report. */
+async function lookForTools(quiet: boolean): Promise<void> {
+  if (toolsLooking) return;
+  toolsLooking = true;
+  if (!quiet) setText(toolsError, '');
+  renderTools();
+  try {
+    toolsNews = await backend.checkTools();
+  } catch (error) {
+    if (!quiet) setText(toolsError, errorMessage(error));
+  }
+  toolsLooking = false;
   renderTools();
 }
 
@@ -2125,6 +2116,7 @@ if (pictureLink !== null) {
     else if (!pictureLink.open()) reportError(new Error(t('pictureWindowBlocked')));
   });
   hidePictureButton.addEventListener('click', () => {
+    if (backend.isDesktop) return;
     pictureHidden = !pictureHidden;
     try {
       localStorage.setItem(PICTURE_HIDDEN_KEY, String(pictureHidden));
@@ -2262,9 +2254,11 @@ function renderSource(current: PlayerState | null): void {
   pictureBox.classList.toggle('detached', tilesInside || browserView === 'unplayable' || browserView === 'fetching' || browserView === 'failed');
   const forBrowser = !backend.isDesktop && pictureSource(current) !== null;
   detachButton.hidden = backend.isDesktop ? !pictureEmbedded || pictureBox.hidden : !inBrowserWindow && !(canDetachInBrowser && forBrowser);
-  hidePictureButton.hidden = !forBrowser || inBrowserWindow;
-  setAttr(hidePictureButton, 'aria-pressed', String(pictureHidden));
-  const hideLabel = pictureHidden ? t('unhidePicture') : t('hidePicture');
+  // In the window the eye is the setting itself, in a browser it is this device's own choice.
+  const hidden = backend.isDesktop ? current?.showVideo === false : pictureHidden;
+  hidePictureButton.hidden = backend.isDesktop ? !pictureEmbedded || current === null : !forBrowser || inBrowserWindow;
+  setAttr(hidePictureButton, 'aria-pressed', String(hidden));
+  const hideLabel = backend.isDesktop ? t(hidden ? 'unhidePictureAll' : 'hidePictureAll') : t(hidden ? 'unhidePicture' : 'hidePicture');
   setAttr(hidePictureButton, 'aria-label', hideLabel);
   setAttr(hidePictureButton, 'title', hideLabel);
   setAttr(detachButton, 'aria-pressed', String(pictureDetached || inBrowserWindow));
@@ -2279,8 +2273,6 @@ function renderSource(current: PlayerState | null): void {
     pictureNote,
     browserView !== 'none' ? pictureViewText(browserView) : pictureDetached ? t('pictureElsewhere') : master?.hasVideo === true ? '' : master?.path == null ? t('pictureHere') : t('noPicture'),
   );
-  showVideoInput.disabled = current === null;
-  if (current !== null && !showVideoPending) showVideoInput.checked = current.showVideo;
   showWaveformInput.disabled = current === null;
   if (current !== null && !showWaveformPending) showWaveformInput.checked = current.showWaveform;
   allowListeningInput.disabled = current === null;
@@ -2405,8 +2397,9 @@ resetButton.addEventListener('click', () => {
 
 /** A change of the picture setting is on its way; polls must not flip the box back meanwhile. */
 let showVideoPending = false;
-showVideoInput.addEventListener('change', () => {
-  const show = showVideoInput.checked;
+if (backend.isDesktop) hidePictureButton.addEventListener('click', () => {
+  if (state === null || showVideoPending) return;
+  const show = !state.showVideo;
   showVideoPending = true;
   // Switched off, a window without a picture would be left over.
   if (!show && pictureDetached) void backend.setPictureDetached(false).catch(reportError);
@@ -2532,15 +2525,20 @@ const PICTURE_MIN_VISIBLE = 48;
 /**
  * The picture is not part of the page: the app lays a window of its own over
  * the box that keeps its place. That window covers everything, so it must go
- * while a menu or dialog is open, and must not reach under the transport bar.
+ * while a dialog is open or a menu drops down over it, and must not reach under
+ * the transport bar.
  */
 function pictureRect(): backend.PictureRect {
   const none = { x: 0, y: 0, width: 0, height: 0, clipTop: 0, clipBottom: 0 };
-  if (pictureDetached || pictureBox.hidden || shownView !== 'playback' || openMenu.open || setupMenu.open) return none;
+  if (pictureDetached || pictureBox.hidden || shownView !== 'playback') return none;
   // Without a picture the box shows its note; the picture window would only cover it in black.
   if (mainSlot(state)?.hasVideo !== true) return none;
   if (document.querySelector('dialog[open]') !== null) return none;
   const box = pictureBox.getBoundingClientRect();
+  for (const menu of [openMenu, setupMenu]) {
+    const ways = menu.open ? menu.querySelector('.ways')?.getBoundingClientRect() : undefined;
+    if (ways && ways.left < box.right && ways.right > box.left && ways.top < box.bottom && ways.bottom > box.top) return none;
+  }
   // Scrolled partly out of view, the picture is cut off, not squeezed.
   const lowest = Math.min(transportBar.getBoundingClientRect().top - 6, window.innerHeight);
   const clipTop = Math.max(0, Math.round(-box.top));
@@ -2570,21 +2568,17 @@ function followPicture(): void {
   requestAnimationFrame(followPicture);
 }
 
-// Way 1: one film, every output plays one of its audio tracks.
+// One film, every output plays one of its audio tracks.
 openFilmButton.addEventListener('click', () => {
   void ask(backend.pickFile).then((path) => openSources(path === null ? null : [path]));
 });
 
-// Way 2: several audio files, one per output, in the order of their names. A single one is added to the rest.
+// Files and addresses go into the pool, in the order of their names or as entered.
 openFilesButton.addEventListener('click', () => {
-  void ask(backend.pickFiles).then((paths) =>
-    paths?.length === 1 ? openInFreeOutput(paths[0]) : openSources(paths === null ? null : sortByFileName(paths)),
-  );
+  void ask(backend.pickFiles).then((paths) => addSources(paths === null ? null : sortByFileName(paths)));
 });
-
-// Way 3: stream addresses, one for all outputs or one per output, in the order entered.
 openStreamButton.addEventListener('click', () => {
-  void ask(streamDialog.askMany).then(openSources);
+  void ask(streamDialog.askPool).then(addSources);
 });
 
 // The new output starts with the source of the main output, which may be a slow stream.
@@ -2685,11 +2679,21 @@ if (backend.isDesktop) {
   void changeTools(null, backend.getTools);
   fetchMpvButton.addEventListener('click', () => void changeTools('mpv', backend.fetchMpv));
   fetchYtdlpButton.addEventListener('click', () => void changeTools('ytdlp', backend.fetchYtdlp));
+  for (const [button, name] of [[ownMpvButton, 'mpv'], [ownYtdlpButton, 'ytdlp']] as const) {
+    button.addEventListener('click', () => {
+      void backend.pickProgram().then((path) => (path === null ? undefined : changeTools(name, () => backend.ownTool(name, path))));
+    });
+  }
+  removeMpvButton.addEventListener('click', () => void changeTools(null, backend.removeMpv));
   removeYtdlpButton.addEventListener('click', () => void changeTools(null, backend.removeYtdlp));
+  for (const button of checkToolButtons) button.addEventListener('click', () => void lookForTools(false));
   void backend.getAppInfo().then((info) => {
     appInfo = info;
     renderUpdate();
-    if (info.checkUpdates) void lookForUpdate(true);
+    if (info.checkUpdates) {
+      void lookForUpdate(true);
+      void lookForTools(true);
+    }
   }, reportError);
   // The box goes back to what is saved.
   const settingFailed = (error: unknown): void => {
