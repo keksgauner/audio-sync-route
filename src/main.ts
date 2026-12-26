@@ -161,7 +161,13 @@ function syncSelect(select: HTMLSelectElement, options: DeviceOption[], value: s
   let rebuilt = false;
   if (optionSignatures.get(select) !== signature) {
     optionSignatures.set(select, signature);
-    select.replaceChildren(...options.map((option) => new Option(option.label, option.value)));
+    select.replaceChildren(
+      ...options.map((option) => {
+        const element = new Option(option.label, option.value);
+        element.disabled = option.disabled === true;
+        return element;
+      }),
+    );
     rebuilt = true;
   }
   if ((rebuilt || force || document.activeElement !== select) && select.value !== value) select.value = value;
@@ -1636,7 +1642,10 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
 
   const inUse = current.slots.map((other) => other.device);
   if (slot.remoteOnly) syncSelect(view.deviceSelect, [{ value: slot.device, label: t('remoteOnly') }], slot.device, true);
-  else syncSelect(view.deviceSelect, deviceOptions(devices, inUse, slot.device), slot.device, force);
+  else {
+    const taken = current.slots.filter((other) => other !== slot && !other.remoteOnly).map((other) => other.device);
+    syncSelect(view.deviceSelect, deviceOptions(devices, inUse, slot.device, taken), slot.device, force);
+  }
   view.deviceSelect.disabled = slot.remoteOnly;
   // A browser that shows this page is the remote control; the window asks whether it is on.
   const remoteOn = !backend.isDesktop || remote?.enabled === true;

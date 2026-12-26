@@ -50,6 +50,8 @@ pub enum AppError {
     UnsupportedStream(String),
     #[error("Tonspur {0} gibt es in dieser Quelle nicht.")]
     BadTrack(i64),
+    #[error("Dieses Gerät spielt schon Ausgabe {0}. Jedes Gerät gehört zu einer Ausgabe.")]
+    DeviceTaken(usize),
     #[error("Für die Haupttonspur ist noch nichts geladen.")]
     NothingLoaded,
     #[error("Unbekannte Ausgabe: {0}")]
@@ -139,6 +141,9 @@ impl AppError {
                 "Addresses with “{scheme}://” are not opened. Possible are http, https, rtsp, rtmp, srt, udp, rtp and mms."
             ),
             Self::BadTrack(track) => format!("This source has no audio track {track}."),
+            Self::DeviceTaken(output) => format!(
+                "This device already plays output {output}. Each device belongs to one output."
+            ),
             Self::BadLogin => {
                 "Please enter a user name without a colon and a password, 256 characters at most."
                     .to_string()

@@ -206,6 +206,7 @@ export const TEXTS = {
   device: ['Ausgabegerät', 'Output device'],
   noDevice: ['Kein Ton am Rechner', 'No sound on the computer'],
   systemDefault: ['Systemstandard', 'System default'],
+  deviceTaken: ['{name} (vergeben)', '{name} (taken)'],
   deviceUnavailable: ['{name} (nicht verfügbar)', '{name} (not available)'],
   remoteOnly: ['Nur für Remote', 'Remote only'],
   remoteOnlyHint: [

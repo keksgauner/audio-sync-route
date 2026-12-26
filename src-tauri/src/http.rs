@@ -1808,6 +1808,39 @@ mod tests {
     }
 
     #[test]
+    fn each_device_belongs_to_one_output() {
+        let player = player();
+        // The first output plays on the system's default.
+        let (status, error) = call(&player, "PATCH", "/api/slots/1", r#"{"device":"auto"}"#);
+        assert_eq!(status, 422);
+        assert!(error["error"].as_str().unwrap().contains("Ausgabe 1"));
+        call(&player, "POST", "/api/slots", "");
+        call(&player, "PATCH", "/api/slots/1", r#"{"device":"alsa/x"}"#);
+        assert_eq!(
+            call(&player, "PATCH", "/api/slots/2", r#"{"device":"alsa/x"}"#).0,
+            422
+        );
+        // Its own again, and none at all as often as wanted.
+        assert_eq!(
+            call(&player, "PATCH", "/api/slots/1", r#"{"device":"alsa/x"}"#).0,
+            200
+        );
+        assert_eq!(
+            call(&player, "PATCH", "/api/slots/2", r#"{"device":"none"}"#).0,
+            200
+        );
+        // Heard in browsers only, an output leaves its device to the others.
+        call(&player, "PATCH", "/api/slots/1", r#"{"remoteOnly":true}"#);
+        assert_eq!(
+            call(&player, "PATCH", "/api/slots/2", r#"{"device":"alsa/x"}"#).0,
+            200
+        );
+        let (_, state) = call(&player, "PATCH", "/api/slots/1", r#"{"remoteOnly":false}"#);
+        assert_eq!(state["slots"][1]["device"], "none");
+        assert_eq!(state["slots"][2]["device"], "alsa/x");
+    }
+
+    #[test]
     fn remote_only_keeps_the_device_for_later() {
         let player = player();
         let path = "/api/slots/1";

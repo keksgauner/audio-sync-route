@@ -63,6 +63,11 @@ test('the helpers speak English once switched', () => {
     assert.equal(trackLabel({ id: 4, lang: null, title: null, codec: null, channels: null }, 3), 'Track 4');
     assert.equal(deviceLabel({ name: 'auto', description: 'Autoselect device', preferred: true }), 'System default');
     assert.equal(deviceOptions([], [], 'alsa/weg').at(-1).label, 'alsa/weg (not available)');
+    // What another output plays on cannot be chosen; no device and its own can.
+    const taken = deviceOptions([], ['auto', 'none'], 'none', ['auto', 'none']);
+    assert.deepEqual(taken.map((option) => option.disabled === true), [false, true]);
+    assert.ok(taken[1].label.endsWith(' (taken)'));
+    assert.ok(deviceOptions([], ['auto'], 'auto', ['auto']).every((option) => option.disabled !== true));
     assert.equal(formatMs(0.44), '0.4 ms');
     assert.equal(formatMs(-12.34), '-12.3 ms');
     assert.equal(formatStart(120), '0.120 s');

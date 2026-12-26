@@ -234,6 +234,8 @@ and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files
 - `device`: device name from `/api/devices`; `auto` is the system default, `none` means: no
   sound on the computer. The output then runs along silently in time, for example for a browser that
   listens in. Every output except the first starts this way.
+  Each device belongs to one output: 422 if another output plays on it. An output that
+  is `remoteOnly` leaves its device to the others and has none if it was taken meanwhile.
 
 ## Example
 

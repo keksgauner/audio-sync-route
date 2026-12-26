@@ -42,6 +42,8 @@ Files and addresses gather in the pool above the outputs, each once, with its au
   it cannot be opened.
 - Devices: every sound device of the computer, the system default, or "No sound on the
   computer". Output 1 starts on the system default, the others without sound.
+- Each device belongs to one output: what another output plays on is greyed out in the
+  list. "No sound on the computer" can be chosen as often as wanted.
 - Volumes start at 60 %, so that one output can be made louder than the others.
 - The main track sets the clock and shows the picture. The others follow it and are
   corrected all the time; each shows how far it currently is from its place.

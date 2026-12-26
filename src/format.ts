@@ -149,20 +149,26 @@ export function visibleDevices(devices: OutputDevice[], selected: string[]): Out
 export interface DeviceOption {
   value: string;
   label: string;
+  /** Cannot be chosen, here: another output plays on it. */
+  disabled?: boolean;
 }
 
 /**
  * Options of the device select of one output: no device first, then the system
  * default and the visible devices. `current` is the device of this output; if it is no
  * longer in the list (unplugged) it still gets an option, so the select can
- * show what the backend reports. `selected` are the devices of all outputs.
+ * show what the backend reports. `selected` are the devices of all outputs, `taken`
+ * those the other outputs play on: each device belongs to one output.
  */
-export function deviceOptions(devices: OutputDevice[], selected: string[], current: string): DeviceOption[] {
+export function deviceOptions(devices: OutputDevice[], selected: string[], current: string, taken: string[] = []): DeviceOption[] {
   const auto = devices.find((device) => device.name === AUTO_DEVICE) ?? { name: AUTO_DEVICE, description: '', preferred: true };
   const others = visibleDevices(devices, selected).filter((device) => device.name !== AUTO_DEVICE);
   const options = [
     { value: NO_DEVICE, label: t('noDevice') },
-    ...[auto, ...others].map((device) => ({ value: device.name, label: deviceLabel(device) })),
+    ...[auto, ...others].map((device) => {
+      const label = deviceLabel(device);
+      return taken.includes(device.name) && device.name !== current ? { value: device.name, label: t('deviceTaken', { name: label }), disabled: true } : { value: device.name, label };
+    }),
   ];
   if (!options.some((option) => option.value === current)) {
     options.push({ value: current, label: t('deviceUnavailable', { name: current }) });

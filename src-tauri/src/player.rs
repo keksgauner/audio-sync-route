@@ -495,6 +495,18 @@ struct Inner {
     notice: Option<String>,
 }
 
+/// The output that plays on `device`, other than `except`. No device and
+/// outputs heard in browsers only take none.
+fn device_user(slots: &[Slot], device: &str, except: usize) -> Option<usize> {
+    if device == NO_DEVICE {
+        return None;
+    }
+    slots
+        .iter()
+        .enumerate()
+        .position(|(index, slot)| index != except && !slot.remote_only && slot.device == device)
+}
+
 fn set_speed(mpv: &mut Mpv, current: &mut f64, speed: f64) -> Result<()> {
     if (*current - speed).abs() > 1e-6 {
         mpv.set("speed", speed)?;
@@ -1680,6 +1692,10 @@ impl Player {
     pub fn set_device(&self, slot: usize, device: &str) -> Result<PlayerState> {
         self.with(|inner| {
             inner.check_slot(slot)?;
+            // Two tracks on one device would only be heard mixed.
+            if let Some(other) = device_user(&inner.slots, device, slot) {
+                return Err(AppError::DeviceTaken(other + 1));
+            }
             let slot = &mut inner.slots[slot];
             if !slot.remote_only
                 && let Some(mpv) = slot.mpv.as_mut()
@@ -1696,6 +1712,11 @@ impl Player {
     pub fn set_remote_only(&self, slot: usize, remote_only: bool) -> Result<PlayerState> {
         self.with(|inner| {
             inner.check_slot(slot)?;
+            // Its device was free for the others meanwhile.
+            if !remote_only && device_user(&inner.slots, &inner.slots[slot].device, slot).is_some()
+            {
+                inner.slots[slot].device = NO_DEVICE.to_string();
+            }
             let slot = &mut inner.slots[slot];
             let before = std::mem::replace(&mut slot.remote_only, remote_only);
             let device = slot.mpv_device().to_string();
@@ -2077,6 +2098,14 @@ impl Player {
                     slot
                 })
                 .collect();
+            // A setup from before each device belonged to one output.
+            for index in 1..inner.slots.len() {
+                let device = inner.slots[index].device.clone();
+                let earlier = device_user(&inner.slots[..index], &device, index);
+                if !inner.slots[index].remote_only && earlier.is_some() {
+                    inner.slots[index].device = NO_DEVICE.to_string();
+                }
+            }
             inner.master = master;
             inner.set_position(0.0);
             if let Some(volume) = setup.volume.filter(|volume| volume.is_finite()) {
