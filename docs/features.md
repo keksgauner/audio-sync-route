@@ -30,7 +30,7 @@ contain every word typed. The line at the lower edge of an entry shows how far a
 is downloaded; it turns green once all of it is there.
 Below an entry are its buttons: the bin, an "i" that opens a window with what is known of it
 (address or file, length, size, bit rate, resolution, frame rate, tracks and download), the
-scissors, and "+" for the queue.
+scissors, "dB" for its volume, and "+" for the queue.
 
 - "Add" brings in files and addresses; files can also be dragged from the file manager
   into the window.
@@ -47,6 +47,10 @@ scissors, and "+" for the queue.
   only has the bin and the "i". Outputs that play it go on where they were.
 - From a browser files of that device are uploaded with "Files" or by dragging them into
   the window, if the settings allow it and up to the size set there. If that fails, "Upload again" sends them once more.
+- "dB" makes an entry louder or quieter, by up to 24 dB, on every output that plays it. The
+  window shows its waveform as it will be, the old one over it, and in red what distorts with
+  the output at 100 %. What is set is heard at once; "Cancel" takes it back. A linked browser
+  cannot go beyond its own full volume. Projects keep it.
 
 ## Queue
 

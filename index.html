@@ -701,6 +701,30 @@
     </dialog>
     <template id="bin-icon"><svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.9 12.5h9.2L17.5 7M10.2 10.5v5.8M13.8 10.5v5.8" /></svg></template>
 
+    <!-- Makes an entry of the pool louder or quieter; `src/gain-dialog.ts` draws the waveform. -->
+    <dialog id="gain-dialog" class="cut-dialog" aria-labelledby="gain-title">
+      <form class="dialog-form" novalidate>
+        <h2 id="gain-title" data-i18n="gainTitle">Lautstärke anpassen</h2>
+        <p class="gain-name cut-name dialog-text"></p>
+        <div class="gain-band"><canvas class="gain-wave" aria-hidden="true"></canvas></div>
+        <p class="gain-note hint" role="status"></p>
+        <p class="gain-peak hint"></p>
+        <div class="gain-fields">
+          <button class="gain-down" type="button" aria-label="1 dB leiser" title="1 dB leiser" data-i18n-label="gainDown" data-i18n-title="gainDown">−</button>
+          <input id="gain-slider" type="range" aria-label="Lautstärke in Dezibel" data-i18n-label="gainLabel" />
+          <button class="gain-up" type="button" aria-label="1 dB lauter" title="1 dB lauter" data-i18n-label="gainUp" data-i18n-title="gainUp">+</button>
+          <input id="gain-value" type="number" aria-label="Lautstärke in Dezibel" data-i18n-label="gainLabel" />
+          <span>dB</span>
+        </div>
+        <div class="dialog-actions">
+          <button class="gain-reset" type="button" data-i18n="gainReset">Unverändert (0 dB)</button>
+          <button class="gain-full" type="button" title="So laut, dass die lauteste Stelle gerade noch nicht verzerrt" data-i18n-title="gainFullTitle" data-i18n="gainFull">Voll aussteuern</button>
+          <button class="gain-cancel" type="button" data-i18n="cancel">Abbrechen</button>
+          <button class="primary" type="submit" data-i18n="cutApply">Übernehmen</button>
+        </div>
+      </form>
+    </dialog>
+
     <!-- Cuts an entry of the pool; `src/cut-dialog.ts` draws the band. -->
     <dialog id="cut-dialog" class="cut-dialog" aria-labelledby="cut-title">
       <form class="dialog-form" novalidate>

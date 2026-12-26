@@ -902,6 +902,17 @@ fn a_cut_entry_plays_from_its_start_to_its_end() {
         (state.pool[0].clip_start, state.pool[0].clip_end),
         (Some(10.0), Some(12.0))
     );
+    // Louder in the pool: it is so at once, and still after it was opened anew.
+    let state = player.set_gain(id, 6.0).unwrap();
+    assert_eq!((state.pool[0].gain, state.slots[MASTER].gain), (6.0, 6.0));
+    let setup = player.setup();
+    assert_eq!(setup.pool_gains, [6.0]);
+    let state = player.load(MASTER, &path).unwrap();
+    assert_eq!(state.slots[MASTER].gain, 6.0);
+    assert_eq!(player.apply_setup(&setup).unwrap().slots[MASTER].gain, 6.0);
+    let id = player.state().pool[0].id;
+    let state = player.set_clip(id, Some(10.0), Some(12.0)).unwrap();
+    assert_eq!(state.pool[0].gain, 6.0);
     let state = player.play().unwrap();
     assert!(state.position >= 9.9, "{}", state.position);
     let state = wait_for(&player, Duration::from_secs(10), |state| !state.playing);

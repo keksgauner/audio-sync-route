@@ -83,6 +83,7 @@ to the new one.
 | DELETE | `/api/pool/{id}` | – | Remove an entry, also from the queue and from the outputs that play it. An uploaded file is deleted |
 | PATCH | `/api/pool/{id}` | `{"start": 10, "end": 95.5}` | Cut an entry: where it begins and ends, in seconds; a side left out or `null` is not cut. 422 if the end is not after the start |
 | POST | `/api/pool/{id}/retry` | – | Try an entry again that failed or broke off. Outputs that play it open it anew and go on where they were; the answer comes once they have. Nothing happens if it is fine |
+| PUT | `/api/pool/{id}/gain` | `{"gain": -3.5}` | Have an entry play louder or quieter, in dB from -24 to 24, at once on the outputs that play it |
 | GET | `/api/pool/{id}/waveform` | – | The waveform of the entry's first audio track, as for an output |
 | POST | `/api/next` | – | Go on with the next title of the queue now; the state tells once it plays. Nothing happens if the queue is empty |
 | PUT | `/api/queue` | `{"items": [2, 5]}` | Set which entries of the pool play after the current title, in this order; 404 for an unknown id, 422 for one without an end |
@@ -204,6 +205,7 @@ and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files
       "duration": 6312.4,
       "hasVideo": true,
       "fetched": null,
+      "gain": 0,
       "picture": { "width": 1920, "height": 1080, "fps": 23.976, "codec": "h264" },
       "fileSize": 4210000000
     }
@@ -234,6 +236,7 @@ and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files
   `failed` (`error` says why). With `ready`, `error` says why it broke off while it played.
   `uploaded` marks files sent by a browser. `fetched` is the percent of a site's video that
   the app has downloaded, 100 once it is whole and `null` for everything else.
+  `gain` is how much louder it plays, in dB; an output has it as well.
   `picture` and `fileSize` (bytes) are `null` as long as they are not known.
 - `download`: a video that is being fetched, otherwise `null`: `percent` (or `null`) and
   `waiting`, which says that opening still waits for it.

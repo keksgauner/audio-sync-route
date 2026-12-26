@@ -21,6 +21,8 @@ local shown = false
 -- The slider being dragged and where it is; the app's answer does not move it meanwhile.
 local held, held_value
 local zones = {}
+-- Whether the list of speeds is open, and where it lies then.
+local choosing, list = false, nil
 local loud = 100
 local toggle_mute, wake
 
@@ -80,7 +82,7 @@ local function ring(x, y, cx, cy, radius, from, to)
 end
 
 local function render()
-    zones = {}
+    zones, list = {}, nil
     if not shown or width <= 0 then
         overlay:remove()
         return
@@ -170,22 +172,32 @@ local function render()
     end
     right = right - 44
     if right - left > 48 then
-        local label = tostring(state.speed) .. "×"
-        if state.comma then
-            label = label:gsub("%.", ",")
+        local function label(speed)
+            local written = tostring(speed) .. "×"
+            return state.comma and written:gsub("%.", ",") or written
         end
-        button(right - 40, function()
-            if state.live then
-                return
-            end
-            for _, speed in ipairs(SPEEDS) do
-                if speed > state.speed then
-                    return send("speed", tostring(speed))
+        button(right - 40, function() choosing = not state.live end)
+        add(text(right - 20, middle, label(state.speed)))
+        if choosing then
+            -- Above the bar, as high as there is room.
+            local row = math.min(28, (top - 8) / #SPEEDS)
+            list = { x0 = right - 60, x1 = right + 20, y0 = top - row * #SPEEDS, y1 = top }
+            add(shape("1D1714", box(list.x0, list.y0, list.x1, list.y1)))
+            for index, speed in ipairs(SPEEDS) do
+                local y = list.y0 + (index - 1) * row
+                local zone = { x0 = list.x0, x1 = list.x1, y0 = y, y1 = y + row }
+                local over = mouse.x >= zone.x0 and mouse.x <= zone.x1 and mouse.y >= y and mouse.y < y + row
+                if speed == state.speed then
+                    add(shape("FF8C5B", box(zone.x0, y, zone.x1, y + row)))
+                elseif over then
+                    add(shape("3A322D", box(zone.x0, y, zone.x1, y + row)))
                 end
+                add(text(right - 20, y + row / 2, label(speed)))
+                zone.click = function() send("speed", tostring(speed)) end
+                -- Before the buttons of the bar.
+                table.insert(zones, 1, zone)
             end
-            send("speed", tostring(SPEEDS[1]))
-        end)
-        add(text(right - 20, middle, label))
+        end
     end
 
     overlay.res_x, overlay.res_y = width, height
@@ -205,7 +217,7 @@ end
 
 local hide = mp.add_timeout(IDLE_S, function()
     if held == nil then
-        shown = false
+        shown, choosing = false, false
         render()
     end
 end)
@@ -218,7 +230,8 @@ function wake()
 end
 
 local function over_bar()
-    return shown and mouse.y >= height - HEIGHT
+    local over_list = list and mouse.x >= list.x0 and mouse.x <= list.x1 and mouse.y >= list.y0
+    return shown and (mouse.y >= height - HEIGHT or over_list)
 end
 
 local function drag(zone)
@@ -261,7 +274,10 @@ end)
 
 mp.add_forced_key_binding("MBTN_LEFT", "press", function(event)
     if event.event == "down" then
+        -- Any press closes the list; the one on its button does not open it again.
+        local was_open = choosing
         if not over_bar() then
+            choosing = false
             return wake()
         end
         for _, zone in ipairs(zones) do
@@ -274,6 +290,9 @@ mp.add_forced_key_binding("MBTN_LEFT", "press", function(event)
                 end
                 break
             end
+        end
+        if was_open then
+            choosing = false
         end
         wake()
     elseif event.event == "up" and held then

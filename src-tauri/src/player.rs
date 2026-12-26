@@ -158,6 +158,8 @@ struct Slot {
     device: String,
     /// 0..=100
     volume: f64,
+    /// By how many dB what it plays is made louder, see `Pool::gain_of`.
+    gain: f64,
     muted: bool,
     /// Heard in linked browsers only; `device` waits until this is off again.
     remote_only: bool,
@@ -198,6 +200,7 @@ impl Slot {
             // Nothing sounds anywhere until a device is chosen for it.
             device: NO_DEVICE.to_string(),
             volume: DEFAULT_VOLUME,
+            gain: 0.0,
             muted: false,
             remote_only: false,
             mpv: None,
@@ -228,9 +231,10 @@ impl Slot {
     }
 
     /// The volume for mpv: the output's own share of the general one, both in
-    /// percent. mpv's curve is a power, so the shares simply multiply.
+    /// percent. mpv's curve is a power, so the shares simply multiply. It is
+    /// the third power: 60 dB are a factor of ten.
     fn mpv_volume(&self, general: f64) -> f64 {
-        self.volume * general / 100.0
+        self.volume * general / 100.0 * 10_f64.powf(self.gain / 60.0)
     }
 
     /// What mpv plays on right now.
@@ -314,6 +318,7 @@ impl Slot {
             track: self.track,
             device: self.device.clone(),
             volume: self.volume,
+            gain: self.gain,
             muted: self.muted,
             remote_only: self.remote_only,
             linked: 0,
@@ -354,6 +359,8 @@ pub struct SlotState {
     pub track: Option<i64>,
     pub device: String,
     pub volume: f64,
+    /// By how many dB what it plays is made louder, as set in the pool.
+    pub gain: f64,
     pub muted: bool,
     /// Heard in linked browsers only, whatever `device` says.
     pub remote_only: bool,
@@ -897,6 +904,8 @@ impl Inner {
         let video = index == self.master && (self.show_video || fetched);
         let mut args = vec![
             format!("--audio-device={}", slot.mpv_device()),
+            // Room for what is made louder in the pool.
+            "--volume-max=1000".to_string(),
             format!("--volume={}", slot.mpv_volume(self.volume)),
             format!("--mute={}", if slot.muted { "yes" } else { "no" }),
             format!("--vid={}", if video { "auto" } else { "no" }),
@@ -993,6 +1002,8 @@ impl Inner {
         self.check_slot(index)?;
         // The old choice must not count as taken when the same output reloads.
         let track = self.slots[index].track.take();
+        let gain = self.slots[index].gain;
+        self.slots[index].gain = self.pool.gain_of(source);
         let mut outcome = self.load_once(index, source, wanted_track);
         if let Err(AppError::Ipc(error)) = &outcome {
             log::warning("player", format!("opening once more after: {error}"));
@@ -1001,6 +1012,7 @@ impl Inner {
         if outcome.is_err() {
             // The output goes on with what it had.
             self.slots[index].track = track;
+            self.slots[index].gain = gain;
         }
         outcome
     }
@@ -2138,6 +2150,27 @@ impl Player {
         Ok(self.state())
     }
 
+    /// Has an entry of the pool play louder or quieter by `gain` dB, at once on
+    /// the outputs that play it.
+    pub fn set_gain(&self, item: u32, gain: f64) -> Result<PlayerState> {
+        let source = self.pool.set_gain(item, gain)?;
+        self.with(|inner| {
+            let (gain, general) = (inner.pool.gain_of(&source), inner.volume);
+            let mut outcome = Ok(());
+            for slot in &mut inner.slots {
+                if slot.source.as_ref() != Some(&source) {
+                    continue;
+                }
+                slot.gain = gain;
+                let volume = slot.mpv_volume(general);
+                if let Some(mpv) = slot.mpv.as_mut() {
+                    outcome = outcome.and(mpv.set("volume", volume));
+                }
+            }
+            outcome
+        })
+    }
+
     /// Sets what plays after the title of the main output, in this order:
     /// entries of the pool that have an end. The same entry may come twice.
     pub fn set_queue(&self, items: Vec<u32>) -> Result<PlayerState> {
@@ -2335,10 +2368,14 @@ impl Player {
             } else {
                 100.0
             };
-            if let Some(mpv) = slot.mpv.as_mut() {
-                mpv.set("volume", volume * general / 100.0)?;
+            let before = std::mem::replace(&mut slot.volume, volume);
+            let wanted = slot.mpv_volume(general);
+            if let Some(mpv) = slot.mpv.as_mut()
+                && let Err(error) = mpv.set("volume", wanted)
+            {
+                slot.volume = before;
+                return Err(error);
             }
-            slot.volume = volume;
             Ok(())
         })
     }
@@ -2551,6 +2588,12 @@ impl Player {
     /// The outputs as they are set up right now, to be saved.
     pub fn setup(&self) -> Setup {
         let inner = lock(&self.inner);
+        let (pool, pool_gains): (Vec<_>, Vec<_>) = inner
+            .pool
+            .state(inner.language, |_| None)
+            .into_iter()
+            .map(|item| (item.path, item.gain))
+            .unzip();
         Setup {
             master: inner.master,
             outputs: inner
@@ -2567,12 +2610,8 @@ impl Player {
                     track: slot.track,
                 })
                 .collect(),
-            pool: inner
-                .pool
-                .state(inner.language, |_| None)
-                .into_iter()
-                .map(|item| item.path)
-                .collect(),
+            pool,
+            pool_gains,
             ..Setup::default()
         }
     }
@@ -2621,6 +2660,10 @@ impl Player {
         self.with(|inner| {
             inner.pause_all();
             inner.pool.clear();
+            let gains = setup.pool.iter().cloned();
+            inner
+                .pool
+                .set_gains(gains.zip(setup.pool_gains.iter().copied()));
             inner.queue.clear();
             let count = setup.outputs.len().clamp(MIN_SLOTS, MAX_SLOTS);
             let master = if setup.master < count {
@@ -3251,6 +3294,9 @@ mod tests {
         slot.volume = 80.0;
         assert_eq!(slot.mpv_volume(50.0), 40.0);
         assert_eq!(slot.mpv_volume(0.0), 0.0);
+        // Twice the third root of two is twice as loud once mpv took the power.
+        slot.gain = 20.0 * 2_f64.log10();
+        assert!(((slot.mpv_volume(100.0) / 80.0).powi(3) - 2.0).abs() < 1e-9);
     }
 
     #[test]

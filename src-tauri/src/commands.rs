@@ -277,6 +277,12 @@ pub async fn playlist(player: Shared<'_>, address: String, limit: usize) -> Resu
     off_the_window(move || player.playlist(&address, limit.clamp(1, 200))).await
 }
 
+/// Has an entry of the pool play louder or quieter by `gain` dB.
+#[tauri::command]
+pub async fn set_gain(player: Shared<'_>, item: u32, gain: f64) -> Result<PlayerState> {
+    blocking(&player, move |p| p.set_gain(item, gain)).await
+}
+
 /// Cuts an entry of the pool to the part from `start` to `end`, in seconds.
 #[tauri::command]
 pub async fn set_clip(

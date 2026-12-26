@@ -6,6 +6,7 @@
 //! up here as well. Files a browser sends are kept in a folder of the app
 //! until they are removed from the pool.
 
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -26,6 +27,8 @@ use crate::source::Source;
 
 /// More entries than this are refused.
 pub const MAX_ITEMS: usize = 200;
+/// An entry plays louder or quieter by at most this many dB.
+pub const MAX_GAIN: f64 = 24.0;
 /// Ending the app waits this long for what is being looked at.
 const END_PATIENCE: Duration = Duration::from_secs(1);
 /// Ending of a file that is still being sent.
@@ -73,6 +76,8 @@ pub struct PoolItem {
     /// Where playing begins and ends, in seconds, if the entry is cut.
     pub clip_start: Option<f64>,
     pub clip_end: Option<f64>,
+    /// How much louder it plays than it is, in dB; negative is quieter.
+    pub gain: f64,
 }
 
 /// What is known of a source once it was opened.
@@ -113,6 +118,9 @@ struct Entry {
 #[derive(Default)]
 struct Shared {
     entries: Mutex<Vec<Entry>>,
+    /// In dB, by source: known before an entry is there when a setup is loaded.
+    /// Locked after `entries` where both are needed.
+    gains: Mutex<HashMap<String, f64>>,
     next: AtomicUsize,
     upload_dir: Mutex<Option<PathBuf>>,
     stop: AtomicBool,
@@ -175,6 +183,7 @@ impl Pool {
                     },
                     clip_start: entry.clip.0,
                     clip_end: entry.clip.1,
+                    gain: self.gain_of(&entry.source),
                 }
             })
             .collect()
@@ -407,6 +416,38 @@ impl Pool {
             .ok_or(AppError::BadPoolItem)
     }
 
+    /// Has an entry play louder or quieter by `gain` dB. Gives its source.
+    pub fn set_gain(&self, id: u32, gain: f64) -> Result<Source> {
+        let source = self.source(id)?;
+        self.set_gains([(source.text(), gain)]);
+        Ok(source)
+    }
+
+    /// The same for sources that need not be in the pool yet.
+    pub fn set_gains(&self, wanted: impl IntoIterator<Item = (String, f64)>) {
+        let mut gains = lock(&self.0.gains);
+        for (source, gain) in wanted {
+            let gain = if gain.is_finite() {
+                gain.clamp(-MAX_GAIN, MAX_GAIN)
+            } else {
+                0.0
+            };
+            if gain == 0.0 {
+                gains.remove(&source);
+            } else {
+                gains.insert(source, gain);
+            }
+        }
+    }
+
+    /// By how many dB this source plays louder than it is.
+    pub fn gain_of(&self, source: &Source) -> f64 {
+        lock(&self.0.gains)
+            .get(&source.text())
+            .copied()
+            .unwrap_or_default()
+    }
+
     /// Where the entry with this source begins and ends, if it is cut.
     pub fn clip_of(&self, source: &Source) -> (Option<f64>, Option<f64>) {
         lock(&self.0.entries)
@@ -450,6 +491,7 @@ impl Pool {
             return Err(AppError::PoolItemInUse);
         }
         let entry = entries.remove(index);
+        lock(&self.0.gains).remove(&entry.source.text());
         if let (true, Source::File(path)) = (entry.uploaded, &entry.source)
             && lock(&self.0.upload_dir).as_deref() == path.parent()
         {
@@ -461,7 +503,10 @@ impl Pool {
     /// Empties the pool but for the files browsers sent: there may be no
     /// other copy of them.
     pub fn clear(&self) {
-        lock(&self.0.entries).retain(|entry| entry.uploaded);
+        let mut entries = lock(&self.0.entries);
+        entries.retain(|entry| entry.uploaded);
+        let kept: Vec<String> = entries.iter().map(|entry| entry.source.text()).collect();
+        lock(&self.0.gains).retain(|source, _| kept.contains(source));
     }
 
     /// Where files from browsers go. Those from earlier sessions are back in
@@ -675,6 +720,7 @@ mod tests {
         assert_eq!((item.status, &item.error), (PoolStatus::Ready, &None));
         // Broken off while it played: it stays usable and says why.
         pool.set_clip(id, Some(1.0), None).unwrap();
+        pool.set_gain(id, 90.0).unwrap();
         pool.fail(&file("a.mp3"), &AppError::StreamBroke("a".to_string()));
         assert!(pool.has_failed(&file("a.mp3")));
         let item = &pool.state(Lang::En, |_| None)[0];
@@ -683,6 +729,7 @@ mod tests {
         pool.retry(id, &found()).unwrap();
         let item = &settled(&pool)[0];
         assert_eq!((item.id, item.clip_start), (id, Some(1.0)));
+        assert_eq!(item.gain, MAX_GAIN);
         assert!(!pool.has_failed(&file("a.mp3")));
         assert!(matches!(
             pool.retry(99, &found()),

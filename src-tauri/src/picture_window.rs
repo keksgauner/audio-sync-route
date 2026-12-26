@@ -129,6 +129,8 @@ struct Controls {
     pointer: Cell<(f64, f64)>,
     /// The pointer is on the controls; they stay then.
     over_bar: Cell<bool>,
+    /// The list of speeds, once it was opened.
+    choosing: RefCell<Option<gtk::Menu>>,
 }
 
 /// The pictures on the buttons, drawn as in the app's window. A theme's own
@@ -446,12 +448,36 @@ impl Controls {
         self.show_bar();
     }
 
-    /// The next faster speed, and from the fastest on to the slowest.
-    fn change_speed(&self) {
+    /// Opens the list of speeds above the button.
+    fn choose_speed(&self) {
         let now = self.player.state().speed;
-        let next = SPEEDS.into_iter().find(|speed| *speed > now);
-        self.send(move |player| player.set_speed(next.unwrap_or(SPEEDS[0])));
+        let menu = gtk::Menu::new();
+        // Belongs to this window, so that it opens above it and on its screen.
+        menu.set_attach_widget(Some(&self.parts.speed));
+        for speed in SPEEDS {
+            let item = gtk::CheckMenuItem::with_label(&self.speed_text(speed));
+            item.set_draw_as_radio(true);
+            item.set_active(speed == now);
+            let jobs = self.jobs.clone();
+            item.connect_activate(move |_| {
+                let _ = jobs.send(Box::new(move |player| player.set_speed(speed)));
+            });
+            menu.append(&item);
+        }
+        menu.show_all();
+        menu.popup_at_widget(
+            &self.parts.speed,
+            gdk::Gravity::NorthEast,
+            gdk::Gravity::SouthEast,
+            None,
+        );
+        self.choosing.replace(Some(menu));
         self.show_bar();
+    }
+
+    fn speed_text(&self, speed: f64) -> String {
+        let comma = self.player.language().pick(",", ".");
+        format!("{}×", speed.to_string().replace('.', comma))
     }
 
     fn skip(&self, seconds: f64) {
@@ -526,7 +552,14 @@ impl Controls {
         if let Some(volume) = self.parts.volume.settled() {
             self.send(move |player| player.set_general_volume(volume));
         }
-        if self.over_bar.get() || self.parts.position.wanted.get().is_some() {
+        if self
+            .choosing
+            .borrow()
+            .as_ref()
+            .is_some_and(WidgetExt::is_visible)
+            || self.over_bar.get()
+            || self.parts.position.wanted.get().is_some()
+        {
             self.moved.set(Instant::now());
         }
         if self.parts.bar.is_visible() && self.moved.get().elapsed() > HIDE_AFTER {
@@ -550,11 +583,7 @@ impl Controls {
         self.parts.position.follow(state.position);
         self.parts.volume.follow(state.volume);
         self.parts.speed.set_sensitive(!state.live);
-        let language = self.player.language();
-        let speed = state.speed.to_string();
-        self.parts
-            .speed
-            .set_label(&format!("{}×", speed.replace('.', language.pick(",", "."))));
+        self.parts.speed.set_label(&self.speed_text(state.speed));
         let shown = self.parts.position.scale.value();
         self.parts.time.set_text(&if state.live {
             clock_text(shown)
@@ -640,6 +669,7 @@ impl OwnWindow {
             moved: Cell::new(Instant::now()),
             pointer: Cell::new((0.0, 0.0)),
             over_bar: Cell::new(false),
+            choosing: RefCell::default(),
         });
         // Above a native window only another native one stays visible.
         controls.parts.bar.connect_realize(|bar| {
@@ -662,7 +692,7 @@ impl OwnWindow {
         parts.full.button.connect_clicked(on(Controls::toggle_full));
         parts.next.button.connect_clicked(on(Controls::next));
         parts.mute.button.connect_clicked(on(Controls::toggle_mute));
-        parts.speed.connect_clicked(on(Controls::change_speed));
+        parts.speed.connect_clicked(on(Controls::choose_speed));
         parts
             .back
             .button

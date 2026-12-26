@@ -1,6 +1,7 @@
 // The window that tells what is known of an entry of the pool.
 
 import { bitrateLabel, formatTime, fpsLabel, sizeLabel, trackLabel, trackQuality, videoCodecLabel } from './format.ts';
+import { gainLabel } from './gain.ts';
 import { t } from './i18n.ts';
 import { playedRange } from './pool.ts';
 import type { PoolItem } from './types.ts';
@@ -28,6 +29,7 @@ function facts(item: PoolItem): HTMLDListElement {
     add(t('poolFactLength'), formatTime(item.duration));
     if (item.clipStart !== null || item.clipEnd !== null) add(t('poolFactCut'), playedRange(item));
   }
+  if (item.gain !== 0) add(t('poolFactGain'), gainLabel(item.gain));
   if (item.fileSize !== null && item.fileSize > 0) {
     add(t('poolFactSize'), sizeLabel(item.fileSize));
     if (item.duration !== null && item.duration > 0) {

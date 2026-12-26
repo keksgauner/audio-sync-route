@@ -114,13 +114,21 @@ impl Last {
 /// The setup without what changes by itself, and with the pool in one order:
 /// loading puts what the outputs play first.
 fn settled(setup: &Setup) -> Setup {
-    let mut pool = setup.pool.clone();
-    pool.sort();
+    let gains = setup.pool_gains.iter().copied();
+    let mut entries: Vec<_> = setup
+        .pool
+        .iter()
+        .cloned()
+        .zip(gains.chain(std::iter::repeat(0.0)))
+        .collect();
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    let (pool, pool_gains) = entries.into_iter().unzip();
     Setup {
         version: 0,
         saved_at: 0,
         position: None,
         pool,
+        pool_gains,
         ..setup.clone()
     }
 }
@@ -196,11 +204,13 @@ mod tests {
     fn the_order_of_the_pool_is_no_difference() {
         let saved = Setup {
             pool: vec!["b.mp3".to_string(), "a.mp3".to_string()],
+            pool_gains: vec![2.0, 0.0],
             position: Some(12.0),
             ..player().last_setup()
         };
         let back = Setup {
             pool: vec!["a.mp3".to_string(), "b.mp3".to_string()],
+            pool_gains: vec![0.0, 2.0],
             position: None,
             ..saved.clone()
         };

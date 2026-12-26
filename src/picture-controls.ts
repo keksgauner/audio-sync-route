@@ -35,7 +35,7 @@ export interface PictureControls {
   key(event: KeyboardEvent): boolean;
 }
 
-// A button for the speed instead of a list: a list would open under the picture's edge and outlive the controls.
+// The browser opens the list of speeds in a window of its own, so it lies above the picture too.
 const MARKUP = `
   <input class="position" type="range" min="0" max="0" step="1" value="0" data-i18n-label="position" />
   <div class="group">
@@ -62,7 +62,7 @@ const MARKUP = `
   </div>
   <span class="message" role="alert"></span>
   <div class="group">
-    <button class="speed steer" type="button" data-i18n-label="speed" data-i18n-title="speed">1×</button>
+    <select class="speed steer" data-i18n-label="speed" data-i18n-title="speed"></select>
     <button class="full icon-button" type="button" data-i18n-label="fullScreen" data-i18n-title="fullScreen">
       <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path class="enter" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /><path class="leave" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" /></svg>
     </button>
@@ -78,7 +78,7 @@ export function createPictureControls(root: HTMLElement, options: PictureControl
   const playButton = find<HTMLButtonElement>('.play');
   const position = find<HTMLInputElement>('.position');
   const time = find('.time');
-  const speedButton = find<HTMLButtonElement>('.speed');
+  const speedSelect = find<HTMLSelectElement>('.speed');
   const volume = find<HTMLInputElement>('.volume');
   const muteButton = find<HTMLButtonElement>('.mute');
   const nextButton = find<HTMLButtonElement>('.next');
@@ -117,10 +117,24 @@ export function createPictureControls(root: HTMLElement, options: PictureControl
   find('.skip-ahead').addEventListener('click', () => skip(SKIP_S));
   fullButton.addEventListener('click', () => options.toggleFull(false));
   takeButton.addEventListener('click', () => options.takeControl?.());
-  speedButton.addEventListener('click', () => {
-    const now = state?.speed ?? 1;
-    run(() => backend.setSpeed(SPEEDS.find((speed) => speed > now) ?? SPEEDS[0]));
+  speedSelect.addEventListener('change', () => {
+    const speed = Number(speedSelect.value);
+    // Else the arrow keys would go on changing it.
+    speedSelect.blur();
+    run(() => backend.setSpeed(speed));
   });
+  let speedsShown = '';
+  const showSpeed = (now: number): void => {
+    // Not while the list is open.
+    if (document.activeElement === speedSelect) return;
+    const speeds = SPEEDS.includes(now) ? SPEEDS : [...SPEEDS, now].sort((a, b) => a - b);
+    const labels = speeds.map((speed) => `${String(speed).replace('.', decimalSeparator())}×`);
+    if (labels.join() !== speedsShown) {
+      speedsShown = labels.join();
+      speedSelect.replaceChildren(...speeds.map((speed, index) => new Option(labels[index], String(speed))));
+    }
+    speedSelect.value = String(now);
+  };
   for (const slider of [position, volume]) {
     slider.addEventListener('pointerdown', () => (held = slider));
     slider.addEventListener('input', () => fill(slider));
@@ -172,8 +186,8 @@ export function createPictureControls(root: HTMLElement, options: PictureControl
       nextButton.hidden = !steers || next.queue.length === 0;
       muteButton.setAttribute('aria-pressed', String(next.volume <= 0));
       time.textContent = next.live ? 'Live' : `${formatTime(next.position)} / ${formatTime(next.duration)}`;
-      speedButton.textContent = `${String(next.speed).replace('.', decimalSeparator())}×`;
-      speedButton.disabled = next.live;
+      showSpeed(next.speed);
+      speedSelect.disabled = next.live;
     },
     say(text) {
       if (message.textContent !== text) message.textContent = text;

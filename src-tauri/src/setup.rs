@@ -59,6 +59,8 @@ pub struct Setup {
     pub outputs: Vec<OutputSetup>,
     /// Everything in the pool, whether an output plays it or not.
     pub pool: Vec<String>,
+    /// By how many dB each of them plays louder, in the same order.
+    pub pool_gains: Vec<f64>,
     /// Only in what the app keeps by itself, see `last.rs`: volume of all
     /// outputs, speed and position in seconds.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -243,6 +245,7 @@ mod tests {
                 output("https://example.org/live.m3u8"),
             ],
             pool: vec![below.clone(), "/woanders/film.mkv".to_string()],
+            pool_gains: vec![-3.5, 0.0],
             ..Setup::default()
         }
         .stamped();

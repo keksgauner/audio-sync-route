@@ -149,6 +149,8 @@ test('linkedVolume: both volumes together, on the curve mpv uses', () => {
   assert.equal(linkedVolume(0, 100), 0);
   assert.equal(linkedVolume(100, 0), 0);
   assert.equal(linkedVolume(Number.NaN, 100), 1);
+  assert.ok(Math.abs(linkedVolume(50, 100, 6.0206) - 0.25) < 1e-4);
+  assert.equal(linkedVolume(100, 100, 6), 1);
 });
 
 test('a browser shows the picture only of an allowed film it can read', async () => {

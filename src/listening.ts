@@ -411,7 +411,7 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
   /** Mute and volume of the linked output apply here as well. */
   function followOutput(): void {
     const slot = chosen === null ? undefined : state?.slots[chosen];
-    audio.volume = linkedVolume(volumeInput.valueAsNumber, ((slot?.volume ?? 100) * (state?.volume ?? 100)) / 100);
+    audio.volume = linkedVolume(volumeInput.valueAsNumber, ((slot?.volume ?? 100) * (state?.volume ?? 100)) / 100, slot?.gain ?? 0);
     // Not during the silence at the start: it must count as real playback.
     audio.muted = ready && (muted || slot?.muted === true);
   }

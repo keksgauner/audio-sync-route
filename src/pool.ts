@@ -3,6 +3,7 @@
 
 import type { AudioTrack, PoolItem, SlotState } from './types.ts';
 import { formatTime, trackLabel } from './format.ts';
+import { gainLabel } from './gain.ts';
 import { t } from './i18n.ts';
 import { messageLine } from './protected.ts';
 
@@ -80,6 +81,8 @@ export interface PoolActions {
   remove(item: number): void;
   /** Opens the window in which the entry is cut. */
   cut(item: PoolItem): void;
+  /** Opens the window in which the entry is made louder or quieter. */
+  adjust(item: PoolItem): void;
   /** Opens the window that tells what is known of the entry. */
   tell(item: PoolItem): void;
   /** Tries an entry again that failed or broke off. */
@@ -240,6 +243,12 @@ export function createPool(list: HTMLUListElement, bin: HTMLTemplateElement, act
       cut.setAttribute('aria-haspopup', 'dialog');
       cut.classList.toggle('used', item.clipStart !== null || item.clipEnd !== null);
       middle.append(cut);
+    }
+    if (item.status === 'ready' && item.error === null) {
+      const gain = button('pool-button pool-gain', item.gain === 0 ? 'dB' : gainLabel(item.gain), t('gainTitle'), t('gainName', { name }), () => actions.adjust(item));
+      gain.setAttribute('aria-haspopup', 'dialog');
+      gain.classList.toggle('used', item.gain !== 0);
+      middle.append(gain);
     }
     if (item.error === null) {
       // What has no end never lets the next one have its turn.

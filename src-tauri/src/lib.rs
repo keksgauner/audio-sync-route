@@ -103,6 +103,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::retry_pool_item,
             commands::get_pool_waveform,
             commands::set_clip,
+            commands::set_gain,
             commands::playlist,
             commands::assign_from_pool,
             commands::cancel_download,

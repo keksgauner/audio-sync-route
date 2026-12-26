@@ -40,6 +40,7 @@ import { createListening } from './listening.ts';
 import { createLogView } from './log-view.ts';
 import { createPool, currentChoice, parseChoice, poolChoices, poolMatches, queuePlace, type DropTarget, type PoolPick } from './pool.ts';
 import { createCutDialog } from './cut-dialog.ts';
+import { createGainDialog } from './gain-dialog.ts';
 import { createInfoDialog } from './info-dialog.ts';
 import { createStreamDialog } from './stream-dialog.ts';
 import {
@@ -661,6 +662,7 @@ function dropTargetAt(x: number, y: number, pick: PoolPick): DropTarget | null {
 
 const cutDialog = createCutDialog($<HTMLDialogElement>('#cut-dialog'), (item, start, end) => void run(() => backend.setClip(item, start, end)));
 
+const gainDialog = createGainDialog($<HTMLDialogElement>('#gain-dialog'), (item, gain) => run(() => backend.setGain(item, gain)));
 const infoDialog = createInfoDialog($<HTMLDialogElement>('#info-dialog'));
 
 const pool = createPool($<HTMLUListElement>('#pool-list'), $<HTMLTemplateElement>('#bin-icon'), {
@@ -668,6 +670,7 @@ const pool = createPool($<HTMLUListElement>('#pool-list'), $<HTMLTemplateElement
   openProtected,
   queue: (item) => void run(() => backend.setQueue([...(state?.queue ?? []), item])),
   cut: (item) => cutDialog.open(item),
+  adjust: (item) => gainDialog.open(item),
   // Not the entry as it was when its row was built: the download goes on.
   tell: (item) => infoDialog.open(state?.pool.find((entry) => entry.id === item.id) ?? item),
   retry: (item) => {

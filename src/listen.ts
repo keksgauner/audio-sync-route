@@ -164,11 +164,12 @@ export function parseVolume(text: string): number {
 /**
  * How loud the element plays, 0 to 1: this device's own volume on top of the
  * linked output's, both in percent. Cubic like mpv, so the same percentage
- * sounds the same here and at the computer.
+ * sounds the same here and at the computer. `gain` is what the entry of the
+ * pool is made louder by, in dB; a browser's element ends at full volume.
  */
-export function linkedVolume(ownPercent: number, outputPercent: number): number {
+export function linkedVolume(ownPercent: number, outputPercent: number, gain = 0): number {
   const share = (ownPercent / 100) * (outputPercent / 100);
-  return Number.isFinite(share) ? Math.min(Math.max(share, 0), 1) ** 3 : 1;
+  return Number.isFinite(share) ? Math.min(Math.max(share, 0) ** 3 * 10 ** (gain / 20), 1) : 1;
 }
 
 /** The part of the browser's `MediaDeviceInfo` needed here. */

@@ -13,7 +13,7 @@ export interface OutputDevice { name: string; description: string; preferred: bo
 /** `live`: a stream without a fixed end. */
 /** `height`: lines of a fetched video's picture; `heights`: those the site offers, from low to high. */
 /** `name`: what the user called the output; without one it is "Ausgabe n" ("Output n"). */
-export interface SlotState { name: string | null; path: string | null; fileName: string | null; isStream: boolean; fetched: boolean; live: boolean; tracks: AudioTrack[]; track: number | null; device: string; volume: number; muted: boolean; remoteOnly: boolean; linked: number; hasVideo: boolean; height: number | null; heights: number[]; duration: number | null; offsetMs: number; driftMs: number | null }
+export interface SlotState { name: string | null; path: string | null; fileName: string | null; isStream: boolean; fetched: boolean; live: boolean; tracks: AudioTrack[]; track: number | null; device: string; volume: number; /** By how many dB what it plays is made louder, as set in the pool. */ gain: number; muted: boolean; remoteOnly: boolean; linked: number; hasVideo: boolean; height: number | null; heights: number[]; duration: number | null; offsetMs: number; driftMs: number | null }
 /**
  * `speed`: how fast everything plays, 1 is normal; a live stream always at 1.
  * `maxSound`: the most kbit/s the sound of a fetched video may have, null for the best there is.
@@ -26,7 +26,7 @@ export interface SlotState { name: string | null; path: string | null; fileName:
  * A file or address in the pool, there once however many outputs play it.
  * `loading`: its tracks are not known yet. `error` with `ready`: it broke off while it played. `uploaded`: sent by a browser, the app's own copy.
  */
-export interface PoolItem { /** Where playing begins and ends, in seconds, if the entry is cut. */ clipStart: number | null; clipEnd: number | null; id: number; path: string; fileName: string; isStream: boolean; uploaded: boolean; status: 'loading' | 'ready' | 'failed'; error: string | null; tracks: AudioTrack[]; duration: number | null; /** A radio or live stream, without an end. */ live: boolean; hasVideo: boolean; /** Percent of the video the app has fetched, 100 once it is whole; null for what is not fetched. */ fetched: number | null; picture: PictureFormat | null; /** Bytes of the file, or of the video the app fetches. */ fileSize: number | null }
+export interface PoolItem { /** Where playing begins and ends, in seconds, if the entry is cut. */ clipStart: number | null; clipEnd: number | null; /** How much louder it plays than it is, in dB; negative is quieter. */ gain: number; id: number; path: string; fileName: string; isStream: boolean; uploaded: boolean; status: 'loading' | 'ready' | 'failed'; error: string | null; tracks: AudioTrack[]; duration: number | null; /** A radio or live stream, without an end. */ live: boolean; hasVideo: boolean; /** Percent of the video the app has fetched, 100 once it is whole; null for what is not fetched. */ fetched: number | null; picture: PictureFormat | null; /** Bytes of the file, or of the video the app fetches. */ fileSize: number | null }
 /** A video on its way. `percent` is null while the site is asked; `waiting`: nothing plays from it yet. */
 export interface DownloadState { percent: number | null; waiting: boolean }
 /** A further window with the film's picture; `driftMs` is how far it is from the film. */

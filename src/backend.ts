@@ -234,6 +234,11 @@ export function setClip(item: number, start: number | null, end: number | null):
   return call('set_clip', { item, start, end }, { method: 'PATCH', path: `/api/pool/${item}`, body: { start, end } });
 }
 
+/** Has an entry of the pool play louder or quieter by `gain` dB. */
+export function setGain(item: number, gain: number): Promise<PlayerState> {
+  return call('set_gain', { item, gain }, { method: 'PUT', path: `/api/pool/${item}/gain`, body: { gain } });
+}
+
 /** Sets which entries of the pool play after the current title, in this order. */
 export function setQueue(items: number[]): Promise<PlayerState> {
   return call('set_queue', { items }, { method: 'PUT', path: '/api/queue', body: { items } });

@@ -3,6 +3,18 @@
 Changes per version, from the user's point of view. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.5] - 2026-12-26
+
+### Added
+
+- "dB" at an entry of the pool opens a window that makes it louder or quieter, by up to 24 dB.
+  The waveform shows how loud it will be, with what would distort in red, and it is heard at
+  once. "Up to full level" finds the most without distortion. It is saved with the project.
+
+### Changed
+
+- A click on the speed below a picture opens a list instead of going on to the next speed.
+
 ## [2.0.4] - 2026-12-26
 
 ### Added

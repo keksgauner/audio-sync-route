@@ -474,6 +474,15 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
             let time = |key: &str| body.get(key).and_then(Value::as_f64);
             to_json(player.set_clip(item, time("start"), time("end"))?)
         }
+        ("PUT", ["pool", item, "gain"]) => {
+            let item = item.parse().map_err(|_| ApiError::NotFound)?;
+            let body = parse_body(request.body)?;
+            let gain = body
+                .get("gain")
+                .and_then(Value::as_f64)
+                .ok_or_else(|| missing("gain"))?;
+            to_json(player.set_gain(item, gain)?)
+        }
         ("GET", ["pool", item, "waveform"]) => {
             let item = item.parse().map_err(|_| ApiError::NotFound)?;
             to_json(player.pool_waveform(item)?)
@@ -1448,6 +1457,8 @@ mod tests {
         assert_eq!(ask("POST", "/api/pool", r#"{"sources":["av://x"]}"#), 422);
         assert_eq!(ask("DELETE", "/api/pool/5", ""), 404);
         assert_eq!(ask("PATCH", "/api/pool/5", r#"{"start":1}"#), 404);
+        assert_eq!(ask("PUT", "/api/pool/5/gain", r#"{"gain":3}"#), 404);
+        assert_eq!(ask("PUT", "/api/pool/5/gain", "{}"), 400);
         assert_eq!(ask("POST", "/api/pool/5/retry", ""), 404);
         assert_eq!(ask("GET", "/api/pool/5/waveform", ""), 404);
         // Nothing is queued: nothing happens.
