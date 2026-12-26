@@ -49,6 +49,12 @@ pub struct Settings {
     pub check_updates: bool,
     /// Whether it is also offered previews, which are not finished yet.
     pub preview_updates: bool,
+    /// The browser yt-dlp takes cookies from; empty for none.
+    pub ytdlp_cookies: String,
+    /// Further arguments for every start of yt-dlp.
+    pub ytdlp_args: String,
+    /// Further arguments for every start of mpv.
+    pub mpv_args: String,
 }
 
 impl Default for Settings {
@@ -76,6 +82,9 @@ impl Default for Settings {
             allow_upload: false,
             check_updates: true,
             preview_updates: false,
+            ytdlp_cookies: String::new(),
+            ytdlp_args: String::new(),
+            mpv_args: String::new(),
         }
     }
 }

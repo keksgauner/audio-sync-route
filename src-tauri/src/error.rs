@@ -30,6 +30,10 @@ pub enum AppError {
     StreamFailed(String),
     #[error("Das Video ließ sich nicht laden. Die Seite oder yt-dlp meldet: {0}")]
     SiteFailed(String),
+    #[error(
+        "Die Seite gibt das Video nicht her. Oft hilft eines davon: yt-dlp aktualisieren, in den Einstellungen bei yt-dlp die Cookies eines Browsers wählen, oder Deno installieren (deno.com), das yt-dlp für YouTube braucht. yt-dlp meldet: {0}"
+    )]
+    SiteRefused(String),
     #[error("Das Öffnen wurde abgebrochen.")]
     Cancelled,
     #[error("Dieser Eintrag im Pool ist nicht mehr da oder noch nicht bereit.")]
@@ -50,6 +54,8 @@ pub enum AppError {
     UnsupportedStream(String),
     #[error("Tonspur {0} gibt es in dieser Quelle nicht.")]
     BadTrack(i64),
+    #[error("Das Ende muss nach dem Anfang liegen.")]
+    BadClip,
     #[error("Was kein Ende hat, kann nicht in die Warteschlange.")]
     NoEnd,
     #[error("Diese Datei ist nicht das Programm: sie nennt keine Version.")]
@@ -134,6 +140,9 @@ impl AppError {
             Self::SiteFailed(why) => {
                 format!("The video could not be fetched. The site or yt-dlp says: {why}")
             }
+            Self::SiteRefused(why) => format!(
+                "The site does not hand out the video. One of these often helps: update yt-dlp, choose a browser's cookies for yt-dlp in the settings, or install Deno (deno.com), which yt-dlp needs for YouTube. yt-dlp says: {why}"
+            ),
             Self::Cancelled => "Opening was cancelled.".to_string(),
             Self::BadPoolItem => {
                 "This entry of the pool is no longer there or not ready yet.".to_string()
@@ -147,6 +156,7 @@ impl AppError {
                 "Addresses with “{scheme}://” are not opened. Possible are http, https, rtsp, rtmp, srt, udp, rtp and mms."
             ),
             Self::BadTrack(track) => format!("This source has no audio track {track}."),
+            Self::BadClip => "The end must come after the start.".to_string(),
             Self::NoEnd => "What has no end cannot be queued.".to_string(),
             Self::NotTheProgram => {
                 "This file is not the program: it does not tell a version.".to_string()

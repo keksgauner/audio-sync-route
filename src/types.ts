@@ -23,7 +23,7 @@ export interface SlotState { name: string | null; path: string | null; fileName:
  * A file or address in the pool, there once however many outputs play it.
  * `loading`: its tracks are not known yet. `uploaded`: sent by a browser, the app's own copy.
  */
-export interface PoolItem { id: number; path: string; fileName: string; isStream: boolean; uploaded: boolean; status: 'loading' | 'ready' | 'failed'; error: string | null; tracks: AudioTrack[]; duration: number | null; hasVideo: boolean }
+export interface PoolItem { /** Where playing begins and ends, in seconds, if the entry is cut. */ clipStart: number | null; clipEnd: number | null; id: number; path: string; fileName: string; isStream: boolean; uploaded: boolean; status: 'loading' | 'ready' | 'failed'; error: string | null; tracks: AudioTrack[]; duration: number | null; hasVideo: boolean }
 /** A video on its way. `percent` is null while the site is asked; `waiting`: nothing plays from it yet. */
 export interface DownloadState { percent: number | null; waiting: boolean }
 /** A further window with the film's picture; `driftMs` is how far it is from the film. */
@@ -42,6 +42,8 @@ export interface Tools { mpv: Tool; ytdlp: Tool; ytdlpFetched: boolean; ytdlpFet
 /** Desktop only. The newest version of each program; null where it cannot be told. `newer`: another than the one in use. */
 export interface ToolNews { latest: string; newer: boolean }
 export interface ToolsNews { mpv: ToolNews | null; ytdlp: ToolNews | null }
+/** Desktop only. Whose cookies yt-dlp takes and further arguments for the programs. */
+export interface ToolOptions { ytdlpCookies: string; ytdlpArgs: string; mpvArgs: string; browsers: string[] }
 /** Desktop only. What the settings show about the app itself. */
 export interface AppInfo { version: string; checkUpdates: boolean; previewUpdates: boolean; project: string }
 /** Desktop only. The newest released version, seen from the one running. `installable`: the app can install it by itself. */

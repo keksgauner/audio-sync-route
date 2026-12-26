@@ -254,6 +254,17 @@ pub async fn playlist(player: Shared<'_>, address: String, limit: usize) -> Resu
     off_the_window(move || player.playlist(&address, limit.clamp(1, 200))).await
 }
 
+/// Cuts an entry of the pool to the part from `start` to `end`, in seconds.
+#[tauri::command]
+pub async fn set_clip(
+    player: Shared<'_>,
+    item: u32,
+    start: Option<f64>,
+    end: Option<f64>,
+) -> Result<PlayerState> {
+    blocking(&player, move |p| p.set_clip(item, start, end)).await
+}
+
 /// Sets which entries of the pool play after the current title, in order.
 #[tauri::command]
 pub async fn set_queue(player: Shared<'_>, items: Vec<u32>) -> Result<PlayerState> {
@@ -400,6 +411,53 @@ async fn off_the_window<T: Send + 'static>(
 pub async fn tools(app: AppHandle) -> Result<Tools> {
     let dir = tools_dir(&app);
     off_the_window(move || Ok(tools::look(dir.as_deref()))).await
+}
+
+/// What the user set for the programs: whose cookies yt-dlp takes, and
+/// further arguments for it and for mpv.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolOptions {
+    pub ytdlp_cookies: String,
+    pub ytdlp_args: String,
+    pub mpv_args: String,
+    /// The browsers cookies can be taken from.
+    #[serde(default, skip_deserializing)]
+    pub browsers: Vec<String>,
+}
+
+/// Desktop only, as everything about the programs.
+#[tauri::command]
+pub fn tool_options(app: AppHandle) -> ToolOptions {
+    let settings = settings_of(&app);
+    ToolOptions {
+        ytdlp_cookies: settings.ytdlp_cookies,
+        ytdlp_args: settings.ytdlp_args,
+        mpv_args: settings.mpv_args,
+        browsers: crate::ytdl::BROWSERS.map(str::to_string).to_vec(),
+    }
+}
+
+/// Applies to what is opened from now on.
+#[tauri::command]
+pub fn set_tool_options(
+    app: AppHandle,
+    player: Shared<'_>,
+    options: ToolOptions,
+) -> Result<ToolOptions> {
+    let cookies = if crate::ytdl::BROWSERS.contains(&options.ytdlp_cookies.as_str()) {
+        options.ytdlp_cookies
+    } else {
+        String::new()
+    };
+    crate::ytdl::set(&cookies, &options.ytdlp_args);
+    player.set_extra_args(crate::ytdl::split(&options.mpv_args));
+    remember(&app, |settings| {
+        settings.ytdlp_cookies = cookies;
+        settings.ytdlp_args = options.ytdlp_args;
+        settings.mpv_args = options.mpv_args;
+    })?;
+    Ok(tool_options(app))
 }
 
 /// Asks whether newer versions of the programs are out. Nothing is fetched.

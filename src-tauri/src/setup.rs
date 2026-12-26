@@ -12,7 +12,7 @@ use crate::error::{AppError, Result};
 use crate::mpv::protocol::AUTO_DEVICE;
 
 /// Ending of a project file.
-pub const EXTENSION: &str = "asproj";
+pub const EXTENSION: &str = "srproj";
 /// The format written now. A file with a higher number is from a newer app.
 pub const VERSION: u32 = 1;
 
@@ -148,7 +148,7 @@ impl Setup {
     }
 
     /// Writes a project file and gives the path written, which gets the
-    /// ending `.asproj` if it has none. Writes to a temporary file first, so a
+    /// ending `.srproj` if it has none. Writes to a temporary file first, so a
     /// crash never leaves half a file behind.
     pub fn save(&self, path: &Path) -> io::Result<PathBuf> {
         let path = if path.extension().is_some() {
@@ -221,9 +221,9 @@ mod tests {
         assert!(setup.saved_at > 1_700_000_000);
         // Without an ending the file gets ours.
         let written = setup.save(&dir.join("abend")).unwrap();
-        assert_eq!(written, dir.join("abend.asproj"));
+        assert_eq!(written, dir.join("abend.srproj"));
         assert_eq!(Setup::load(&written).unwrap(), setup);
-        assert!(!dir.join("abend.asproj.tmp").exists());
+        assert!(!dir.join("abend.srproj.tmp").exists());
         // An ending the user chose stays.
         assert_eq!(
             setup.save(&dir.join("abend.json")).unwrap(),
@@ -246,7 +246,7 @@ mod tests {
             ..Setup::default()
         }
         .stamped();
-        let file = setup.save(&dir.join("abend.asproj")).unwrap();
+        let file = setup.save(&dir.join("abend.srproj")).unwrap();
         let written: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!(written["outputs"][0]["source"], "ton/deutsch.flac");
@@ -259,8 +259,8 @@ mod tests {
 
         // Moved together with its sources, the file finds them at the new place.
         let moved = scratch("relative-moved");
-        fs::rename(&file, moved.join("abend.asproj")).unwrap();
-        let loaded = Setup::load(&moved.join("abend.asproj")).unwrap();
+        fs::rename(&file, moved.join("abend.srproj")).unwrap();
+        let loaded = Setup::load(&moved.join("abend.srproj")).unwrap();
         assert_eq!(
             loaded.outputs[0].source.as_deref(),
             Some(
@@ -282,7 +282,7 @@ mod tests {
     #[test]
     fn other_damaged_and_newer_files_are_refused() {
         let dir = scratch("refused");
-        let file = dir.join("abend.asproj");
+        let file = dir.join("abend.srproj");
         assert!(matches!(
             Setup::load(&file),
             Err(AppError::SetupUnreadable(_))
@@ -306,7 +306,7 @@ mod tests {
     #[test]
     fn fields_missing_in_a_file_get_their_defaults() {
         let dir = scratch("defaults");
-        let file = dir.join("abend.asproj");
+        let file = dir.join("abend.srproj");
         fs::write(&file, br#"{"version":1,"outputs":[{"name":"Links"},{}]}"#).unwrap();
         let setup = Setup::load(&file).unwrap();
         assert_eq!(setup.master, 0);

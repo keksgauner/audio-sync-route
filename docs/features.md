@@ -46,7 +46,10 @@ What plays next stands in the queue, to the right of the pool.
   have its turn.
 - An address of a playlist at a video site asks how many videos to take, at most 200.
   They go into the pool and into the queue, in the list's order.
-- The queue is not saved with a project and is empty after a restart.
+- The scissors at an entry of the pool cut it: "From" and "To" set where it begins and
+  ends, as `1:23` or in seconds. Play starts there, and at the end the next title follows.
+  The timeline still shows the whole title.
+- Queue and cuts are not saved with a project and are gone after a restart.
 
 ## Outputs
 
@@ -104,7 +107,7 @@ after that, unless you have changed something in between.
 The menu at the top right:
 
 - **Save outputs**: writes outputs, devices, volumes, offsets, sources and the pool to a file
-  ending in `.asproj`. The film and audio files themselves are not copied.
+  ending in `.srproj` (older files end in `.asproj` and still open). The film and audio files themselves are not copied.
 - **Load outputs**: reads such a file and replaces the current outputs.
 - **Reset**: removes everything loaded and puts the outputs back as at the start. The
   settings and uploaded files stay. It asks once before it does so.

@@ -834,6 +834,42 @@ fn the_next_title_follows_on_the_outputs_that_played_the_last() {
 
 #[test]
 #[ignore = "needs mpv and ffmpeg"]
+fn a_cut_entry_plays_from_its_start_to_its_end() {
+    let dir = stream_dir("clip");
+    let path = dir.join("long.wav");
+    let status = Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+        .args(["sine=frequency=440:duration=30"])
+        .arg(&path)
+        .status()
+        .expect("ffmpeg must be installed for this test");
+    assert!(status.success());
+    let player = two_outputs(options());
+    let state = player.load(MASTER, &path).unwrap();
+    let id = state.pool[0].id;
+    assert!(matches!(
+        player.set_clip(id, Some(5.0), Some(4.0)),
+        Err(AppError::BadClip)
+    ));
+    let state = player.set_clip(id, Some(10.0), Some(12.0)).unwrap();
+    assert_eq!(
+        (state.pool[0].clip_start, state.pool[0].clip_end),
+        (Some(10.0), Some(12.0))
+    );
+    let state = player.play().unwrap();
+    assert!(state.position >= 9.9, "{}", state.position);
+    let state = wait_for(&player, Duration::from_secs(10), |state| !state.playing);
+    assert!(!state.playing);
+    assert!((11.9..13.0).contains(&state.position), "{}", state.position);
+    // Through, it begins anew at its start.
+    let state = player.play().unwrap();
+    assert!((9.9..11.0).contains(&state.position), "{}", state.position);
+    drop(player);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
 fn a_playlist_plays_its_first_entry_and_browsers_hear_the_same() {
     let dir = stream_dir("playlist");
     for (name, seconds) in [("first.wav", "4"), ("second.wav", "9")] {

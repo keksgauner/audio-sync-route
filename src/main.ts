@@ -61,7 +61,7 @@ import {
   type Layout,
   type TimeRange,
 } from './timeline.ts';
-import type { AppInfo, OutputDevice, PlayerState, RemoteInfo, SlotState, Tools, ToolsNews, Update } from './types.ts';
+import type { AppInfo, OutputDevice, PlayerState, RemoteInfo, SlotState, ToolOptions, Tools, ToolsNews, Update } from './types.ts';
 import { columnHeights, decodePeaks, visiblePart } from './waveform.ts';
 
 const POLL_MS = 250;
@@ -645,6 +645,7 @@ function dropTargetAt(x: number, y: number): DropTarget | null {
 const pool = createPool($<HTMLUListElement>('#pool-list'), {
   remove: (item) => void run(() => backend.removeFromPool(item)),
   queue: (item) => void run(() => backend.setQueue([...(state?.queue ?? []), item])),
+  clip: (item, start, end) => void run(() => backend.setClip(item, start, end)),
   drop: (pick, target) => void assignPick(pick, target),
   targetAt: dropTargetAt,
   mark: (target) => {
@@ -2826,6 +2827,29 @@ if (backend.isDesktop) {
   for (const [button, name] of [[ownMpvButton, 'mpv'], [ownYtdlpButton, 'ytdlp']] as const) {
     button.addEventListener('click', () => {
       void backend.pickProgram().then((path) => (path === null ? undefined : changeTools(name, () => backend.ownTool(name, path))));
+    });
+  }
+  // What the programs are started with; kept when a field is left or Enter is pressed.
+  const cookies = $<HTMLSelectElement>('#ytdlp-cookies');
+  const ytdlpArgs = $<HTMLInputElement>('#ytdlp-args');
+  const mpvArgs = $<HTMLInputElement>('#mpv-args');
+  const showOptions = (options: ToolOptions): void => {
+    for (const browser of options.browsers) {
+      if ([...cookies.options].some((option) => option.value === browser)) continue;
+      cookies.add(new Option(browser.charAt(0).toUpperCase() + browser.slice(1), browser));
+    }
+    cookies.value = options.ytdlpCookies;
+    ytdlpArgs.value = options.ytdlpArgs;
+    mpvArgs.value = options.mpvArgs;
+  };
+  void backend.getToolOptions().then(showOptions).catch(reportError);
+  for (const field of [cookies, ytdlpArgs, mpvArgs]) {
+    field.addEventListener('change', () => {
+      setText(toolsError, '');
+      backend
+        .setToolOptions({ ytdlpCookies: cookies.value, ytdlpArgs: ytdlpArgs.value.trim(), mpvArgs: mpvArgs.value.trim(), browsers: [] })
+        .then(showOptions)
+        .catch((error: unknown) => setText(toolsError, errorMessage(error)));
     });
   }
   removeMpvButton.addEventListener('click', () => void changeTools(null, backend.removeMpv));

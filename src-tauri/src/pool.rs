@@ -61,6 +61,9 @@ pub struct PoolItem {
     /// Seconds; `None` as long as it is not known.
     pub duration: Option<f64>,
     pub has_video: bool,
+    /// Where playing begins and ends, in seconds, if the entry is cut.
+    pub clip_start: Option<f64>,
+    pub clip_end: Option<f64>,
 }
 
 /// What is known of a source once it was opened.
@@ -85,6 +88,8 @@ enum Progress {
 struct Entry {
     id: u32,
     source: Source,
+    /// Where playing begins and ends, if the user cut it.
+    clip: (Option<f64>, Option<f64>),
     uploaded: bool,
     progress: Progress,
 }
@@ -138,6 +143,8 @@ impl Pool {
                     tracks: contents.map_or_else(Vec::new, |contents| contents.tracks.clone()),
                     duration: contents.map(|contents| contents.duration),
                     has_video: contents.is_some_and(|contents| contents.has_video),
+                    clip_start: entry.clip.0,
+                    clip_end: entry.clip.1,
                 }
             })
             .collect()
@@ -171,6 +178,7 @@ impl Pool {
                     None => {
                         let id = self.next_id();
                         entries.push(Entry {
+                            clip: (None, None),
                             id,
                             source: source.clone(),
                             uploaded,
@@ -247,6 +255,7 @@ impl Pool {
             entry.progress = progress;
         } else if entries.len() < MAX_ITEMS {
             entries.push(Entry {
+                clip: (None, None),
                 id: self.next_id(),
                 source: source.clone(),
                 uploaded: false,
@@ -279,6 +288,29 @@ impl Pool {
                 Progress::Ready(_) => Err(AppError::NoEnd),
                 _ => Err(AppError::BadPoolItem),
             })
+    }
+
+    /// Cuts an entry: playing begins at `start` and ends at `end`, in
+    /// seconds. `None` leaves that side as it is in the source.
+    pub fn set_clip(&self, id: u32, start: Option<f64>, end: Option<f64>) -> Result<()> {
+        let start = start.filter(|&start| start > 0.0);
+        let sound = |time: Option<f64>| time.is_none_or(|time| time.is_finite() && time >= 0.0);
+        if !sound(start) || !sound(end) || matches!((start, end), (Some(a), Some(b)) if b <= a) {
+            return Err(AppError::BadClip);
+        }
+        lock(&self.0.entries)
+            .iter_mut()
+            .find(|entry| entry.id == id)
+            .map(|entry| entry.clip = (start, end))
+            .ok_or(AppError::BadPoolItem)
+    }
+
+    /// Where the entry with this source begins and ends, if it is cut.
+    pub fn clip_of(&self, source: &Source) -> (Option<f64>, Option<f64>) {
+        lock(&self.0.entries)
+            .iter()
+            .find(|entry| &entry.source == source)
+            .map_or((None, None), |entry| entry.clip)
     }
 
     /// The source of an entry, whatever is known of it yet.

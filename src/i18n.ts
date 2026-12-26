@@ -125,6 +125,10 @@ export const TEXTS = {
   poolUploadHint: ['Dateien von diesem Gerät kommen auf den Rechner und in den Pool.', 'Files from this device go to the computer and into the pool.'],
   poolStreamHint: ['Eine Adresse je Zeile. Alle kommen in den Pool.', 'One address per line. All of them go into the pool.'],
   poolDragHint: ['Auf eine Ausgabe ziehen', 'Drag onto an output'],
+  clipTitle: ['Zuschneiden: Start und Ende festlegen', 'Cut: set start and end'],
+  clipName: ['{name} zuschneiden', 'Cut {name}'],
+  clipFrom: ['Von', 'From'],
+  clipTo: ['Bis', 'To'],
   queueTitle: ['Warteschlange', 'Queue'],
   queueAdd: ['In die Warteschlange: spielt, sobald das Vorherige endet', 'Add to the queue: plays once what comes before has ended'],
   queueAddName: ['{name} in die Warteschlange', 'Add {name} to the queue'],
@@ -164,7 +168,8 @@ export const TEXTS = {
     'Meldungen der App, von mpv und yt-dlp. Der Export enthält Dateinamen und Adressen der Quellen, aber keine Zugangsdaten.',
     'Reports of the app, mpv and yt-dlp. The export holds the names of files and the addresses of sources, but no credentials.',
   ],
-  logProblems: ['Nur Warnungen und Fehler', 'Only warnings and errors'],
+  logSearch: ['Suchen …', 'Search …'],
+  logSearchLabel: ['Im Protokoll suchen', 'Search the log'],
   logExport: ['Protokoll exportieren', 'Export log'],
   logExported: ['Gespeichert: {path}', 'Saved: {path}'],
   textFiles: ['Textdatei (*.txt)', 'Text file (*.txt)'],
@@ -394,6 +399,13 @@ export const TEXTS = {
   toolOptional: ['optional', 'optional'],
   toolOwn: ['Eigene Datei …', 'Own file …'],
   toolOwnHint: ['Eine eigene Programmdatei statt der geladenen verwenden.', 'Use a program file of your own in place of the fetched one.'],
+  toolArgs: ['Weitere Argumente', 'Further arguments'],
+  toolCookies: ['Cookies aus Browser', 'Cookies from browser'],
+  toolCookiesNone: ['Keine', 'None'],
+  toolOptionsHint: [
+    'Gilt für alles, was ab jetzt geöffnet wird. Cookies helfen, wenn eine Seite eine Anmeldung verlangt oder Videos verweigert.',
+    'Applies to everything opened from now on. Cookies help when a site asks for a login or refuses videos.',
+  ],
   toolNewest: ['Das ist die neueste Version.', 'This is the newest version.'],
   toolNewerBuild: ['Ein neuerer Build ({version}) ist erschienen.', 'A newer build ({version}) is out.'],
   toolNewerPackage: [
@@ -475,7 +487,7 @@ export const TEXTS = {
   lineError: ['Zeile {line}: {text}', 'Line {line}: {text}'],
   enterAddress: ['Bitte eine Adresse eintragen.', 'Please enter an address.'],
   saveDialogTitle: ['Ausgaben speichern', 'Save outputs'],
-  saveDefaultName: ['Ausgaben.asproj', 'Outputs.asproj'],
+  saveDefaultName: ['Ausgaben.srproj', 'Outputs.srproj'],
   loadDialogTitle: ['Ausgaben laden', 'Load outputs'],
   mediaFiles: ['Film und Audio', 'Film and audio'],
   allFiles: ['Alle Dateien', 'All files'],
@@ -546,12 +558,13 @@ const TARGETS: ReadonlyArray<readonly [attribute: string, apply: (el: Element, t
   ['data-i18n', (el, text) => void (el.textContent = text)],
   ['data-i18n-title', (el, text) => el.setAttribute('title', text)],
   ['data-i18n-label', (el, text) => el.setAttribute('aria-label', text)],
+  ['data-i18n-placeholder', (el, text) => el.setAttribute('placeholder', text)],
 ];
 
 /**
  * Puts the texts of the language in use into the page. An element names its
- * text with `data-i18n` (its content), `data-i18n-title` (its tooltip) and
- * `data-i18n-label` (its `aria-label`).
+ * text with `data-i18n` (its content), `data-i18n-title` (its tooltip),
+ * `data-i18n-label` (its `aria-label`) and `data-i18n-placeholder`.
  */
 export function translatePage(root: ParentNode): void {
   for (const [attribute, apply] of TARGETS) {

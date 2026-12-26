@@ -11,7 +11,7 @@ use crate::log;
 use crate::player::Player;
 use crate::setup::Setup;
 
-const FILE_NAME: &str = "last.asproj";
+const FILE_NAME: &str = "last.srproj";
 /// How often it is looked whether there is something new to keep.
 const LOOK: Duration = Duration::from_secs(5);
 
@@ -33,6 +33,11 @@ pub struct Last {
 
 impl Last {
     pub fn new(dir: &Path) -> Self {
+        // Up to version 1.5 the file had another ending.
+        let (old, new) = (dir.join("last.asproj"), dir.join(FILE_NAME));
+        if old.is_file() && !new.exists() {
+            let _ = std::fs::rename(old, new);
+        }
         Self {
             file: dir.join(FILE_NAME),
             stage: Mutex::new(Stage::Loading),

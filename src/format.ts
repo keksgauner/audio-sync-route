@@ -22,6 +22,13 @@ export function formatTime(seconds: number): string {
  * Time shown beside the position slider: "12:34 / 1:54:03". A live stream has
  * no end to name, so there it is the position alone: "12:34".
  */
+/** Reads a time typed as `1:23`, `1:02:03` or seconds; null if empty or no time. */
+export function parseTime(text: string): number | null {
+  const parts = text.trim().replace(',', '.').split(':');
+  if (parts.length > 3 || parts.some((part) => part === '' || !/^\d+(\.\d+)?$/.test(part))) return null;
+  return parts.reduce((sum, part) => sum * 60 + Number(part), 0);
+}
+
 export function timeReadout(position: number, duration: number, live: boolean): string {
   return live ? formatTime(position) : `${formatTime(position)} / ${formatTime(duration)}`;
 }

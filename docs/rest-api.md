@@ -81,6 +81,7 @@ to the new one.
 | POST | `/api/pool` | `{"sources": ["/film.mkv", "https://…"]}` | Add files and addresses to the pool; one that is there already is not added again |
 | POST | `/api/pool/upload?name=ton.mp3` | the file itself | Send a file into the pool. Needs `Content-Length`, and must be allowed on the computer (`allowUpload` in the state), otherwise 403 |
 | DELETE | `/api/pool/{id}` | – | Remove an entry, also from the queue and from the outputs that play it. An uploaded file is deleted |
+| PATCH | `/api/pool/{id}` | `{"start": 10, "end": 95.5}` | Cut an entry: where it begins and ends, in seconds; a side left out or `null` is not cut. 422 if the end is not after the start |
 | PUT | `/api/queue` | `{"items": [2, 5]}` | Set which entries of the pool play after the current title, in this order; 404 for an unknown id, 422 for one without an end |
 | POST | `/api/playlist` | `{"address": "https://…", "limit": 50}` | The addresses of the videos in a playlist as `{"entries": […]}`, at most `limit` (1 to 200, 50 if left out); empty for anything else |
 | PUT | `/api/slots/{n}/pool` | `{"item": 3, "track": 2}` | Let an output play an entry of the pool; without `track` one that no other output plays. 404 if the entry is not `ready` |

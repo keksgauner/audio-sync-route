@@ -405,6 +405,10 @@
           </div>
           <p id="info-mpv" class="hint" data-i18n="mpvHint" hidden>Spielt Ton und Bild; ohne mpv läuft nichts. Unter Linux kommt es aus der Paketverwaltung, unter Windows lädt die App es von GitHub.</p>
           <p id="mpv-missing" class="hint warn" hidden></p>
+          <div class="setting-row tool-option">
+            <label for="mpv-args" data-i18n="toolArgs">Weitere Argumente</label>
+            <input id="mpv-args" type="text" placeholder="--hwdec=auto" spellcheck="false" autocapitalize="off" autocomplete="off" />
+          </div>
           <div class="tool">
             <div class="tool-head">
               <span class="tool-name">yt-dlp</span>
@@ -421,22 +425,29 @@
             </div>
           </div>
           <p id="info-ytdlp" class="hint" data-i18n="ytdlpHint" hidden>Nur für Videoseiten wie YouTube. Geht eine Adresse nicht mehr, hilft oft eine neuere Version.</p>
+          <div class="setting-row tool-option">
+            <label for="ytdlp-cookies" data-i18n="toolCookies">Cookies aus Browser</label>
+            <select id="ytdlp-cookies"><option value="" data-i18n="toolCookiesNone">Keine</option></select>
+          </div>
+          <div class="setting-row tool-option">
+            <label for="ytdlp-args" data-i18n="toolArgs">Weitere Argumente</label>
+            <input id="ytdlp-args" type="text" placeholder="--js-runtimes node" spellcheck="false" autocapitalize="off" autocomplete="off" />
+          </div>
+          <p class="hint" data-i18n="toolOptionsHint">Gilt für alles, was ab jetzt geöffnet wird. Cookies helfen, wenn eine Seite eine Anmeldung verlangt oder Videos verweigert.</p>
           <p id="ytdlp-missing" class="hint" data-i18n="ytdlpMissing" hidden>Ohne yt-dlp lassen sich Seiten von Videoportalen nicht öffnen. Dateien und direkte Streams gehen trotzdem.</p>
           <p id="tools-error" class="error-text" role="alert"></p>
         </section>
 
         <section id="log-setting" class="panel setting" aria-labelledby="log-title" hidden>
-          <h3 id="log-title" data-i18n="logTitle">Protokoll</h3>
-          <div class="setting-row">
-            <label class="check"><input id="log-problems" type="checkbox" /> <span data-i18n="logProblems">Nur Warnungen und Fehler</span></label>
+          <div class="setting-row log-head">
+            <h3 id="log-title" data-i18n="logTitle">Protokoll</h3>
             <button class="info" type="button" aria-expanded="false" aria-controls="info-log" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+            <span id="log-status" class="hint" role="status"></span>
+            <button id="log-export" type="button" data-i18n="logExport">Protokoll exportieren</button>
           </div>
           <p id="info-log" class="hint" data-i18n="logHint" hidden>Meldungen der App, von mpv und yt-dlp. Der Export enthält Dateinamen und Adressen der Quellen, aber keine Zugangsdaten.</p>
           <ol id="log-list" class="log-list" tabindex="0" aria-labelledby="log-title"></ol>
-          <div class="endpoint">
-            <button id="log-export" type="button" data-i18n="logExport">Protokoll exportieren</button>
-            <span id="log-status" class="hint" role="status"></span>
-          </div>
+          <input id="log-search" type="search" placeholder="Suchen …" aria-label="Im Protokoll suchen" data-i18n-placeholder="logSearch" data-i18n-label="logSearchLabel" spellcheck="false" autocomplete="off" />
         </section>
 
         <!-- App window only. -->

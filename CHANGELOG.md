@@ -12,8 +12,19 @@ Changes per version, from the user's point of view. The format follows
 - The address of a playlist asks how many of its videos to take and puts them in the
   pool and the queue. Before, only its first video played.
 
+- An entry of the pool can be cut: the scissors set where it begins and ends.
+- Settings for the programs: yt-dlp can take the cookies of a browser, and both yt-dlp
+  and mpv take further arguments.
+- A site that refuses a video (HTTP 403) now says what often helps: updating yt-dlp,
+  a browser's cookies, or installing Deno.
+
 ### Changed
 
+- The package is named `de.keksgauner.syncroute`. Settings, fetched programs and the last
+  state move over from the old folders at the first start.
+- Projects are saved with the ending `.srproj`. Files ending in `.asproj` still open.
+- The log can be searched; "Only warnings and errors" is gone (search for "warning"
+  or "error"), and the export stands at the top right.
 - In the browser "Upload from this device" is a way in the "Add" menu.
 - An entry can always be removed from the pool; the outputs that play it lose it too.
 

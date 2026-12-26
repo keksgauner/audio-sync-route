@@ -58,7 +58,7 @@ meant for administrators.
   "Delete the application data"; with it, the settings, the cache and
   files uploaded into the pool go as well and nothing of the app is left.
 - Linux: remove the package. Packages never touch a home folder, so delete these three
-  folders yourself if you want nothing left: `de.keksgauner.audiosyncroute` in
+  folders yourself if you want nothing left: `de.keksgauner.syncroute` in
   `~/.config`, in `~/.cache` and in `~/.local/share`. The last one also holds files
   uploaded into the pool.
 

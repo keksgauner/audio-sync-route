@@ -31,13 +31,13 @@ Pfade werden nie fest eingetragen, sondern über die Pfad-Schnittstelle von Taur
 
 | Daten | Linux | Windows |
 | --- | --- | --- |
-| Einstellungen (`settings.json`) | `~/.config/de.keksgauner.audiosyncroute/` | `%APPDATA%\de.keksgauner.audiosyncroute\` |
+| Einstellungen (`settings.json`) | `~/.config/de.keksgauner.syncroute/` | `%APPDATA%\de.keksgauner.syncroute\` |
 | Zertifikat der Fernbedienung samt Schlüssel (`remote-certificate.json`) | wie Einstellungen | wie Einstellungen |
-| Von der App geladene Programme (`tools/`: yt-dlp, unter Windows mpv) | `~/.local/share/de.keksgauner.audiosyncroute/` | `%APPDATA%\de.keksgauner.audiosyncroute\` |
-| Cache (z. B. berechnete Wellenformen) | `~/.cache/de.keksgauner.audiosyncroute/` | `%LOCALAPPDATA%\de.keksgauner.audiosyncroute\` |
-| Daten der Web-Ansicht (z. B. gemerkte Zoomstufe, Darstellung) | `~/.local/share/de.keksgauner.audiosyncroute/` | `%LOCALAPPDATA%\de.keksgauner.audiosyncroute\` |
-| Zuletzt eingestellter Zustand (`last.asproj`) | `~/.local/share/de.keksgauner.audiosyncroute/` | `%APPDATA%\de.keksgauner.audiosyncroute\` |
-| Über den Browser hochgeladene Dateien (`uploads/`) | `~/.local/share/de.keksgauner.audiosyncroute/` | `%APPDATA%\de.keksgauner.audiosyncroute\` |
+| Von der App geladene Programme (`tools/`: yt-dlp, unter Windows mpv) | `~/.local/share/de.keksgauner.syncroute/` | `%APPDATA%\de.keksgauner.syncroute\` |
+| Cache (z. B. berechnete Wellenformen) | `~/.cache/de.keksgauner.syncroute/` | `%LOCALAPPDATA%\de.keksgauner.syncroute\` |
+| Daten der Web-Ansicht (z. B. gemerkte Zoomstufe, Darstellung) | `~/.local/share/de.keksgauner.syncroute/` | `%LOCALAPPDATA%\de.keksgauner.syncroute\` |
+| Zuletzt eingestellter Zustand (`last.srproj`) | `~/.local/share/de.keksgauner.syncroute/` | `%APPDATA%\de.keksgauner.syncroute\` |
+| Über den Browser hochgeladene Dateien (`uploads/`) | `~/.local/share/de.keksgauner.syncroute/` | `%APPDATA%\de.keksgauner.syncroute\` |
 | Protokolle | im Datenverzeichnis unter `logs/` | im Datenverzeichnis unter `logs\` |
 
 - Der Cache darf jederzeit gelöscht werden; die App baut ihn neu auf. Wellenformen
@@ -58,7 +58,7 @@ Pfade werden nie fest eingetragen, sondern über die Pfad-Schnittstelle von Taur
 
 ## Projektdateien
 
-- Der Anwender bestimmt den Speicherort. Endung: `.asproj`, Inhalt: JSON.
+- Der Anwender bestimmt den Speicherort. Endung: `.srproj`, Inhalt: JSON.
 - Die Datei hält den Aufbau der Ausgaben: je Ausgabe Name, Gerät, Lautstärke, Stumm, nur für Remote,
   Versatz, Quelle und Tonspur, dazu welche die Haupttonspur ist, und die Quellen im Pool.
 - Die Datei enthält ein Feld `version` für das Format. Ältere Versionen werden beim

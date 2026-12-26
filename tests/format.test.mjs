@@ -10,6 +10,7 @@ import {
   timeReadout,
   trackLabel,
   visibleDevices,
+  parseTime,
 } from '../src/format.ts';
 
 const AUTO = { name: 'auto', description: 'Autoselect device', preferred: true };
@@ -198,4 +199,14 @@ test('timeReadout: position and length, for a live stream the position alone', (
   assert.equal(timeReadout(0, 0, false), '0:00 / 0:00');
   assert.equal(timeReadout(754, 760, true), '12:34');
   assert.equal(timeReadout(3700, 3705, true), '1:01:40');
+});
+
+test('parseTime: minutes and seconds, hours, plain seconds', () => {
+  assert.equal(parseTime('1:23'), 83);
+  assert.equal(parseTime(' 1:02:03 '), 3723);
+  assert.equal(parseTime('90'), 90);
+  assert.equal(parseTime('0:01,5'), 1.5);
+  assert.equal(parseTime(''), null);
+  assert.equal(parseTime('abc'), null);
+  assert.equal(parseTime('1::2'), null);
 });

@@ -24,6 +24,7 @@ pub mod tls;
 pub mod tools;
 pub mod updates;
 pub mod waveform;
+pub mod ytdl;
 
 use std::sync::{Arc, OnceLock};
 
@@ -95,6 +96,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::add_to_pool,
             commands::remove_from_pool,
             commands::set_queue,
+            commands::set_clip,
             commands::playlist,
             commands::assign_from_pool,
             commands::cancel_download,
@@ -109,6 +111,8 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::reset,
             commands::tools,
             commands::check_tools,
+            commands::tool_options,
+            commands::set_tool_options,
             commands::fetch_ytdlp,
             commands::fetch_mpv,
             commands::app_info,
@@ -138,6 +142,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::open_remote,
         ])
         .setup(move |app| {
+            adopt_old_folders(app.handle());
             if let Ok(dir) = app.path().app_data_dir() {
                 log::set_dir(&dir.join("logs"));
             }
@@ -200,6 +205,8 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             let _ = player.set_allow_picture(settings.allow_picture);
             let _ = player.set_allow_control(settings.allow_control);
             let _ = player.set_allow_upload(settings.allow_upload);
+            ytdl::set(&settings.ytdlp_cookies, &settings.ytdlp_args);
+            player.set_extra_args(ytdl::split(&settings.mpv_args));
             let _ = player.set_max_height(settings.max_height);
             let _ = player.set_language(settings.language);
             if settings.show_waveform {
@@ -243,5 +250,73 @@ pub fn run() {
     if let Err(error) = start() {
         eprintln!("Video Audio Sync Route konnte nicht gestartet werden: {error}");
         std::process::exit(1);
+    }
+}
+
+/// What the app's folders were named up to version 1.5.
+const OLD_IDENTIFIER: &str = "de.keksgauner.audiosyncroute";
+
+/// Moves what an older version kept under its old name to where it is looked
+/// for now: settings, fetched programs, the last state, the cache. What is
+/// there already under the new name stays.
+fn adopt_old_folders(app: &tauri::AppHandle) {
+    let paths = app.path();
+    let folders = [
+        paths.app_config_dir(),
+        paths.app_data_dir(),
+        paths.app_local_data_dir(),
+        paths.app_cache_dir(),
+    ];
+    for new in folders.into_iter().flatten() {
+        adopt(&new.with_file_name(OLD_IDENTIFIER), &new);
+    }
+}
+
+/// Moves the contents of `old` into `new`, but for names `new` already has.
+fn adopt(old: &std::path::Path, new: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(old) else {
+        return;
+    };
+    if std::fs::create_dir_all(new).is_err() {
+        return;
+    }
+    for entry in entries.flatten() {
+        let target = new.join(entry.file_name());
+        if !target.exists() {
+            let _ = std::fs::rename(entry.path(), target);
+        }
+    }
+    // Only goes if nothing was left behind.
+    let _ = std::fs::remove_dir(old);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::adopt;
+    use std::fs;
+
+    #[test]
+    fn the_old_folder_moves_over_without_replacing_anything() {
+        let dir =
+            std::env::temp_dir().join(format!("audio-sync-route-adopt-{}", std::process::id()));
+        let (old, new) = (dir.join("old"), dir.join("new"));
+        fs::create_dir_all(old.join("tools")).unwrap();
+        fs::create_dir_all(&new).unwrap();
+        fs::write(old.join("settings.json"), "old").unwrap();
+        fs::write(old.join("tools").join("yt-dlp"), "x").unwrap();
+        fs::write(old.join("last.asproj"), "old").unwrap();
+        fs::write(new.join("last.asproj"), "new").unwrap();
+        adopt(&old, &new);
+        assert_eq!(
+            fs::read_to_string(new.join("settings.json")).unwrap(),
+            "old"
+        );
+        assert!(new.join("tools").join("yt-dlp").is_file());
+        assert_eq!(fs::read_to_string(new.join("last.asproj")).unwrap(), "new");
+        // What was not taken stays where it was.
+        assert!(old.join("last.asproj").is_file());
+        // Without an old folder nothing happens.
+        adopt(&dir.join("none"), &new);
+        fs::remove_dir_all(dir).unwrap();
     }
 }

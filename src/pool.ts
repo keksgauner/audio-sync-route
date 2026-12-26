@@ -2,7 +2,7 @@
 // one of its tracks is dragged onto an output.
 
 import type { AudioTrack, PoolItem, SlotState } from './types.ts';
-import { formatTime, trackLabel } from './format.ts';
+import { formatTime, parseTime, trackLabel } from './format.ts';
 import { t } from './i18n.ts';
 
 /** An entry of the pool, and which of its tracks; null leaves the choice to the app. */
@@ -50,6 +50,8 @@ const SCROLL_STEP_PX = 12;
 
 export interface PoolActions {
   remove(item: number): void;
+  /** Cuts the entry to the part between the two times, in seconds. */
+  clip(item: number, start: number | null, end: number | null): void;
   /** Puts the entry at the end of the queue. */
   queue(item: number): void;
   drop(pick: PoolPick, target: DropTarget): void;
@@ -67,6 +69,8 @@ export interface PoolView {
 
 export function createPool(list: HTMLUListElement, actions: PoolActions): PoolView {
   let signature = '';
+  /** The entries whose fields for start and end are folded out. */
+  const cutting = new Set<number>();
   let drag: { pick: PoolPick; label: string; source: HTMLElement; pointerId: number; startX: number; startY: number; x: number; y: number; ghost: HTMLElement | null } | null = null;
 
   function endDrag(commit: boolean): void {
@@ -168,7 +172,26 @@ export function createPool(list: HTMLUListElement, actions: PoolActions): PoolVi
     }
     head.append(name);
     if (item.isStream) head.append(span('tag', 'Stream'));
-    if (item.duration !== null && item.duration > 0) head.append(span('pool-time', formatTime(item.duration)));
+    const finite = item.duration !== null && item.duration > 0;
+    const isCut = item.clipStart !== null || item.clipEnd !== null;
+    if (finite) {
+      const whole = formatTime(item.duration ?? 0);
+      head.append(span('pool-time', isCut ? `${formatTime(item.clipStart ?? 0)}–${item.clipEnd === null ? whole : formatTime(item.clipEnd)}` : whole));
+      const cut = document.createElement('button');
+      cut.type = 'button';
+      cut.className = 'pool-queue pool-cut';
+      cut.textContent = '✂';
+      cut.title = t('clipTitle');
+      cut.setAttribute('aria-label', t('clipName', { name: item.fileName }));
+      cut.setAttribute('aria-expanded', String(cutting.has(item.id)));
+      cut.classList.toggle('used', isCut);
+      cut.addEventListener('click', () => {
+        if (!cutting.delete(item.id)) cutting.add(item.id);
+        signature = '';
+        actions.clip(item.id, item.clipStart, item.clipEnd);
+      });
+      head.append(cut);
+    }
     // What has no end never lets the next one have its turn.
     const endless = item.status === 'ready' && !(item.duration !== null && item.duration > 0);
     const queue = document.createElement('button');
@@ -191,6 +214,31 @@ export function createPool(list: HTMLUListElement, actions: PoolActions): PoolVi
     remove.addEventListener('click', () => actions.remove(item.id));
     head.append(remove);
     li.append(head);
+    if (finite && cutting.has(item.id)) {
+      const fields = document.createElement('div');
+      fields.className = 'pool-clip';
+      const field = (label: string, value: number | null): HTMLInputElement => {
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.inputMode = 'decimal';
+        input.placeholder = '0:00';
+        input.value = value === null ? '' : formatTime(value);
+        input.setAttribute('aria-label', label);
+        const text = document.createElement('label');
+        text.append(label, ' ', input);
+        fields.append(text);
+        return input;
+      };
+      const from = field(t('clipFrom'), item.clipStart);
+      const to = field(t('clipTo'), item.clipEnd);
+      for (const input of [from, to]) {
+        input.addEventListener('change', () => {
+          signature = '';
+          actions.clip(item.id, parseTime(from.value), parseTime(to.value));
+        });
+      }
+      li.append(fields);
+    }
     if (item.error !== null) li.append(span('error-text', item.error));
     if (item.tracks.length > 0) {
       const tracks = document.createElement('div');

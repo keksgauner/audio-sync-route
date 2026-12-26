@@ -363,6 +363,9 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 .queue-item { min-width: 0; }
 .queue-item .pool-name { display: inline-block; max-width: calc(100% - 9.5rem); }
 .queue-item .pool-time { margin: 0 4px; }
+.pool-clip { display: flex; gap: 10px; flex-wrap: wrap; color: var(--muted); }
+.pool-clip input { width: 5.5em; }
+.pool-cut.used { border-color: var(--accent); color: var(--accent); }
 /* Yellow: an output plays it, and removing takes it away there too. */
 .pool-remove.used { border-color: var(--warn, #d9a400); color: var(--warn, #b58900); background: color-mix(in srgb, var(--warn, #d9a400) 14%, transparent); }
 .pool-queue { flex: none; width: 26px; height: 26px; padding: 0; line-height: 1; }
@@ -803,6 +806,8 @@ summary:hover::before { border-color: var(--accent); }
 .setting h3 { margin: 0; }
 .setting .hint { margin: 0; }
 .setting-row { display: flex; align-items: center; gap: 10px; }
+.tool-option { flex-wrap: wrap; }
+.tool-option input[type="text"] { flex: 1 1 14rem; min-width: 0; font-family: var(--mono, monospace); }
 /* The "i" that folds out what a setting does. */
 .info { flex: none; width: 24px; height: 24px; padding: 0; border-radius: 50%; color: var(--muted); font-size: 0.85rem; font-weight: 700; line-height: 1; }
 .info[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
@@ -858,7 +863,11 @@ summary:hover::before { border-color: var(--accent); }
 .log-text { min-width: 0; overflow-wrap: anywhere; user-select: text; }
 .log-warning .log-text { color: light-dark(#8a4b00, #fbbf24); }
 .log-error .log-text { color: var(--alert); }
-.log-list.problems-only .log-info { display: none; }
+.log-list li[hidden] { display: none; }
+.log-head h3 { margin: 0; }
+.log-head #log-status { margin-left: auto; min-width: 0; overflow-wrap: anywhere; }
+.log-head #log-status:empty + #log-export { margin-left: 0; }
+#log-search { width: 100%; }
 .about { justify-self: stretch; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .about > div { flex: 1 1 14em; min-width: 0; }
 .about-name { font-weight: 600; font-size: 1.05rem; }

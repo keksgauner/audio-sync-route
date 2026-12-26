@@ -39,7 +39,15 @@ export function createLogView(section: HTMLElement): LogView {
     return el;
   };
   const list = find<HTMLOListElement>('#log-list');
-  const problems = find<HTMLInputElement>('#log-problems');
+  const search = find<HTMLInputElement>('#log-search');
+  /** Rows that hold every word typed are shown: in the area, the text or the level. */
+  const shows = (item: HTMLElement, words: string[]): boolean => {
+    // The level is found in both languages: log-warning, Warnung.
+    const level = item.className.includes('warning') ? 'warnung' : item.className.includes('error') ? 'fehler' : '';
+    const text = `${item.className} ${level} ${item.textContent}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  };
+  const words = (): string[] => search.value.toLowerCase().split(/\s+/).filter((word) => word !== '');
   const exportButton = find<HTMLButtonElement>('#log-export');
   const status = find('#log-status');
   let last = 0;
@@ -54,7 +62,14 @@ export function createLogView(section: HTMLElement): LogView {
       if (entries.length === 0) return;
       last = entries[entries.length - 1].id;
       const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < AT_END_PX;
-      list.append(...entries.map(row));
+      const wanted = words();
+      list.append(
+        ...entries.map((entry) => {
+          const item = row(entry);
+          item.hidden = !shows(item, wanted);
+          return item;
+        }),
+      );
       while (list.childElementCount > MAX_ROWS) list.firstElementChild?.remove();
       if (atEnd) list.scrollTop = list.scrollHeight;
     } catch {
@@ -64,8 +79,9 @@ export function createLogView(section: HTMLElement): LogView {
     }
   }
 
-  problems.addEventListener('change', () => {
-    list.classList.toggle('problems-only', problems.checked);
+  search.addEventListener('input', () => {
+    const wanted = words();
+    for (const item of list.children) (item as HTMLElement).hidden = !shows(item as HTMLElement, wanted);
     list.scrollTop = list.scrollHeight;
   });
 

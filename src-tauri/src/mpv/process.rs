@@ -59,6 +59,7 @@ pub(crate) fn stream_args(ytdl: Option<&Path>) -> Vec<String> {
         // Of a playlist only the first video is wanted; do not list them all.
         "--ytdl-raw-options-append=playlist-items=1".to_string(),
     ];
+    args.extend(crate::ytdl::raw_options(&crate::ytdl::arguments()));
     if let Some(ytdl) = ytdl {
         args.push(format!(
             "--script-opts-append=ytdl_hook-ytdl_path={}",

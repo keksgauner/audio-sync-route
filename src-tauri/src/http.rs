@@ -465,6 +465,12 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
                 .ok_or_else(|| missing("items"))?;
             to_json(player.set_queue(items)?)
         }
+        ("PATCH", ["pool", item]) => {
+            let item = item.parse().map_err(|_| ApiError::NotFound)?;
+            let body = parse_body(request.body)?;
+            let time = |key: &str| body.get(key).and_then(Value::as_f64);
+            to_json(player.set_clip(item, time("start"), time("end"))?)
+        }
         ("DELETE", ["pool", item]) => {
             let item = item.parse().map_err(|_| ApiError::NotFound)?;
             to_json(player.remove_from_pool(item)?)
@@ -1391,6 +1397,7 @@ mod tests {
         assert_eq!(ask("POST", "/api/pool", "{}"), 400);
         assert_eq!(ask("POST", "/api/pool", r#"{"sources":["av://x"]}"#), 422);
         assert_eq!(ask("DELETE", "/api/pool/5", ""), 404);
+        assert_eq!(ask("PATCH", "/api/pool/5", r#"{"start":1}"#), 404);
         assert_eq!(ask("PUT", "/api/queue", "{}"), 400);
         assert_eq!(ask("POST", "/api/playlist", "{}"), 400);
         assert_eq!(ask("POST", "/api/playlist", r#"{"address":"av://x"}"#), 422);
@@ -2147,7 +2154,13 @@ mod tests {
     #[test]
     fn connections_that_come_at_once_are_all_answered() {
         use std::io::Write;
-        for port in 47_440_u16..47_455 {
+        for _ in 0..15 {
+            // A port the system has free right now: a fixed one may still be
+            // held from a run a moment ago.
+            let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+                .and_then(|listener| listener.local_addr())
+                .unwrap()
+                .port();
             let remote = Remote::new(
                 Arc::new(player()),
                 assets(),

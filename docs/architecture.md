@@ -65,7 +65,7 @@ Interface (src/, TypeScript)           same interface in the browser
 | `settings.rs` | Persistent settings. |
 | `waveform.rs` | Waveforms for the clips: computing them, keeping them in memory, storing them in the cache. |
 | `setup.rs` | Project file: the layout of the outputs, saved to a file and loaded from it (the menu at the top right). |
-| `last.rs` | Keeps what was set up last (`last.asproj`) and brings it back at the start. |
+| `last.rs` | Keeps what was set up last (`last.srproj`) and brings it back at the start. |
 | `error.rs` | Error type with the messages for the user, German and English. |
 | `lang.rs` | The language of the interface: `de` or `en`. |
 | `links.rs` | Which browsers are currently linked to which output. |
@@ -399,8 +399,9 @@ GitHub Actions builds the installers (`.github/workflows/build.yml`):
 - **mpv and yt-dlp:** neither is part of an installer. The Linux packages name mpv as
   a dependency and recommend yt-dlp.
 - **Name of the packages:** the app was called Audio Sync Route up to 1.0.0. The binary
-  and the identifier keep that name, so settings stay where they are; the Linux packages
-  declare that they replace `audio-sync-route`.
+  keeps that name; the Linux packages declare that they replace `audio-sync-route`. The
+  identifier is `de.keksgauner.syncroute` since 1.6.0; `adopt_old_folders` in `lib.rs`
+  moves what lay under `de.keksgauner.audiosyncroute` over at the start.
 - **Test build:** start the "Build" workflow manually; the installers are available as artifacts
   on the workflow run.
 

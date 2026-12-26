@@ -6,7 +6,7 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { commandError, getLanguage, t, type Language } from './i18n.ts';
-import type { AppInfo, BrowserPictureState, Clock, DirListing, ListenState, LogEntry, OutputDevice, PlayerState, RemoteInfo, Tools, ToolsNews, Update, WaveformState } from './types.ts';
+import type { AppInfo, BrowserPictureState, Clock, DirListing, ListenState, LogEntry, OutputDevice, PlayerState, RemoteInfo, ToolOptions, Tools, ToolsNews, Update, WaveformState } from './types.ts';
 
 /** Position of an output in `PlayerState.slots`. */
 export type SlotIndex = number;
@@ -224,6 +224,11 @@ export async function playlist(address: string, limit: number): Promise<string[]
   return (await request<{ entries: string[] }>({ method: 'POST', path: '/api/playlist', body: { address, limit } })).entries;
 }
 
+/** Cuts an entry of the pool to the part from `start` to `end`, in seconds; null leaves that side alone. */
+export function setClip(item: number, start: number | null, end: number | null): Promise<PlayerState> {
+  return call('set_clip', { item, start, end }, { method: 'PATCH', path: `/api/pool/${item}`, body: { start, end } });
+}
+
 /** Sets which entries of the pool play after the current title, in this order. */
 export function setQueue(items: number[]): Promise<PlayerState> {
   return call('set_queue', { items }, { method: 'PUT', path: '/api/queue', body: { items } });
@@ -379,7 +384,9 @@ export function setPictureRect(rect: PictureRect): Promise<void> {
   return invokeCommand('set_picture_rect', { rect });
 }
 
-const SETUP_FILTERS = [{ name: 'Video Audio Sync Route (*.asproj)', extensions: ['asproj'] }];
+const SETUP_FILTERS = [{ name: 'Video Audio Sync Route (*.srproj)', extensions: ['srproj'] }];
+/** Files saved up to version 1.5 end in `.asproj`. */
+const OLD_SETUP_FILTERS = [{ name: 'Video Audio Sync Route (*.srproj, *.asproj)', extensions: ['srproj', 'asproj'] }];
 
 function dialogError(error: unknown): Error {
   return new Error(typeof error === 'string' ? error : error instanceof Error ? error.message : String(error));
@@ -397,7 +404,7 @@ export async function pickSetupToSave(): Promise<string | null> {
 /** Desktop only. Lets the user choose a file with saved outputs. Resolves with its path, or null if cancelled. */
 export async function pickSetupToLoad(): Promise<string | null> {
   try {
-    const filters = [...SETUP_FILTERS, { name: t('allFiles'), extensions: ['*'] }];
+    const filters = [...OLD_SETUP_FILTERS, { name: t('allFiles'), extensions: ['*'] }];
     return await open({ title: t('loadDialogTitle'), multiple: false, directory: false, filters });
   } catch (error) {
     throw dialogError(error);
@@ -504,6 +511,16 @@ export function setRemoteCertificate(certificate: string | null, key: string | n
 /** Desktop only. Which of the programs the app relies on are there. */
 export function getTools(): Promise<Tools> {
   return invokeCommand('tools');
+}
+
+/** Desktop only. */
+export function getToolOptions(): Promise<ToolOptions> {
+  return invokeCommand('tool_options');
+}
+
+/** Desktop only. Applies to what is opened from now on. */
+export function setToolOptions(options: ToolOptions): Promise<ToolOptions> {
+  return invokeCommand('set_tool_options', { options });
 }
 
 /** Desktop only. Asks whether newer versions of mpv and yt-dlp are out. */

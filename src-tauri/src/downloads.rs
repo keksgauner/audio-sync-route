@@ -421,7 +421,7 @@ impl Downloads {
         loop {
             if download.is_failed() {
                 let why = lock(&self.0.broken).take();
-                return Err(AppError::SiteFailed(why.unwrap_or_default()));
+                return Err(crate::ytdl::failed(why.unwrap_or_default()));
             }
             if ready() {
                 return Ok(());
@@ -479,6 +479,7 @@ impl Downloads {
         ));
         let started = Instant::now();
         let mut command = Command::new(ytdl.unwrap_or_else(|| PathBuf::from("yt-dlp")));
+        command.args(crate::ytdl::arguments());
         command
             .args(["--dump-single-json", "--flat-playlist", "--playlist-end"])
             .arg(limit.to_string())
@@ -490,7 +491,7 @@ impl Downloads {
             Ok(()) => {}
             Err(Failure::NotStarted(_)) => return Ok(Vec::new()),
             Err(Failure::Said(why)) if why.contains("Unsupported URL") => return Ok(Vec::new()),
-            Err(Failure::Said(why)) => return Err(AppError::SiteFailed(why)),
+            Err(Failure::Said(why)) => return Err(crate::ytdl::failed(why)),
         }
         let info: Value = info
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -503,6 +504,7 @@ impl Downloads {
         let started = Instant::now();
         let answer = folder.join("answer.json");
         let mut command = Command::new(ytdl);
+        command.args(crate::ytdl::arguments());
         command
             // The user's own settings apply here: a site may want their login.
             .args(["--dump-single-json", "--no-playlist", "--playlist-items"])
@@ -517,7 +519,7 @@ impl Downloads {
                 return Ok(None);
             }
             Err(Failure::Said(why)) if why.contains("Unsupported URL") => return Ok(None),
-            Err(Failure::Said(why)) => return Err(AppError::SiteFailed(why)),
+            Err(Failure::Said(why)) => return Err(crate::ytdl::failed(why)),
         }
         let info: Value = fs::read(&answer)
             .ok()
@@ -757,6 +759,7 @@ impl Job {
         stopped: &dyn Fn() -> bool,
     ) -> std::result::Result<(), String> {
         let mut command = Command::new(&self.ytdl);
+        command.args(crate::ytdl::arguments());
         command
             // What was set for the site is in the answer already; the rest could
             // put the file elsewhere.

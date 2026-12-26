@@ -492,8 +492,10 @@ struct Inner {
     /// The main output has played since the last title began: only then does
     /// its end bring the next one.
     queue_armed: bool,
-    /// The main output stands at its end.
+    /// The main output stands at its end, or at the end its entry is cut to.
     ended: bool,
+    /// It has just played up to where its entry is cut and is to stop there.
+    cut: bool,
     downloads: Downloads,
     /// When `position` was set last.
     position_at: Instant,
@@ -1072,6 +1074,14 @@ impl Inner {
 
     fn play(&mut self) -> Result<()> {
         self.ensure_loaded()?;
+        // A cut entry begins at its start, also anew once it is through.
+        let (start, end) = self.main_clip();
+        if start.is_some() || end.is_some() {
+            let from = start.unwrap_or(0.0);
+            if self.position < from || end.is_some_and(|end| self.position >= end - 0.05) {
+                self.seek(from)?;
+            }
+        }
         let pace = self.pace();
         self.slots[self.master].set_pace(pace)?;
         let Some((main, mut followers)) = split_main(&mut self.slots, self.master) else {
@@ -1159,6 +1169,7 @@ impl Inner {
     fn sync_step(&mut self) -> Result<()> {
         let now = Instant::now();
         let pace = self.pace();
+        let (_, clip_end) = self.main_clip();
         // Another output may have become the main one, or it turned out to be live.
         self.slots[self.master].set_pace(pace)?;
         let Some((master_slot, followers)) = split_main(&mut self.slots, self.master) else {
@@ -1181,6 +1192,10 @@ impl Inner {
             None => plausible(master.get_f64("time-pos")?, master_start)
                 .map_or(self.position, |position| position - master_base),
         };
+        // Cut short, it ends where the user said.
+        let cut = clip_end.is_some_and(|end| position >= end);
+        self.cut = cut && !paused && !ended;
+        let ended = ended || cut;
         let playing = !paused && !ended;
         self.ended = ended;
         self.queue_armed |= playing;
@@ -1259,14 +1274,18 @@ impl Inner {
 
     fn tick(&mut self) {
         if let Some(why) = self.downloads.take_broken() {
-            self.notice = Some(AppError::SiteFailed(why).message(self.language));
+            self.notice = Some(crate::ytdl::failed(why).message(self.language));
         }
         if self.slots[self.master].mpv.is_none() {
             // Without the film there is nothing for them to show.
             self.close_pictures();
             return;
         }
-        if let Err(error) = self.sync_step() {
+        let step = self.sync_step();
+        if std::mem::take(&mut self.cut) {
+            self.pause_all();
+        }
+        if let Err(error) = step {
             let master = self.master;
             if self.slots[master]
                 .mpv
@@ -1361,6 +1380,14 @@ impl Inner {
     }
 
     /// Sets the position and notes when it was true.
+    /// Where the entry the main output plays begins and ends, if it is cut.
+    fn main_clip(&self) -> (Option<f64>, Option<f64>) {
+        match &self.slots[self.master].source {
+            Some(source) => self.pool.clip_of(source),
+            None => (None, None),
+        }
+    }
+
     /// Takes what it plays off an output. Without the main output's film
     /// nothing plays, and further windows have nothing to show.
     fn clear(&mut self, slot: usize) {
@@ -1545,6 +1572,7 @@ impl Player {
             queue: Vec::new(),
             queue_armed: false,
             ended: false,
+            cut: false,
             downloads: downloads.clone(),
             position_at: Instant::now(),
             playing: false,
@@ -1657,6 +1685,12 @@ impl Player {
         Ok(self.state())
     }
 
+    /// Cuts an entry of the pool: it plays from `start` to `end`, in seconds.
+    pub fn set_clip(&self, item: u32, start: Option<f64>, end: Option<f64>) -> Result<PlayerState> {
+        self.pool.set_clip(item, start, end)?;
+        Ok(self.state())
+    }
+
     /// Sets what plays after the title of the main output, in this order:
     /// entries of the pool that have an end. The same entry may come twice.
     pub fn set_queue(&self, items: Vec<u32>) -> Result<PlayerState> {
@@ -1667,6 +1701,11 @@ impl Player {
             inner.queue = items;
             Ok(())
         })
+    }
+
+    /// Further arguments for every mpv started from now on.
+    pub fn set_extra_args(&self, args: Vec<String>) {
+        lock(&self.inner).options.extra_args = args;
     }
 
     /// The videos of a playlist at a video site, at most `limit`. Empty for
