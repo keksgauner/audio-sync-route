@@ -5,13 +5,14 @@ Changes per version, from the user's point of view. The format follows
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-26
+
 ### Added
 
 - A queue beside the pool: "+" at an entry lets it play once what comes before has
   ended, on the main output and on every output that played the same title.
 - The address of a playlist asks how many of its videos to take and puts them in the
   pool and the queue. Before, only its first video played.
-
 - An entry of the pool can be cut: the scissors set where it begins and ends.
 - Settings for the programs: yt-dlp can take the cookies of a browser, and both yt-dlp
   and mpv take further arguments.
