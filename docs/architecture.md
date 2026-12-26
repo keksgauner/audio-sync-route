@@ -107,7 +107,8 @@ measure how late its sound arrives, so there is a delay to set per device. Not f
 
 ## Remote control and safety
 
-- On at the start with HTTPS and all permissions, without a login; set only in the app's window.
+- Off until switched on, then with HTTPS and all permissions, without a login; set only in the
+  app's window.
 - `tls.rs` holds the port and passes connections on to `tiny_http` on `127.0.0.1`. The
   certificate is the app's own or the user's. `vendor/tiny_http` is a copy with one fix.
 - The login is HTTP Basic; only an Argon2 hash is stored.

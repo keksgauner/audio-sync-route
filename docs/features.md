@@ -28,9 +28,9 @@ Files and addresses gather in the pool above the outputs, each once, with its au
 With more than one entry a search field shows only those whose name, address or tracks
 contain every word typed. The line at the lower edge of an entry shows how far a site's video
 is downloaded; it turns green once all of it is there.
-Below an entry are its buttons: the bin, an "i" that opens a window with what is known of it
-(address or file, length, size, bit rate, resolution, frame rate, tracks and download), the
-scissors, "dB" for its volume, and "+" for the queue.
+Below an entry are its buttons: on the left an "i" that opens a window with what is known of it
+(address or file, length, size, bit rate, resolution, frame rate, tracks and download), in the
+middle the bin, the scissors and "dB" for its volume, and on the right "+" for the queue.
 
 - "Add" brings in files and addresses; files can also be dragged from the file manager
   into the window.
@@ -43,7 +43,7 @@ scissors, "dB" for its volume, and "+" for the queue.
 - The bin removes an entry, also from the outputs that play it; it is yellow while one
   does. The file itself stays, unless it was uploaded.
 - What did not open, or broke off while streaming or downloading, says why and has a round
-  arrow that loads it again; the bin takes the place of "+" there. An uploaded file then
+  arrow that loads it again beside the bin. An uploaded file then
   only has the bin and the "i". Outputs that play it go on where they were.
 - From a browser files of that device are uploaded with "Files" or by dragging them into
   the window, if the settings allow it and up to the size set there. If that fails, "Upload again" sends them once more.
@@ -99,9 +99,10 @@ main output plays right now.
 - Play, pause, stop, a position slider, and buttons that jump 10 seconds back or ahead.
 - Speed: from half to three times, for everything together, and voices keep their pitch.
   It stays for the next film; "Reset" sets it back. A live stream plays at its own speed.
-- One general volume for all outputs together, on top of each output's own. While a picture is
-  shown, volume and speed are in its controls, otherwise in the bar at the bottom. That bar
-  always has the place in the film, play, 10 seconds back or ahead, and stop.
+- One general volume for all outputs together, on top of each output's own.
+- All of this is in the controls of the picture. While they are not to be seen, because the
+  picture is off, in its own window or scrolled away, a bar at the bottom has it instead.
+  The resolution of a video from the web is chosen above the picture.
 - A timeline with one clip per output, a zoom bar, and optional waveforms in the clips
   that help to line tracks up.
 - "Sync" below the timeline shows for each output how far it is from the main one: plus is
@@ -147,8 +148,8 @@ The menu at the top right:
 
 ## Remote control in the browser
 
-On from the start, encrypted and with everything below allowed; the settings switch it
-off, whole or in part. A phone or another computer on the same network opens the address shown there and gets the same interface as the app.
+Off until "Reachable on the local network" is ticked in the settings. It is then encrypted
+and everything below is allowed, unless switched off there. A phone or another computer on the same network opens the address shown there and gets the same interface as the app.
 
 | Setting | What it does |
 | --- | --- |
@@ -160,7 +161,7 @@ off, whole or in part. A phone or another computer on the same network opens the
 | Largest file to upload | Larger files are turned away; 10 GB unless changed. |
 | Allow linking in the browser | A browser may link to an output and play its sound itself. |
 | Allow the picture in the browser | A browser may show the film's picture. |
-| Show a lost connection in the picture | In a browser only, and kept there: the notice at the top left of the page also shows in the picture. |
+| Show a lost connection in the picture | In a browser only, and kept there: the notice that pops up at the top left of the page also shows in the picture when that fills the screen or has its own window. |
 
 Without a login, whoever reaches the address can do what these permissions allow:
 control playback, look through folders, upload files, listen and watch. Set a login or switch
@@ -224,7 +225,8 @@ it in step.
   installs it; nothing is ever installed without that button. Linux packages ask for the
   password. Previews (beta versions) are offered too if that is switched on. The
   programs above are laid out the same way.
-- Experimental: whether the app offers to open copy-protected pages in the browser.
+- Experimental: whether the app offers to open copy-protected pages separately in the browser.
+  They play there on their own; the app's outputs, offsets and volumes do not apply to them.
 - About: what the app is, and the way to the project's page.
 - What a setting does is explained behind the "i" next to it.
 

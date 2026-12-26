@@ -5,7 +5,7 @@ or directly through this API, for example from scripts.
 
 ## Switching it on
 
-Under "Settings", tick the box at "Remote control on the network". The app then shows
+Under "Settings", tick "Reachable on the local network". The app then shows
 the address, for example `http://192.168.178.35:7420/`. A click on it opens it in the
 browser of the computer. Address and port can be set there: "All networks",
 a particular address of the computer or "This computer only"; the port is 7420 as long as
@@ -22,7 +22,7 @@ through the network unencrypted.
 
 **Without a login the following applies:** anyone who reaches the port can control playback and
 list folder contents (folders and media files, no file contents). The API is
-on by default: set a login or switch it off in networks you do not trust, and
+off by default: set a login or leave it off in networks you do not trust, and
 do not forward the port to the internet.
 
 Calls that change something are rejected (403) if they come from a foreign web page

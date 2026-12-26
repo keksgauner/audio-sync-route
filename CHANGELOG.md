@@ -3,6 +3,21 @@
 Changes per version, from the user's point of view. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.1.0] - 2026-12-26
+
+### Changed
+
+- A lost connection is told once, in a popup below the app's name instead of in its place.
+  In the picture it only shows in full screen and in the picture's own window.
+- A new installation is not reachable on the local network until that is switched on in the
+  settings. Whoever has it on keeps it.
+- The texts on copy-protected pages (DRM) say what happens: they open separately in the browser.
+- The bar at the bottom only shows while the picture's own controls are not to be seen. Those
+  have a stop button now, and the resolution is chosen above the picture.
+- At an entry of the pool the "i" stands alone on the left, and the bin in the middle beside the
+  scissors and "dB".
+- The queue no longer explains itself while it is empty.
+
 ## [2.0.5] - 2026-12-26
 
 ### Added

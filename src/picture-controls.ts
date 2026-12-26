@@ -23,6 +23,8 @@ export interface PictureControlsOptions {
   run(command: () => Promise<PlayerState>): void;
   toggleFull(onlyLeave: boolean): void;
   takeControl?(): void;
+  /** With it there is a button that stops, too. */
+  stop?(): void;
 }
 
 export interface PictureControls {
@@ -48,6 +50,9 @@ const MARKUP = `
     </button>
     <button class="skip-ahead icon-button steer" type="button" data-i18n-label="skipAhead" data-i18n-title="skipAhead">
       <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12.5a8 8 0 1 1-2.6-5.9M17.2 2.8v4h-4" /><text x="12" y="16" text-anchor="middle">10</text></svg>
+    </button>
+    <button class="stop icon-button steer" type="button" data-i18n-label="stop" data-i18n-title="stop">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" /></svg>
     </button>
     <button class="next icon-button steer" type="button" data-i18n-label="queueNext" data-i18n-title="queueNext">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.2v13.6a.6.6 0 0 0 .93.5L16 12.6V19h3V5h-3v6.4L5.93 4.7A.6.6 0 0 0 5 5.2z" /></svg>
@@ -82,6 +87,7 @@ export function createPictureControls(root: HTMLElement, options: PictureControl
   const volume = find<HTMLInputElement>('.volume');
   const muteButton = find<HTMLButtonElement>('.mute');
   const nextButton = find<HTMLButtonElement>('.next');
+  const stopButton = find<HTMLButtonElement>('.stop');
   const fullButton = find<HTMLButtonElement>('.full');
   const takeButton = find('.take');
   const locked = find('.locked');
@@ -113,6 +119,7 @@ export function createPictureControls(root: HTMLElement, options: PictureControl
   playButton.addEventListener('click', togglePlay);
   muteButton.addEventListener('click', toggleMute);
   nextButton.addEventListener('click', next);
+  stopButton.addEventListener('click', () => options.stop?.());
   find('.skip-back').addEventListener('click', () => skip(-SKIP_S));
   find('.skip-ahead').addEventListener('click', () => skip(SKIP_S));
   fullButton.addEventListener('click', () => options.toggleFull(false));
@@ -184,6 +191,7 @@ export function createPictureControls(root: HTMLElement, options: PictureControl
       fill(position);
       fill(volume);
       nextButton.hidden = !steers || next.queue.length === 0;
+      stopButton.hidden = !steers || options.stop === undefined;
       muteButton.setAttribute('aria-pressed', String(next.volume <= 0));
       time.textContent = next.live ? 'Live' : `${formatTime(next.position)} / ${formatTime(next.duration)}`;
       showSpeed(next.speed);

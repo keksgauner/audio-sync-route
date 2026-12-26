@@ -74,8 +74,8 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            // There at once for a phone or a second computer, but encrypted.
-            remote_enabled: true,
+            // Nobody on the network gets in before the user wants it.
+            remote_enabled: false,
             remote_address: "0.0.0.0".to_string(),
             remote_port: 7420,
             remote_https: true,
@@ -172,18 +172,18 @@ mod tests {
     }
 
     #[test]
-    fn remote_and_picture_are_on_until_changed() {
+    fn only_the_network_is_off_until_changed() {
         let defaults = Settings::default();
-        assert!(defaults.remote_enabled && defaults.remote_https);
+        assert!(!defaults.remote_enabled && defaults.remote_https);
         assert!(defaults.allow_control && defaults.allow_upload);
         assert!(defaults.allow_listening && defaults.allow_picture);
         assert!(defaults.show_video);
         assert!(!defaults.show_waveform);
         assert_eq!(defaults.language, Lang::De);
-        // What was switched off before stays off.
+        // What was chosen before stays.
         let kept: Settings =
-            serde_json::from_str(r#"{"remoteEnabled":false,"allowUpload":false}"#).unwrap();
-        assert!(!kept.remote_enabled && !kept.allow_upload);
+            serde_json::from_str(r#"{"remoteEnabled":true,"allowUpload":false}"#).unwrap();
+        assert!(kept.remote_enabled && !kept.allow_upload);
         // A file from before the picture setting existed keeps the picture on.
         let dir = scratch("older");
         fs::create_dir_all(&dir).unwrap();

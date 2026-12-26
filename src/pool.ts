@@ -221,7 +221,7 @@ export function createPool(list: HTMLUListElement, bin: HTMLTemplateElement, act
     return el;
   }
 
-  /** The bar below an entry: bin and "i" at the left, cutting in the middle, "+" at the right. */
+  /** The bar below an entry: "i" at the left, the bin and what changes it in the middle, "+" at the right. */
   function buttons(item: PoolItem, used: boolean, finite: boolean): HTMLDivElement {
     const name = item.fileName;
     const removeTitle = t(item.uploaded ? 'poolRemoveUploaded' : used ? 'poolRemoveUsed' : 'poolRemove');
@@ -234,6 +234,7 @@ export function createPool(list: HTMLUListElement, bin: HTMLTemplateElement, act
     const left = span('pool-side', '');
     const middle = span('pool-side', '');
     const right = span('pool-side', '');
+    middle.append(remove);
     // A sent file that cannot be played does not get better by another try.
     if (item.error !== null && !item.uploaded) {
       middle.append(button('pool-button pool-retry', '↻', t('poolRetry'), t('poolRetryName', { name }), () => actions.retry(item)));
@@ -250,17 +251,13 @@ export function createPool(list: HTMLUListElement, bin: HTMLTemplateElement, act
       gain.classList.toggle('used', item.gain !== 0);
       middle.append(gain);
     }
+    left.append(info);
     if (item.error === null) {
       // What has no end never lets the next one have its turn.
       const endless = item.status === 'ready' && !finite;
       const queue = button('pool-button', '+', t(endless ? 'queueNoEnd' : 'queueAdd'), t('queueAddName', { name }), () => actions.queue(item.id));
       queue.disabled = endless;
-      left.append(remove, info);
       right.append(queue);
-    } else {
-      // What failed is mostly to go: the bin takes the place of "+".
-      left.append(info);
-      right.append(remove);
     }
     const bar = document.createElement('div');
     bar.className = 'pool-buttons';

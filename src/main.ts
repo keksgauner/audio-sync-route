@@ -698,7 +698,7 @@ const pool = createPool($<HTMLUListElement>('#pool-list'), $<HTMLTemplateElement
       el.classList.toggle('drop-after', index === all.length - 1 && place === all.length);
     });
   },
-  bottom: () => transportBar.getBoundingClientRect().top,
+  bottom: () => lowerEdge(),
 });
 
 // ---- The queue and playlists ----
@@ -725,7 +725,6 @@ function renderPlayingNow(current: PlayerState): void {
 /** The queue beside the pool: each entry with its place, and buttons to move it or take it out. */
 function renderQueue(current: PlayerState): void {
   renderPlayingNow(current);
-  $('#queue-empty').hidden = current.queue.length > 0;
   queueNext.disabled = current.queue.length === 0 || sourcesBusy();
   const names = current.queue.map((id) => current.pool.find((item) => item.id === id));
   const signature = JSON.stringify([getLanguage(), current.queue, names.map((item) => [item?.fileName, item?.duration])]);
@@ -1822,8 +1821,10 @@ function syncSlotViews(count: number): void {
 function renderConnection(): void {
   const since = connectionLost ? lastContact : null;
   showConnection(connectionBadge, since);
-  showConnection(pictureConnection, saidInPicture() ? since : null);
+  // Beside the popup it would be said twice; in full screen the page is not to be seen.
+  showConnection(pictureConnection, saidInPicture() && document.fullscreenElement !== null ? since : null);
 }
+document.addEventListener('fullscreenchange', renderConnection);
 // Of its own, because a poll without an answer can take a while.
 window.setInterval(renderConnection, 1000);
 
@@ -2464,7 +2465,26 @@ const pictureControls = createPictureControls(pictureControlsBar, {
   run: (command) => void run(command),
   toggleFull: (onlyLeave) => fillScreen(onlyLeave),
   takeControl: () => setControl(true),
+  stop: () => void run(backend.stop),
 });
+
+/** Whether the picture's controls are in view; without a picture there are none. */
+let pictureControlsSeen = false;
+
+/** The bar at the bottom stands in for the picture's controls: there is always one of the two. */
+function showTransport(): void {
+  // The settings are not about playback.
+  transportBar.hidden = shownView !== 'playback' || (pictureControlsSeen && !pictureControlsBar.hidden);
+}
+new IntersectionObserver(
+  (entries) => {
+    pictureControlsSeen = (entries[entries.length - 1]?.intersectionRatio ?? 0) >= 0.9;
+    showTransport();
+  },
+  { threshold: [0, 0.9, 1] },
+).observe(pictureControlsBar);
+/** Where the page ends that is not covered. */
+const lowerEdge = (): number => (transportBar.hidden ? window.innerHeight : transportBar.getBoundingClientRect().top);
 pictureBox.classList.toggle('bar-below', backend.isDesktop);
 
 /** The box and not the video fills the screen, so that the controls come along. */
@@ -2653,6 +2673,7 @@ function renderSource(current: PlayerState | null): void {
   fillScreenButton.hidden = backend.isDesktop || (!idle && browserView !== 'showing' && browserView !== 'loading') || !canFillScreen(pictureVideo);
   // Only over what is shown here; in the app a picture elsewhere has its own.
   pictureControlsBar.hidden = tilesInside || main?.path == null || (backend.isDesktop ? pictureDetached : !idle && browserView !== 'showing');
+  showTransport();
   pictureControls.canFill = backend.isDesktop ? main?.hasVideo === true : canFillScreen(pictureVideo);
   if (current !== null) pictureControls.show(current, controlling() ? 'active' : current.allowControl ? 'watching' : 'locked');
   // The film is gone or the picture moved away: no black screen.
@@ -2963,7 +2984,7 @@ function pictureRect(): backend.PictureRect {
   }
   // Scrolled partly out of view, the picture is cut off, not squeezed.
   const over = banner.hidden ? Infinity : banner.getBoundingClientRect().top - 6;
-  const lowest = Math.min(transportBar.getBoundingClientRect().top - 6, over, window.innerHeight);
+  const lowest = Math.min(transportBar.hidden ? Infinity : lowerEdge() - 6, over, window.innerHeight);
   const clipTop = Math.max(0, Math.round(-box.top));
   const bottom = box.bottom - pictureControlsBar.offsetHeight;
   const height = bottom - box.top;
@@ -3306,8 +3327,7 @@ function showView(next: typeof shownView): void {
   settingsView.hidden = next !== 'settings';
   logView?.setVisible(next === 'settings');
   settingsBack.hidden = next !== 'settings';
-  // The settings are not about playback: no transport bar there.
-  transportBar.hidden = next !== 'playback';
+  showTransport();
   // Nothing is opened from the settings.
   openMenu.open = false;
   sourcePanel.hidden = next !== 'playback';

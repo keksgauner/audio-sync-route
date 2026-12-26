@@ -9,7 +9,7 @@
     <script type="module" src="/src/main.ts" defer></script>
   </head>
   <body>
-    <!-- Stays at the top left of the window, wherever the page is scrolled to. -->
+    <!-- A popup at the top left of the window, wherever the page is scrolled to. -->
     <span id="connection" class="connection" role="status" hidden>
       <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M8.5 15.5a5 5 0 0 1 7 0M5 12a10 10 0 0 1 4.2-2.5M14 9.3a10 10 0 0 1 5 2.7M2 8.5a15 15 0 0 1 4.4-2.8M10.5 4.6A15 15 0 0 1 22 8.5M12 19.5h.01" /></svg>
       <span class="connection-text" data-i18n="connectionLost">Keine Verbindung</span>
@@ -151,6 +151,8 @@
             <span id="source-name" class="file-name" role="status" data-i18n="noSource">Keine Quelle geladen</span>
             <span id="source-stream" class="tag" hidden>Stream</span>
             <span id="source-live" class="tag live" hidden>Live</span>
+            <!-- Only for videos of sites, which come in several. -->
+            <select id="quality" aria-label="Auflösung des Bildes" title="Auflösung des Bildes" data-i18n-label="quality" data-i18n-title="quality" hidden></select>
           </h2>
           <div id="picture" class="picture" hidden>
             <!-- Browser only: the app itself lays mpv's picture over this box. -->
@@ -262,7 +264,6 @@
             <span id="queue-now-name" class="pool-name"></span>
             <span id="queue-now-time" class="pool-time"></span>
           </div>
-          <p id="queue-empty" class="hint" data-i18n="queueEmpty">Einträge aus dem Pool hierher ziehen oder dort „+“ drücken. Sie spielen der Reihe nach.</p>
           <ol id="queue-list" class="queue-list" aria-labelledby="queue-title"></ol>
         </section>
         </div>
@@ -350,7 +351,7 @@
             <label class="check"><input id="connection-in-picture" type="checkbox" /> <span data-i18n="connectionInPicture">Unterbrochene Verbindung im Bild anzeigen</span></label>
             <button class="info" type="button" aria-expanded="false" aria-controls="info-connectioninpicture" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
           </div>
-          <p id="info-connectioninpicture" class="hint" data-i18n="connectionInPictureHint" hidden>Zeigt den Hinweis auch oben links im Bild, im Vollbild und im eigenen Bildfenster. Oben links auf der Seite steht er immer. Gilt nur für diesen Browser.</p>
+          <p id="info-connectioninpicture" class="hint" data-i18n="connectionInPictureHint" hidden>Zeigt den Hinweis oben links im Bild, wenn es im Vollbild oder im eigenen Bildfenster läuft. Auf der Seite erscheint er immer. Gilt nur für diesen Browser.</p>
         </section>
 
         <section id="media-setting" class="panel setting" aria-labelledby="media-title" hidden>
@@ -554,10 +555,10 @@
         <section class="panel setting" aria-labelledby="experimental-title">
           <h3 id="experimental-title" data-i18n="experimentalTitle">Experimentell</h3>
           <div class="setting-row">
-            <label class="check"><input id="protected-pages" type="checkbox" /> <span data-i18n="protectedPages">Kopiergeschützte Seiten (DRM) im Browser öffnen</span></label>
+            <label class="check"><input id="protected-pages" type="checkbox" /> <span data-i18n="protectedPages">Kopiergeschützte Seiten (DRM) extra im Browser öffnen</span></label>
             <button class="info" type="button" aria-expanded="false" aria-controls="info-protectedpages" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
           </div>
-          <p id="info-protectedpages" class="hint" data-i18n="protectedPagesHint" hidden>Seiten wie Netflix sind mit DRM geschützt und lassen andere Programme nicht an Bild und Ton. Die App umgeht diesen Schutz nicht. Mit dem Haken bietet sie an, die Seite im Browser zu öffnen, der sie abspielen darf. Dort läuft sie für sich, ohne Gleichlauf mit den Ausgaben. Nur ein Versuch und nicht empfohlen.</p>
+          <p id="info-protectedpages" class="hint" data-i18n="protectedPagesHint" hidden>Seiten wie Netflix (DRM) spielen nur im Browser oder in der App des Anbieters. Mit dem Haken steht bei einer solchen Adresse „Extra im Browser öffnen“: Die Seite geht dann neben der App in deinem Browser auf und wird dort ganz normal bedient. Die App öffnet sie nur. Ausgaben, Versatz und Lautstärke stellst du hier weiter für alles andere ein.</p>
         </section>
 
         <section id="log-setting" class="panel setting" aria-labelledby="log-title" hidden>
@@ -616,7 +617,7 @@
       </div>
 
       <section class="panel transport" aria-label="Wiedergabe" data-i18n-label="playback">
-        <!-- What holds for everything that plays. Speed and volume are here only while no picture has them in its controls. -->
+        <!-- Only while the picture's own controls are not to be seen, see `showTransport`. -->
         <input id="position" type="range" min="0" max="0" step="1" value="0" aria-label="Position" data-i18n-label="position" disabled />
         <button id="play" class="icon-button" type="button" aria-label="Wiedergabe" title="Wiedergabe" data-i18n-label="play" data-i18n-title="play" disabled>
           <svg class="icon icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.6.6 0 0 0 .92.5l10.6-6.8a.6.6 0 0 0 0-1L8.92 4.7a.6.6 0 0 0-.92.5z" /></svg>
@@ -635,10 +636,8 @@
           <span id="live-tag" class="tag live" hidden>Live</span>
           <span id="time">0:00 / 0:00</span>
         </span>
-        <!-- The resolution only for videos of sites, which come in several. -->
         <span class="play-choices">
           <select id="speed" aria-label="Geschwindigkeit" title="Geschwindigkeit" data-i18n-label="speed" data-i18n-title="speed" disabled></select>
-          <select id="quality" aria-label="Auflösung des Bildes" title="Auflösung des Bildes" data-i18n-label="quality" data-i18n-title="quality" hidden></select>
         </span>
         <span class="general-volume" title="Lautstärke aller Ausgaben" data-i18n-title="generalVolume">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" /><path class="icon-waves" d="M15.5 8.8a4.5 4.5 0 0 1 0 6.4M18 6.3a8 8 0 0 1 0 11.4" /></svg>
@@ -669,7 +668,7 @@
         <input id="stream-address" type="text" inputmode="url" placeholder="https://…/master.m3u8" spellcheck="false" autocapitalize="off" autocomplete="off" hidden />
         <p id="stream-error" class="error-text" role="alert"></p>
         <p id="stream-hint" class="dialog-text" data-i18n="streamHint">Eine Adresse: alle Ausgaben spielen denselben Stream, jede mit ihrer Tonspur. Mehrere Zeilen: eine Adresse je Ausgabe.</p>
-        <p class="hint" data-i18n="streamDrm">Kopiergeschützte Streams (DRM) lassen sich nicht abspielen.</p>
+        <p class="hint" data-i18n="streamDrm">Kopiergeschütztes (DRM) wie Netflix läuft nicht hier, sondern extra im Browser.</p>
         <div class="dialog-actions">
           <button id="stream-cancel" type="button" data-i18n="cancel">Abbrechen</button>
           <button class="primary" type="submit" data-i18n="open">Öffnen</button>
