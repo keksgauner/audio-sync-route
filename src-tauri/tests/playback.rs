@@ -1321,6 +1321,8 @@ fn a_video_of_a_site_opens_while_the_picture_is_switched_off() {
     player.set_show_video(false).unwrap();
     let state = player.open(MASTER, &url).unwrap();
     assert!(state.slots[MASTER].has_video && !state.show_video);
+    // The pool tells how much of it is there while it still arrives.
+    assert!(state.pool[0].fetched.is_some_and(|percent| percent < 100));
     player.play().unwrap();
     assert!(player.add_picture().is_err());
     // There again while it plays, and for a further window.
@@ -1328,6 +1330,8 @@ fn a_video_of_a_site_opens_while_the_picture_is_switched_off() {
     assert_eq!(player.add_picture().unwrap().pictures.len(), 1);
     let state = wait_for(&player, STREAM_PATIENCE, |s| s.position > 1.0);
     assert!(state.playing && state.position > 1.0, "{}", state.position);
+    let state = wait_for(&player, STREAM_PATIENCE, |s| s.pool[0].fetched == Some(100));
+    assert_eq!(state.pool[0].fetched, Some(100));
     drop(player);
     let _ = std::fs::remove_dir_all(dir);
 }

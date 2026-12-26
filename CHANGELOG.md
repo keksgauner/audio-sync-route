@@ -3,6 +3,19 @@
 Changes per version, from the user's point of view. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.3] - 2026-12-26
+
+### Added
+
+- A line at each entry of the pool shows how far the video is downloaded, with the percent
+  while it is under way. It is green once all of it is there.
+
+### Changed
+
+- The search in the pool stands beside its title.
+- An entry of the pool shows its name, "Stream" and at the far right its length. "+" stands
+  below; "Cut" and "Delete" are under "More", with an "i" that tells about the entry.
+
 ## [2.0.2] - 2026-12-26
 
 ### Added

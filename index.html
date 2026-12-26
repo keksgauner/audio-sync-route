@@ -186,6 +186,11 @@
             <h2 id="pool-title" class="listen-title" data-i18n="poolTitle">Pool</h2>
             <span id="pool-spinner" class="spinner" aria-hidden="true" hidden></span>
             <span id="pool-busy" class="pool-busy" role="status"></span>
+            <!-- Once there is more than one entry. -->
+            <div id="pool-filter" class="pool-filter" hidden>
+              <input id="pool-search" type="search" placeholder="Im Pool suchen …" aria-label="Im Pool suchen" data-i18n-placeholder="poolSearch" data-i18n-label="poolSearchLabel" spellcheck="false" autocomplete="off" />
+              <span id="pool-found" class="hint" role="status"></span>
+            </div>
             <!-- The ways to bring something in. It closes once a way is chosen. -->
             <details id="open-menu" class="open-menu">
               <summary id="open-summary" class="open-button" aria-disabled="true">
@@ -240,11 +245,6 @@
             <button id="download-cancel" type="button" data-i18n="cancel">Abbrechen</button>
           </div>
           <p id="pool-empty" class="hint" data-i18n="poolEmpty">Hier sammeln sich Dateien und Adressen. Hinzufügen oder ins Fenster ziehen, dann eine Tonspur auf eine Ausgabe ziehen.</p>
-          <!-- Once there is more than one entry. -->
-          <div id="pool-filter" class="pool-filter" hidden>
-            <input id="pool-search" type="search" placeholder="Im Pool suchen …" aria-label="Im Pool suchen" data-i18n-placeholder="poolSearch" data-i18n-label="poolSearchLabel" spellcheck="false" autocomplete="off" />
-            <span id="pool-found" class="hint" role="status"></span>
-          </div>
           <ul id="pool-list" class="pool-list"></ul>
         </section>
 

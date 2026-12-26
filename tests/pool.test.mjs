@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { currentChoice, outputsPlaying, parseChoice, poolChoices, poolMatches } from '../src/pool.ts';
+import { currentChoice, outputsPlaying, parseChoice, playedRange, poolChoices, poolMatches } from '../src/pool.ts';
 
 const film = { id: 3, path: '/a/film.mkv', fileName: 'film.mkv', status: 'ready', tracks: [{ id: 1 }, { id: 2 }] };
 const slots = [
@@ -45,4 +45,11 @@ test('poolMatches: every word, in the name, the address or a track', () => {
   assert.deepEqual(ids('kommentar film'), [3]);
   assert.deepEqual(ids('example'), [4]);
   assert.deepEqual(ids('film lied'), []);
+});
+
+test('playedRange: the length, or the part that is played', () => {
+  const item = { duration: 240, clipStart: null, clipEnd: null };
+  assert.equal(playedRange(item), '4:00');
+  assert.equal(playedRange({ ...item, clipStart: 30 }), '0:30–4:00');
+  assert.equal(playedRange({ ...item, clipEnd: 90 }), '0:00–1:30');
 });

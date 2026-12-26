@@ -424,18 +424,24 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 .pool { display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .pool.drop { outline: 2px dashed var(--accent); outline-offset: -4px; }
 .pool-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.pool-busy { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 0.87rem; }
+.pool-busy:empty { display: none; }
+.pool-bar > .open-menu { margin-left: auto; }
+/* The list is not to stick to what is being fetched. */
+#download:not([hidden]) { margin: 2px 0 10px; }
+.pool-busy { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 0.87rem; }
 .pool-bar button { padding: 3px 10px; font-size: 0.87rem; }
 /* The menu's own buttons keep their size; the one that opens it is as small as its neighbours. */
 .pool-bar .way-button { padding: 8px 12px; font-size: inherit; }
 .pool-bar .open-button { min-height: 32px; padding: 3px 10px; gap: 5px; font-size: 0.87rem; }
 .pool > .hint { margin: 0; }
 .pool-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); grid-auto-rows: max-content; gap: 8px; max-height: 16rem; overflow-y: auto; }
-.pool-filter { display: flex; align-items: center; gap: 10px; }
+.pool-filter { flex: 1 1 10rem; min-width: 0; display: flex; align-items: center; gap: 10px; margin-left: 6px; }
 .pool-filter[hidden] { display: none; }
-.pool-filter input { flex: 0 1 20rem; min-width: 0; }
+.pool-filter input { flex: 0 1 18rem; min-width: 0; min-height: 32px; padding: 3px 10px; font-size: 0.87rem; }
 .pool-filter .hint { flex: none; margin: 0; }
 .pool-list:empty { display: none; }
+/* With an entry unfolded its neighbours keep their height, and there is more to see at once. */
+.pool-list:has(.pool-more:not([hidden])) { align-items: start; max-height: 24rem; }
 /* The queue is a box of its own to the right of the pool, like the list beside a video. */
 .pool-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(21rem, 36%)); gap: 12px; }
 .queue { display: grid; align-content: start; gap: 8px; font-size: 0.87rem; }
@@ -457,7 +463,14 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 /* Yellow: an output plays it, and removing takes it away there too. */
 .pool-remove.used { border-color: var(--warn, #d9a400); color: var(--warn, #b58900); background: color-mix(in srgb, var(--warn, #d9a400) 14%, transparent); }
 .pool-queue { flex: none; width: 26px; height: 26px; padding: 0; line-height: 1; }
-.pool-item { min-width: 0; min-height: 72px; box-sizing: border-box; display: grid; align-content: start; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); font-size: 0.87rem; }
+.pool-percent { flex: none; color: var(--accent); font-variant-numeric: tabular-nums; }
+.pool-percent[hidden], .pool-fetched[hidden] { display: none; }
+/* Along the lower edge: how much of the video is on this machine. */
+.pool-fetched { position: absolute; inset: auto 0 0; height: 4px; background: var(--border); }
+.pool-fetched::before { content: ''; display: block; width: var(--fetched, 0); height: 100%; background: var(--accent); transition: width 0.3s linear; }
+.pool-fetched.whole { height: 3px; }
+.pool-fetched.whole::before { background: var(--ok); }
+.pool-item { position: relative; overflow: hidden; min-width: 0; min-height: 72px; box-sizing: border-box; display: grid; align-content: start; gap: 6px; padding: 6px 8px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); font-size: 0.87rem; }
 .pool-retry { border-color: var(--alert); color: var(--alert); }
 .pool-item.failed { border-color: var(--alert); }
 /* One line, so that the boxes stay alike; a click shows all of it. */
@@ -468,7 +481,17 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 .pool-time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pool-remove { flex: none; width: 26px; height: 26px; padding: 0; line-height: 1; }
 .pool-grip { flex: none; width: 24px; text-align: center; color: var(--muted); }
-.pool-tracks { display: flex; flex-wrap: wrap; gap: 6px; }
+.pool-foot { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.pool-tracks { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.pool-item .pool-action { flex: none; width: auto; height: 26px; padding: 0 9px; font-size: 0.8rem; line-height: 1; }
+.pool-unfold::after { content: '▾'; display: inline-block; margin-left: 5px; }
+.pool-unfold[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.pool-unfold[aria-expanded="true"]::after { transform: rotate(180deg); }
+.pool-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+.pool-facts { flex: 1 0 100%; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0; }
+.pool-more[hidden], .pool-facts[hidden] { display: none; }
+.pool-facts dt { color: var(--muted); }
+.pool-facts dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
 .pool-track { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 1px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); }
 .pool-track .badge { width: 18px; height: 18px; font-size: 0.75rem; }
 .draggable { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -1051,6 +1074,8 @@ input[type="checkbox"] { accent-color: var(--accent); width: 1.1em; height: 1.1e
 [data-view="line"] .sync-status { grid-area: 1 / 3; line-height: 26px; }
 [data-view="line"] .sync-canvas { grid-area: 1 / 2; }
 @media (max-width: 600px) {
+  .pool-filter { order: 1; flex-basis: 100%; margin-left: 0; }
+  .pool-filter input { flex: 1; }
   .sync-bar select { width: 100%; }
   [data-view="line"] .sync-row { grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; }
   [data-view="line"] .sync-status { grid-area: 1 / 2; }
@@ -1221,6 +1246,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   .listen select, .listen button, .listen input[type="number"] { min-height: 38px; }
   .pool-bar button { padding: 8px 10px; }
   .pool-remove, .pool-queue, .info { width: 36px; height: 36px; }
+  .pool-item .pool-action { height: 36px; }
   .pool-row { grid-template-columns: minmax(0, 1fr); }
   .queue-bar .icon-button { width: 40px; height: 40px; }
   /* The bar is wide enough for a finger, too. */

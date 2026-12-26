@@ -202,7 +202,8 @@ and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files
       "error": null,
       "tracks": [{ "…": "as in an output" }],
       "duration": 6312.4,
-      "hasVideo": true
+      "hasVideo": true,
+      "fetched": null
     }
   ],
   "download": null,
@@ -229,7 +230,8 @@ and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files
 - `maxHeight`: the most lines the picture of a fetched video may have, `null` for the best.
 - `pool`: what there is to play. `status` is `loading` (tracks not known yet), `ready` or
   `failed` (`error` says why). With `ready`, `error` says why it broke off while it played.
-  `uploaded` marks files sent by a browser.
+  `uploaded` marks files sent by a browser. `fetched` is the percent of a site's video that
+  the app has downloaded, 100 once it is whole and `null` for everything else.
 - `download`: a video that is being fetched, otherwise `null`: `percent` (or `null`) and
   `waiting`, which says that opening still waits for it.
 - `live` of an output: It plays a live stream.

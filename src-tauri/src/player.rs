@@ -1833,7 +1833,9 @@ impl Inner {
             allow_control: self.allow_control,
             allow_upload: self.allow_upload,
             max_upload: self.max_upload,
-            pool: self.pool.state(self.language),
+            pool: self
+                .pool
+                .state(self.language, |url| self.downloads.arrived(url)),
             queue: self.queue.clone(),
             download: self.downloads.state(),
             pictures: self
@@ -2010,7 +2012,9 @@ impl Player {
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
         // Goes on while a source is being loaded.
-        state.pool = self.pool.state(state.language);
+        state.pool = self
+            .pool
+            .state(state.language, |url| self.downloads.arrived(url));
         state
     }
 
@@ -2546,7 +2550,7 @@ impl Player {
                 .collect(),
             pool: inner
                 .pool
-                .state(inner.language)
+                .state(inner.language, |_| None)
                 .into_iter()
                 .map(|item| item.path)
                 .collect(),

@@ -63,6 +63,9 @@ pub struct PoolItem {
     /// A radio or a live stream, without an end.
     pub live: bool,
     pub has_video: bool,
+    /// Percent of the video the app has fetched, 100 once it is whole; `None`
+    /// for what is not fetched.
+    pub fetched: Option<u8>,
     /// Where playing begins and ends, in seconds, if the entry is cut.
     pub clip_start: Option<f64>,
     pub clip_end: Option<f64>,
@@ -121,7 +124,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub type Look = Arc<dyn Fn(&Source, &dyn Fn() -> bool) -> Result<Contents> + Send + Sync>;
 
 impl Pool {
-    pub fn state(&self, lang: Lang) -> Vec<PoolItem> {
+    /// `fetched` tells how much of a stream is on this machine, by its address.
+    pub fn state(&self, lang: Lang, fetched: impl Fn(&str) -> Option<u8>) -> Vec<PoolItem> {
         lock(&self.0.entries)
             .iter()
             .map(|entry| {
@@ -153,6 +157,10 @@ impl Pool {
                         .map(|contents| contents.duration),
                     live: contents.is_some_and(|contents| contents.live),
                     has_video: contents.is_some_and(|contents| contents.has_video),
+                    fetched: match &entry.source {
+                        Source::Stream(url) => fetched(url),
+                        Source::File(_) => None,
+                    },
                     clip_start: entry.clip.0,
                     clip_end: entry.clip.1,
                 }
@@ -579,7 +587,7 @@ mod tests {
     fn settled(pool: &Pool) -> Vec<PoolItem> {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            let items = pool.state(Lang::En);
+            let items = pool.state(Lang::En, |_| None);
             if items.iter().all(|item| item.status != PoolStatus::Loading) {
                 return items;
             }
@@ -627,7 +635,7 @@ mod tests {
         // An output opened one that is here and one that is not.
         pool.remember(&file("a.mp3"), Contents::default());
         pool.remember(&file("b.mp3"), Contents::default());
-        assert_eq!(pool.state(Lang::En).len(), 3);
+        assert_eq!(pool.state(Lang::En, |_| None).len(), 3);
         assert_eq!(pool.ready(items[0].id).unwrap().0, file("a.mp3"));
     }
 
@@ -636,7 +644,7 @@ mod tests {
         let pool = Pool::default();
         // It did not open on an output, and is there to be tried again.
         pool.fail(&file("a.mp3"), &AppError::StreamBroke("a".to_string()));
-        let item = &pool.state(Lang::En)[0];
+        let item = &pool.state(Lang::En, |_| None)[0];
         assert_eq!(item.status, PoolStatus::Failed);
         assert!(item.error.is_some());
         let id = item.id;
@@ -647,7 +655,7 @@ mod tests {
         pool.set_clip(id, Some(1.0), None).unwrap();
         pool.fail(&file("a.mp3"), &AppError::StreamBroke("a".to_string()));
         assert!(pool.has_failed(&file("a.mp3")));
-        let item = &pool.state(Lang::En)[0];
+        let item = &pool.state(Lang::En, |_| None)[0];
         assert_eq!(item.status, PoolStatus::Ready);
         assert!(item.error.is_some() && pool.queueable(id).is_ok());
         pool.retry(id, &found()).unwrap();
@@ -664,13 +672,13 @@ mod tests {
     fn what_an_output_plays_stays() {
         let pool = Pool::default();
         pool.remember(&file("a.mp3"), Contents::default());
-        let id = pool.state(Lang::En)[0].id;
+        let id = pool.state(Lang::En, |_| None)[0].id;
         assert!(matches!(
             pool.remove(id, |source| *source == file("a.mp3")),
             Err(AppError::PoolItemInUse)
         ));
         pool.remove(id, |_| false).unwrap();
-        assert!(pool.state(Lang::En).is_empty());
+        assert!(pool.state(Lang::En, |_| None).is_empty());
         assert!(matches!(
             pool.remove(id, |_| false),
             Err(AppError::BadPoolItem)

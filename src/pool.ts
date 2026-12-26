@@ -44,6 +44,13 @@ export function poolMatches(items: readonly PoolItem[], text: string): PoolItem[
   });
 }
 
+/** The length of an entry, or from where to where it plays if it is cut. */
+export function playedRange(item: PoolItem): string {
+  const whole = formatTime(item.duration ?? 0);
+  if (item.clipStart === null && item.clipEnd === null) return whole;
+  return `${formatTime(item.clipStart ?? 0)}–${item.clipEnd === null ? whole : formatTime(item.clipEnd)}`;
+}
+
 /** The choice that stands for what an output plays, or an empty text. */
 export function currentChoice(items: readonly PoolItem[], slot: SlotState): string {
   const item = items.find((entry) => entry.path === slot.path && entry.status === 'ready');
@@ -152,6 +159,31 @@ export function createPool(list: HTMLUListElement, actions: PoolActions): PoolVi
 
   /** Entries whose error is shown whole. */
   const opened = new Set<number>();
+  /** Entries whose further buttons are shown, and those that tell about themselves. */
+  const unfolded = new Set<number>();
+  const explained = new Set<number>();
+  /** What tells of each entry how far it is fetched; it changes too often to build the entries anew. */
+  const lines = new Map<number, { percent: HTMLElement; line: HTMLElement; told: HTMLElement }>();
+
+  function showFetched(item: PoolItem): void {
+    const shown = lines.get(item.id);
+    if (shown === undefined) return;
+    const { percent, line, told } = shown;
+    const { fetched } = item;
+    line.hidden = fetched === null;
+    percent.hidden = fetched === null || fetched >= 100;
+    if (fetched === null) return;
+    const value = String(fetched);
+    if (line.getAttribute('aria-valuenow') === value) return;
+    line.setAttribute('aria-valuenow', value);
+    line.style.setProperty('--fetched', `${value}%`);
+    line.classList.toggle('whole', fetched >= 100);
+    const text = fetched >= 100 ? t('poolFetched') : t('poolFetching', { percent: fetched });
+    line.title = text;
+    percent.title = text;
+    told.textContent = text;
+    percent.textContent = `${value} %`;
+  }
 
   function badges(outputs: number[]): HTMLElement[] {
     return outputs.map((index) => {
@@ -168,6 +200,57 @@ export function createPool(list: HTMLUListElement, actions: PoolActions): PoolVi
     el.className = className;
     el.textContent = text;
     return el;
+  }
+
+  function button(className: string, text: string, title: string, label: string, click: () => void): HTMLButtonElement {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = className;
+    el.textContent = text;
+    el.title = title;
+    el.setAttribute('aria-label', label);
+    el.addEventListener('click', click);
+    return el;
+  }
+
+  /** Has `el` fold `target` out and in; `open` keeps it as it is when the entries are built anew. */
+  function folds(el: HTMLButtonElement, target: HTMLElement, open: Set<number>, id: number): void {
+    const show = (): void => {
+      target.hidden = !open.has(id);
+      el.setAttribute('aria-expanded', String(open.has(id)));
+    };
+    target.id = `${target.className}-${id}`;
+    el.setAttribute('aria-controls', target.id);
+    el.addEventListener('click', () => {
+      if (!open.delete(id)) open.add(id);
+      show();
+    });
+    show();
+  }
+
+  /** What is known of an entry; `told` says how far it is fetched. */
+  function facts(item: PoolItem, told: HTMLElement): HTMLDListElement {
+    const dl = document.createElement('dl');
+    dl.className = 'pool-facts';
+    const add = (name: string, value: string | HTMLElement): void => {
+      const dt = document.createElement('dt');
+      dt.textContent = name;
+      const dd = document.createElement('dd');
+      dd.append(value);
+      dl.append(dt, dd);
+    };
+    add(t(item.isStream ? 'poolFactAddress' : 'poolFactFile'), item.path);
+    if (item.uploaded) add(t('poolFactOrigin'), t('poolFactUploaded'));
+    if (item.duration !== null && item.duration > 0) {
+      add(t('poolFactLength'), formatTime(item.duration));
+      if (item.clipStart !== null || item.clipEnd !== null) add(t('poolFactCut'), playedRange(item));
+    }
+    if (item.status === 'ready') {
+      add(t('poolFactPicture'), t(item.hasVideo ? 'yes' : 'no'));
+      add(t('poolFactTracks'), String(item.tracks.length));
+    }
+    if (item.fetched !== null) add(t('poolFactDownload'), told);
+    return dl;
   }
 
   function row(item: PoolItem, slots: readonly SlotState[]): HTMLLIElement {
@@ -189,55 +272,12 @@ export function createPool(list: HTMLUListElement, actions: PoolActions): PoolVi
       head.append(grip);
     }
     head.append(name);
+    const percent = span('pool-percent', '');
+    head.append(percent);
     if (item.isStream) head.append(span('tag', 'Stream'));
     if (item.live) head.append(span('tag live', 'Live'));
     const finite = item.duration !== null && item.duration > 0;
-    const isCut = item.clipStart !== null || item.clipEnd !== null;
-    if (finite) {
-      const whole = formatTime(item.duration ?? 0);
-      head.append(span('pool-time', isCut ? `${formatTime(item.clipStart ?? 0)}–${item.clipEnd === null ? whole : formatTime(item.clipEnd)}` : whole));
-      const cut = document.createElement('button');
-      cut.type = 'button';
-      cut.className = 'pool-queue pool-cut';
-      cut.textContent = '✂';
-      cut.title = t('clipTitle');
-      cut.setAttribute('aria-label', t('clipName', { name: item.fileName }));
-      cut.setAttribute('aria-haspopup', 'dialog');
-      cut.classList.toggle('used', isCut);
-      cut.addEventListener('click', () => actions.cut(item));
-      head.append(cut);
-    }
-    if (item.error !== null) {
-      const retry = document.createElement('button');
-      retry.type = 'button';
-      retry.className = 'pool-queue pool-retry';
-      retry.textContent = '↻';
-      retry.title = t('poolRetry');
-      retry.setAttribute('aria-label', t('poolRetryName', { name: item.fileName }));
-      retry.addEventListener('click', () => actions.retry(item));
-      head.append(retry);
-    }
-    // What has no end never lets the next one have its turn.
-    const endless = item.status === 'ready' && !(item.duration !== null && item.duration > 0);
-    const queue = document.createElement('button');
-    queue.type = 'button';
-    queue.className = 'pool-queue';
-    queue.textContent = '+';
-    queue.disabled = endless || item.status === 'failed';
-    queue.title = t(endless ? 'queueNoEnd' : 'queueAdd');
-    queue.setAttribute('aria-label', t('queueAddName', { name: item.fileName }));
-    queue.addEventListener('click', () => actions.queue(item.id));
-    head.append(queue);
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'pool-remove';
-    remove.textContent = '×';
-    const used = outputsPlaying(slots, item.path, null).length > 0;
-    remove.classList.toggle('used', used);
-    remove.title = t(item.uploaded ? 'poolRemoveUploaded' : used ? 'poolRemoveUsed' : 'poolRemove');
-    remove.setAttribute('aria-label', t('poolRemoveName', { name: item.fileName }));
-    remove.addEventListener('click', () => actions.remove(item.id));
-    head.append(remove);
+    if (finite) head.append(span('pool-time', playedRange(item)));
     li.append(head);
     if (item.error !== null) {
       const line = messageLine('span', `error-text${opened.has(item.id) ? ' open' : ''}`, item.error, actions.openProtected);
@@ -248,18 +288,55 @@ export function createPool(list: HTMLUListElement, actions: PoolActions): PoolVi
       });
       li.append(line);
     }
-    if (item.tracks.length > 0) {
-      const tracks = document.createElement('div');
-      tracks.className = 'pool-tracks';
-      item.tracks.forEach((track, index) => {
-        const label = trackLabel(track, index);
-        const chip = span('pool-track', label);
-        chip.append(...badges(outputsPlaying(slots, item.path, track.id)));
-        makeDraggable(chip, { item: item.id, track: track.id }, `${item.fileName} · ${label}`);
-        tracks.append(chip);
-      });
-      li.append(tracks);
+    const foot = document.createElement('div');
+    foot.className = 'pool-foot';
+    const tracks = document.createElement('div');
+    tracks.className = 'pool-tracks';
+    item.tracks.forEach((track, index) => {
+      const label = trackLabel(track, index);
+      const chip = span('pool-track', label);
+      chip.append(...badges(outputsPlaying(slots, item.path, track.id)));
+      makeDraggable(chip, { item: item.id, track: track.id }, `${item.fileName} · ${label}`);
+      tracks.append(chip);
+    });
+    foot.append(tracks);
+    if (item.error !== null) {
+      foot.append(button('pool-queue pool-retry', '↻', t('poolRetry'), t('poolRetryName', { name: item.fileName }), () => actions.retry(item)));
     }
+
+    const more = document.createElement('div');
+    more.className = 'pool-more';
+    if (finite) {
+      const cut = button('pool-action pool-cut', `✂ ${t('poolCut')}`, t('clipTitle'), t('clipName', { name: item.fileName }), () => actions.cut(item));
+      cut.setAttribute('aria-haspopup', 'dialog');
+      cut.classList.toggle('used', item.clipStart !== null || item.clipEnd !== null);
+      more.append(cut);
+    }
+    const used = outputsPlaying(slots, item.path, null).length > 0;
+    const removeTitle = t(item.uploaded ? 'poolRemoveUploaded' : used ? 'poolRemoveUsed' : 'poolRemove');
+    const remove = button('pool-action pool-remove', `× ${t('poolDelete')}`, removeTitle, t('poolRemoveName', { name: item.fileName }), () => actions.remove(item.id));
+    remove.classList.toggle('used', used);
+    more.append(remove);
+    const told = span('', '');
+    const info = button('info', 'i', t('poolInfo'), t('poolInfoName', { name: item.fileName }), () => {});
+    const about = facts(item, told);
+    folds(info, about, explained, item.id);
+    more.append(info, about);
+
+    const moreButton = button('pool-action pool-unfold', t('more'), t('poolMore'), t('poolMoreName', { name: item.fileName }), () => {});
+    folds(moreButton, more, unfolded, item.id);
+    // What has no end never lets the next one have its turn.
+    const endless = item.status === 'ready' && !finite;
+    const queue = button('pool-queue', '+', t(endless ? 'queueNoEnd' : 'queueAdd'), t('queueAddName', { name: item.fileName }), () => actions.queue(item.id));
+    queue.disabled = endless || item.status === 'failed';
+    foot.append(moreButton, queue);
+    li.append(foot, more);
+    const line = document.createElement('div');
+    line.className = 'pool-fetched';
+    line.setAttribute('role', 'progressbar');
+    line.setAttribute('aria-label', item.fileName);
+    li.append(line);
+    lines.set(item.id, { percent, line, told });
     return li;
   }
 
@@ -267,10 +344,13 @@ export function createPool(list: HTMLUListElement, actions: PoolActions): PoolVi
     render(items, slots, language) {
       // What is being dragged must stay; the next state brings the rest.
       if (drag !== null) return;
-      const next = JSON.stringify([language, items, slots.map((slot) => [slot.path, slot.track])]);
-      if (next === signature) return;
-      signature = next;
-      list.replaceChildren(...items.map((item) => row(item, slots)));
+      const next = JSON.stringify([language, items.map((item) => ({ ...item, fetched: item.fetched !== null })), slots.map((slot) => [slot.path, slot.track])]);
+      if (next !== signature) {
+        signature = next;
+        lines.clear();
+        list.replaceChildren(...items.map((item) => row(item, slots)));
+      }
+      items.forEach(showFetched);
     },
   };
 }

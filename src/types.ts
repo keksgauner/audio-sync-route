@@ -24,7 +24,7 @@ export interface SlotState { name: string | null; path: string | null; fileName:
  * A file or address in the pool, there once however many outputs play it.
  * `loading`: its tracks are not known yet. `error` with `ready`: it broke off while it played. `uploaded`: sent by a browser, the app's own copy.
  */
-export interface PoolItem { /** Where playing begins and ends, in seconds, if the entry is cut. */ clipStart: number | null; clipEnd: number | null; id: number; path: string; fileName: string; isStream: boolean; uploaded: boolean; status: 'loading' | 'ready' | 'failed'; error: string | null; tracks: AudioTrack[]; duration: number | null; /** A radio or live stream, without an end. */ live: boolean; hasVideo: boolean }
+export interface PoolItem { /** Where playing begins and ends, in seconds, if the entry is cut. */ clipStart: number | null; clipEnd: number | null; id: number; path: string; fileName: string; isStream: boolean; uploaded: boolean; status: 'loading' | 'ready' | 'failed'; error: string | null; tracks: AudioTrack[]; duration: number | null; /** A radio or live stream, without an end. */ live: boolean; hasVideo: boolean; /** Percent of the video the app has fetched, 100 once it is whole; null for what is not fetched. */ fetched: number | null }
 /** A video on its way. `percent` is null while the site is asked; `waiting`: nothing plays from it yet. */
 export interface DownloadState { percent: number | null; waiting: boolean }
 /** A further window with the film's picture; `driftMs` is how far it is from the film. */

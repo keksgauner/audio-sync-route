@@ -229,6 +229,15 @@ impl Download {
         self.parts().all(|part| part.is_playable())
     }
 
+    /// Percent that is here, 100 once all of it is. `None` if the length is not known.
+    fn arrived(&self) -> Option<u8> {
+        if self.is_whole() {
+            Some(100)
+        } else {
+            self.percent()
+        }
+    }
+
     /// Percent that has arrived.
     fn percent(&self) -> Option<u8> {
         let (mut there, mut all) = (0, 0);
@@ -690,6 +699,12 @@ impl Downloads {
             percent: running.and_then(|download| download.percent()),
             waiting,
         })
+    }
+
+    /// How much of the video at `url` is on this machine, in percent. `None`
+    /// if the app does not fetch it.
+    pub fn arrived(&self, url: &str) -> Option<u8> {
+        self.known(url)?.arrived()
     }
 
     /// The videos that broke off after they could be played, by address, and
