@@ -23,6 +23,8 @@ Changes per version, from the user's point of view. The format follows
 
 - The log no longer fills with calls to update FFmpeg and to send in samples. FFmpeg is part
   of mpv, and what those lines are about does not disturb playback.
+- A stream with an end was at times taken for a live one: linked browsers stayed silent, and
+  its place was not kept.
 
 ## [2.0.3] - 2026-12-26
 

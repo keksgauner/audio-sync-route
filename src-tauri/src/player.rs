@@ -58,6 +58,9 @@ const LOAD_TIMEOUT: Duration = Duration::from_secs(20);
 const STREAM_LOAD_TIMEOUT: Duration = Duration::from_secs(30);
 /// A stream whose length grows by more than this after loading is live.
 const LIVE_GROWTH: f64 = 0.5;
+/// At first mpv may only guess the length of a stream; for this long after the
+/// first look a longer one is a better guess.
+const LENGTH_SETTLES: Duration = Duration::from_secs(2);
 const POLL: Duration = Duration::from_millis(30);
 /// Largest offset in either direction, in ms (one day): far more than any file is long.
 const MAX_OFFSET_MS: f64 = 86_400_000.0;
@@ -172,6 +175,8 @@ struct Slot {
     base: f64,
     /// A stream without a fixed end; its length keeps growing.
     live: bool,
+    /// When its length was first looked at after loading.
+    length_since: Option<Instant>,
     /// The playback speed last sent to mpv.
     speed: f64,
     /// Delay relative to the main output in ms; negative plays earlier. Zero for the main output.
@@ -202,6 +207,7 @@ impl Slot {
             start: 0.0,
             base: 0.0,
             live: false,
+            length_since: None,
             speed: 1.0,
             offset_ms: 0.0,
             drift_ms: None,
@@ -276,13 +282,18 @@ impl Slot {
             return;
         };
         if let Ok(Some(duration)) = mpv.get_f64("duration") {
-            let known = self.duration.unwrap_or(0.0);
-            if duration > known + LIVE_GROWTH {
-                self.live = true;
-            }
-            if duration > known {
-                self.duration = Some(duration);
-            }
+            self.note_duration(duration, Instant::now());
+        }
+    }
+
+    fn note_duration(&mut self, duration: f64, now: Instant) {
+        let since = *self.length_since.get_or_insert(now);
+        let known = self.duration.unwrap_or(0.0);
+        if duration > known + LIVE_GROWTH && now >= since + LENGTH_SETTLES {
+            self.live = true;
+        }
+        if duration > known {
+            self.duration = Some(duration);
         }
     }
 
@@ -1071,6 +1082,7 @@ impl Inner {
         slot.duration = Some(duration);
         slot.start = start;
         slot.live = contents.live;
+        slot.length_since = None;
         slot.speed = 1.0;
         slot.drift_ms = None;
         slot.mpv = Some(mpv);
@@ -3185,6 +3197,18 @@ mod tests {
         assert_eq!(plausible(Some(1.38), 1.4), Some(1.38));
         assert_eq!(plausible(Some(0.0), 0.0), Some(0.0));
         assert_eq!(plausible(None, 0.0), None);
+    }
+
+    #[test]
+    fn a_better_guess_of_the_length_does_not_make_a_stream_live() {
+        let mut slot = Slot::new();
+        let start = Instant::now();
+        slot.note_duration(1.0, start);
+        slot.note_duration(4.0, start + Duration::from_millis(300));
+        slot.note_duration(4.0, start + Duration::from_secs(9));
+        assert_eq!((slot.live, slot.duration), (false, Some(4.0)));
+        slot.note_duration(6.0, start + Duration::from_secs(10));
+        assert_eq!((slot.live, slot.duration), (true, Some(6.0)));
     }
 
     #[test]

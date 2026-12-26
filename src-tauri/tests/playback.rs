@@ -796,7 +796,13 @@ fn sound_length(player: &Player) -> u64 {
             }
             // Not yet: fetching, or mpv has not told the length of the stream so far.
             _ if Instant::now() < deadline => sleep(Duration::from_millis(50)),
-            other => panic!("no sound for the stream: {other:?}"),
+            other => {
+                let slot = &player.state().slots[MASTER];
+                panic!(
+                    "no sound for the stream: {other:?}, live {}, length {:?}, address {:?}",
+                    slot.live, slot.duration, slot.address
+                )
+            }
         }
     }
 }
