@@ -94,17 +94,28 @@ impl Last {
         }
     }
 
+    /// Keeps the state one last time, before the player ends: what it shows
+    /// after that is not what the user left.
+    pub fn finish(&self, player: &Player) {
+        self.keep(player);
+        *self.lock() = Stage::Loading;
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Stage> {
         self.stage.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-/// The setup without what changes by itself.
+/// The setup without what changes by itself, and with the pool in one order:
+/// loading puts what the outputs play first.
 fn settled(setup: &Setup) -> Setup {
+    let mut pool = setup.pool.clone();
+    pool.sort();
     Setup {
         version: 0,
         saved_at: 0,
         position: None,
+        pool,
         ..setup.clone()
     }
 }
@@ -173,6 +184,44 @@ mod tests {
                 .unwrap()
                 .contains("nicht.mkv")
         );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_order_of_the_pool_is_no_difference() {
+        let saved = Setup {
+            pool: vec!["b.mp3".to_string(), "a.mp3".to_string()],
+            position: Some(12.0),
+            ..player().last_setup()
+        };
+        let back = Setup {
+            pool: vec!["a.mp3".to_string(), "b.mp3".to_string()],
+            position: None,
+            ..saved.clone()
+        };
+        assert_eq!(settled(&saved), settled(&back));
+        let other = Setup {
+            pool: vec!["a.mp3".to_string()],
+            ..saved.clone()
+        };
+        assert_ne!(settled(&saved), settled(&other));
+    }
+
+    #[test]
+    fn nothing_is_kept_once_the_app_ends() {
+        let dir = scratch("finish");
+        let player = player();
+        let last = Last::new(&dir);
+        last.restore(&player);
+        player.set_name(0, "Kino").unwrap();
+        last.finish(&player);
+        let kept = fs::read_to_string(&last.file).unwrap();
+        assert!(kept.contains("Kino"));
+        // What the player shows while it ends is not what the user left.
+        player.shutdown();
+        player.set_name(0, "Ende").unwrap();
+        last.keep(&player);
+        assert_eq!(fs::read_to_string(&last.file).unwrap(), kept);
         fs::remove_dir_all(dir).unwrap();
     }
 

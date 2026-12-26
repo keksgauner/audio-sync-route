@@ -47,6 +47,8 @@ pub struct Settings {
     pub allow_upload: bool,
     /// Whether the app asks at its start if a newer version is out.
     pub check_updates: bool,
+    /// Whether it is also offered previews, which are not finished yet.
+    pub preview_updates: bool,
 }
 
 impl Default for Settings {
@@ -73,6 +75,7 @@ impl Default for Settings {
             // Files from elsewhere fill the disk.
             allow_upload: false,
             check_updates: true,
+            preview_updates: false,
         }
     }
 }
@@ -153,6 +156,8 @@ mod tests {
         fs::write(dir.join("settings.json"), br#"{"remoteEnabled":true}"#).unwrap();
         let loaded = Settings::load(&dir);
         assert!(loaded.remote_enabled && loaded.show_video);
+        // News of finished versions only, until previews are asked for.
+        assert!(loaded.check_updates && !loaded.preview_updates);
         assert_eq!(
             (loaded.remote_address.as_str(), loaded.remote_port),
             ("0.0.0.0", 7420)

@@ -25,7 +25,7 @@ pub mod tools;
 pub mod updates;
 pub mod waveform;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use tauri::{Manager, RunEvent};
 
@@ -40,7 +40,7 @@ pub(crate) fn shut_down(app: &tauri::AppHandle) {
     app.state::<Arc<Remote>>().set_enabled(false);
     let player = app.state::<Arc<Player>>();
     if let Some(last) = app.try_state::<Arc<Last>>() {
-        last.keep(&player);
+        last.finish(&player);
     }
     player.shutdown();
 }
@@ -50,7 +50,12 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     // mpv runs as separate processes; they must not outlive the app, also when
     // it is ended from outside (Ctrl+C, logout, `kill`).
     let on_signal = Arc::clone(&player);
+    let kept: Arc<OnceLock<Arc<Last>>> = Arc::default();
+    let to_keep = Arc::clone(&kept);
     ctrlc::set_handler(move || {
+        if let Some(last) = to_keep.get() {
+            last.finish(&on_signal);
+        }
         on_signal.shutdown();
         std::process::exit(0);
     })?;
@@ -107,6 +112,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::check_update,
             commands::install_update,
             commands::set_check_updates,
+            commands::set_preview_updates,
             commands::open_project,
             commands::remove_ytdlp,
             commands::add_picture,
@@ -206,6 +212,8 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             if let Ok(dir) = app.path().app_data_dir() {
                 let last = Arc::new(Last::new(&dir));
                 last.follow(&player);
+                // Cannot be set twice.
+                let _ = kept.set(Arc::clone(&last));
                 app.manage(last);
             }
             Ok(())

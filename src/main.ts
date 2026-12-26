@@ -30,6 +30,7 @@ import { getLanguage, isLanguage, locale, setLanguage, t, translatePage, type La
 import { SPEEDS, heightChoices, pictureSource } from './listen.ts';
 import { createBrowserPicture, pictureViewText } from './browser-picture.ts';
 import { linkPictureWindow } from './picture-link.ts';
+import { updateTexts } from './updates.ts';
 import { createListening } from './listening.ts';
 import { createLogView } from './log-view.ts';
 import { createPool, currentChoice, parseChoice, poolChoices, type DropTarget, type PoolPick } from './pool.ts';
@@ -354,8 +355,11 @@ let fetching: 'mpv' | 'ytdlp' | null = null;
 const appVersion = $('#app-version');
 const updatesBox = $('#updates');
 const checkUpdatesInput = $<HTMLInputElement>('#check-updates');
+const previewUpdatesInput = $<HTMLInputElement>('#preview-updates');
 const checkUpdateButton = $<HTMLButtonElement>('#check-update');
 const updateStatus = $('#update-status');
+const updateProgressBar = $<HTMLProgressElement>('#update-progress');
+const openProjectButton = $<HTMLButtonElement>('#open-project');
 const openUpdateButton = $<HTMLButtonElement>('#open-update');
 const installUpdateButton = $<HTMLButtonElement>('#install-update');
 const noticeInstallButton = $<HTMLButtonElement>('#update-notice-install');
@@ -1112,7 +1116,7 @@ interface SlotView {
   chooseFileButton: HTMLButtonElement;
   chooseStreamButton: HTMLButtonElement;
   nameInput: HTMLInputElement;
-  /** Hidden on the main output: it carries the playback and cannot be emptied. */
+  /** Hidden while the output has no source. */
   clearFileButton: HTMLButtonElement;
   /** Hidden on the main output. */
   removeSlotButton: HTMLButtonElement;
@@ -2026,28 +2030,28 @@ function renderUpdate(): void {
   if (appInfo !== null) {
     setText(appVersion, t('appVersion', { version: appInfo.version }));
     checkUpdatesInput.checked = appInfo.checkUpdates;
+    previewUpdatesInput.checked = appInfo.previewUpdates;
   }
   const newer = update?.newer ?? false;
   const installing = updateProgress !== null;
   checkUpdateButton.disabled = updateLooking || installing;
+  previewUpdatesInput.disabled = updateLooking || installing;
   openUpdateButton.hidden = !newer;
   for (const button of [installUpdateButton, noticeInstallButton]) {
     button.hidden = !(newer && update?.installable === true);
     button.disabled = installing;
   }
-  let text = updateError;
-  if (updateLooking) text = t('updateLooking');
-  // Ahead of the newest release, as before a release is published, the running version is the newest.
-  else if (update !== null) text = newer ? t('updateThere', { version: update.latest }) : t('updateNone', { version: update.current });
-  let news = newer && update !== null ? t('updateThere', { version: update.latest }) : '';
-  if (updateProgress !== null && update !== null) {
-    news = updateProgress < 100 ? t('updateLoading', { version: update.latest, percent: updateProgress }) : t('updateInstalling', { version: update.latest });
-    text = news;
-  }
-  setText(updateStatus, text);
+  const texts = updateTexts({ update, looking: updateLooking, error: updateError, progress: updateProgress });
+  setText(updateStatus, texts.status);
+  updateStatus.classList.toggle('news', newer);
+  updateStatus.classList.toggle('failed', updateError !== '' && !installing);
+  updateProgressBar.hidden = !installing;
+  // Without a value the bar runs: the installer is there and being installed.
+  if (updateProgress !== null && updateProgress < 100) updateProgressBar.value = updateProgress;
+  else updateProgressBar.removeAttribute('value');
   updateNotice.hidden = !newer || updateNoticeClosed;
   // A failure is told where the button was pressed, too.
-  setText(updateNoticeText, updateError !== '' ? updateError : news);
+  setText(updateNoticeText, texts.notice);
 }
 
 /** Asks for the newest version. `quiet`: at the start, where no connection is nothing to report. */
@@ -2259,8 +2263,8 @@ function renderSource(current: PlayerState | null): void {
   setAttr(detachButton, 'title', detachLabel);
   if (backend.isDesktop) pictureBox.classList.toggle('detached', pictureDetached || tilesInside);
   const master = mainSlot(current);
-  // Without a source the browser has nothing to say or show.
-  picturePanel.hidden = !backend.isDesktop && progress === null && master?.path == null;
+  // Without a source the browser has nothing to say or show, but a window of its own must stay within reach.
+  picturePanel.hidden = !backend.isDesktop && progress === null && master?.path == null && !inBrowserWindow;
   setText(
     pictureNote,
     browserView !== 'none' ? pictureViewText(browserView) : pictureDetached ? t('pictureElsewhere') : master?.hasVideo === true ? '' : master?.path == null ? t('pictureHere') : t('noPicture'),
@@ -2666,6 +2670,7 @@ if (backend.isDesktop) {
   window.addEventListener('error', (event) => note(`${event.message} (${event.filename}:${event.lineno})`));
   window.addEventListener('unhandledrejection', (event) => note(event.reason));
   updatesBox.hidden = false;
+  openProjectButton.hidden = false;
   renderTools();
   void changeTools(null, backend.getTools);
   fetchMpvButton.addEventListener('click', () => void changeTools('mpv', backend.fetchMpv));
@@ -2676,11 +2681,24 @@ if (backend.isDesktop) {
     renderUpdate();
     if (info.checkUpdates) void lookForUpdate(true);
   }, reportError);
+  // The box goes back to what is saved.
+  const settingFailed = (error: unknown): void => {
+    reportError(error);
+    renderUpdate();
+  };
   checkUpdatesInput.addEventListener('change', () => {
     void backend.setCheckUpdates(checkUpdatesInput.checked).then((info) => {
       appInfo = info;
       renderUpdate();
-    }, reportError);
+    }, settingFailed);
+  });
+  previewUpdatesInput.addEventListener('change', () => {
+    void backend.setPreviewUpdates(previewUpdatesInput.checked).then((info) => {
+      appInfo = info;
+      // What was found before may not count any more.
+      update = null;
+      void lookForUpdate(false);
+    }, settingFailed);
   });
   checkUpdateButton.addEventListener('click', () => void lookForUpdate(false));
   openUpdateButton.addEventListener('click', openUpdate);
@@ -2690,7 +2708,7 @@ if (backend.isDesktop) {
     updateNoticeClosed = true;
     renderUpdate();
   });
-  $('#open-project').addEventListener('click', () => void backend.openProject().catch(reportError));
+  openProjectButton.addEventListener('click', () => void backend.openProject().catch(reportError));
   certificateSource.addEventListener('change', () => {
     ownFilesWanted = certificateSource.value === 'files';
     if (ownFilesWanted) {

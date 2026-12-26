@@ -532,6 +532,11 @@ export function setCheckUpdates(check: boolean): Promise<AppInfo> {
   return invokeCommand('set_check_updates', { check });
 }
 
+/** Desktop only. Whether previews are offered too. */
+export function setPreviewUpdates(previews: boolean): Promise<AppInfo> {
+  return invokeCommand('set_preview_updates', { previews });
+}
+
 /** Desktop only. Opens the project's page in the browser, or with `url` the page of a release there. */
 export function openProject(url: string | null = null): Promise<void> {
   return invokeCommand('open_project', { url });

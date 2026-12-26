@@ -1867,6 +1867,18 @@ mod tests {
     }
 
     #[test]
+    fn the_source_can_be_taken_off_every_output() {
+        let player = player();
+        // The main one too, and also when there is nothing on it.
+        for slot in 0..2 {
+            let (status, state) = call(&player, "DELETE", &format!("/api/slots/{slot}/file"), "");
+            assert_eq!(status, 200);
+            assert!(state["slots"][slot]["path"].is_null());
+        }
+        assert_eq!(call(&player, "DELETE", "/api/slots/9/file", "").0, 404);
+    }
+
+    #[test]
     fn outputs_are_added_and_removed() {
         let player = player();
         // The main one stays.

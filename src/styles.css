@@ -204,16 +204,16 @@ main {
   border: 1px solid var(--accent);
   border-radius: 8px;
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-text);
   font-weight: 600;
   cursor: pointer;
   list-style: none;
   user-select: none;
 }
 .open-button::-webkit-details-marker { display: none; }
-/* This fold-out looks like a button: no arrow in front, white text also on hover. */
+/* This fold-out looks like a button: no arrow in front, its own text colour also on hover. */
 summary.open-button::before { content: none; display: none; }
-summary.open-button:hover { color: #fff; }
+summary.open-button:hover { color: var(--accent-text); }
 .open-button[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 .open-button .caret { transition: transform 0.12s; }
 .open-menu[open] .caret { transform: rotate(180deg); }
@@ -797,7 +797,17 @@ summary:hover::before { border-color: var(--accent); }
 .files input { padding: 6px 12px; min-width: 0; }
 .files button[type="submit"] { grid-column: 2 / -1; justify-self: start; }
 #certificate { margin: 6px 0 4px 28px; }
-.tool { flex-wrap: wrap; }
+/* A program or the app itself: what is installed, and in the line below what can be done about it. */
+.tool { justify-self: stretch; display: grid; gap: 8px; }
+.tool ~ .tool { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--border); }
+.tool-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tool-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* Nothing to do, as with a program from the package manager. */
+.tool-actions:not(:has(> :not([hidden]))) { display: none; }
+.tool-news { flex: 1 1 12em; color: var(--muted); }
+.tool-news.news { color: var(--text); font-weight: 600; }
+.tool-news.failed { color: var(--alert); }
+.tool progress { width: 100%; accent-color: var(--accent); }
 .tool-name { font-weight: 600; min-width: 4.5em; }
 .tool-status { color: var(--muted); }
 .hint.warn { color: var(--alert); }
@@ -828,7 +838,8 @@ summary:hover::before { border-color: var(--accent); }
 .log-warning .log-text { color: light-dark(#8a4b00, #fbbf24); }
 .log-error .log-text { color: var(--alert); }
 .log-list.problems-only .log-info { display: none; }
-.about { display: flex; align-items: center; gap: 12px; }
+.about { justify-self: stretch; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.about > div { flex: 1 1 14em; min-width: 0; }
 .about-name { font-weight: 600; font-size: 1.05rem; }
 
 /* ---- Controls ---- */
@@ -984,7 +995,10 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
 /* Each output becomes: header on top, its lane right below. The headers keep
    the width of the window while the lanes scroll sideways underneath. */
 @media (max-width: 760px) {
-  header { padding: 6px 12px; }
+  header { position: relative; padding: 6px 12px; }
+  /* The menus take the width of the window; at their button they would reach past its edge. */
+  .open-menu { position: static; }
+  .ways { top: 100%; left: 8px; right: 8px; width: auto; }
   /* The folder says enough where the app's name needs the room. */
   .open-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   /* Little room: the lost connection takes the place of the app's name, and its sign and time say enough. */
@@ -1011,6 +1025,10 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   .overview { height: 28px; }
   .th select, .th button, .th input[type="number"] { min-height: 38px; }
   .th .mini-button, .listen .mini-button { width: 42px; }
+  .th .slot-name { min-height: 38px; }
+  .listen select, .listen button, .listen input[type="number"] { min-height: 38px; }
+  .pool-bar button { padding: 8px 10px; }
+  .pool-remove, .info { width: 36px; height: 36px; }
   /* The bar is wide enough for a finger, too. */
   .timeline { --rail-w: 46px; --rail-button: 38px; }
   .tl-corner, .th { padding-left: calc(var(--rail-w) + 10px); }

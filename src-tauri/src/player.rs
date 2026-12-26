@@ -2006,11 +2006,18 @@ impl Player {
     /// outputs, speed and position.
     pub fn last_setup(&self) -> Setup {
         let state = self.state();
+        let (speed, waiting) = {
+            let inner = lock(&self.inner);
+            let main = &inner.slots[inner.master];
+            // Its player has ended, say with its window; Play goes on from there.
+            (inner.speed, main.source.is_some() && main.mpv.is_none())
+        };
         Setup {
             volume: Some(state.volume),
-            speed: Some(state.speed),
+            // What the user chose; a live stream plays at its own meanwhile.
+            speed: Some(speed),
             // A live stream is somewhere else next time.
-            position: (!state.live && state.duration > 0.0).then_some(state.position),
+            position: (!state.live && (state.duration > 0.0 || waiting)).then_some(state.position),
             ..self.setup()
         }
     }
@@ -2100,6 +2107,7 @@ impl Player {
             }
             if let Some(position) = setup.position.filter(|at| at.is_finite() && *at > 0.0)
                 && inner.slots[master].mpv.is_some()
+                && !inner.slots[master].live
                 && let Err(error) = inner.seek(position)
             {
                 failed.push(error.message(inner.language));

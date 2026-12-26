@@ -380,20 +380,29 @@
 
         <section id="tools-setting" class="panel setting" aria-labelledby="tools-title" hidden>
           <h3 id="tools-title" data-i18n="toolsTitle">Programme</h3>
-          <div class="setting-row tool">
-            <span class="tool-name">mpv</span>
-            <span id="mpv-status" class="tool-status"></span>
-            <button id="fetch-mpv" type="button" hidden></button>
-            <button class="info" type="button" aria-expanded="false" aria-controls="info-mpv" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+          <!-- Each program: what is installed, and in the line below what can be done about it. -->
+          <div class="tool">
+            <div class="tool-head">
+              <span class="tool-name">mpv</span>
+              <span id="mpv-status" class="tool-status"></span>
+              <button class="info" type="button" aria-expanded="false" aria-controls="info-mpv" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+            </div>
+            <div class="tool-actions">
+              <button id="fetch-mpv" type="button" hidden></button>
+            </div>
           </div>
           <p id="info-mpv" class="hint" data-i18n="mpvHint" hidden>mpv spielt Ton und Bild; ohne mpv läuft nichts. Unter Linux kommt es aus der Paketverwaltung, die Pakete der App verlangen es von selbst. Unter Windows lädt die App es auf Knopfdruck von github.com/shinchiro/mpv-winbuild-cmake in ihren Datenordner.</p>
           <p id="mpv-missing" class="hint warn" hidden></p>
-          <div class="setting-row tool">
-            <span class="tool-name">yt-dlp</span>
-            <span id="ytdlp-status" class="tool-status"></span>
-            <button id="fetch-ytdlp" type="button" hidden></button>
-            <button id="remove-ytdlp" type="button" data-i18n="remove" hidden>Entfernen</button>
-            <button class="info" type="button" aria-expanded="false" aria-controls="info-ytdlp" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+          <div class="tool">
+            <div class="tool-head">
+              <span class="tool-name">yt-dlp</span>
+              <span id="ytdlp-status" class="tool-status"></span>
+              <button class="info" type="button" aria-expanded="false" aria-controls="info-ytdlp" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+            </div>
+            <div class="tool-actions">
+              <button id="fetch-ytdlp" type="button" hidden></button>
+              <button id="remove-ytdlp" type="button" data-i18n="remove" hidden>Entfernen</button>
+            </div>
           </div>
           <p id="info-ytdlp" class="hint" data-i18n="ytdlpHint" hidden>Nur nötig für Seiten von Videoportalen wie YouTube. Die Portale ändern sich oft; hilft eine Adresse nicht mehr, yt-dlp aktualisieren. Die App lädt die neueste Fassung von github.com/yt-dlp/yt-dlp in ihren Datenordner; sie gilt dann vor einer anderen, die installiert ist.</p>
           <p id="ytdlp-missing" class="hint" data-i18n="ytdlpMissing" hidden>Ohne yt-dlp lassen sich Seiten von Videoportalen nicht öffnen. Dateien und direkte Streams gehen trotzdem.</p>
@@ -414,6 +423,35 @@
           </div>
         </section>
 
+        <!-- App window only. -->
+        <section id="updates" class="panel setting" aria-labelledby="updates-title" hidden>
+          <h3 id="updates-title" data-i18n="updatesTitle">Update</h3>
+          <!-- Built like a program above: what is installed, and below what can be done about it. -->
+          <div class="tool">
+            <div class="tool-head">
+              <span class="tool-name">Video Audio Sync Route</span>
+              <span id="app-version" class="tool-status"></span>
+            </div>
+            <div class="tool-actions">
+              <button id="install-update" class="primary" type="button" data-i18n="updateInstall" hidden>Installieren und neu starten</button>
+              <button id="open-update" type="button" data-i18n="updateOpen" hidden>Zur Download-Seite</button>
+              <button id="check-update" type="button" data-i18n="checkNow">Jetzt suchen</button>
+              <span id="update-status" class="tool-news" role="status"></span>
+            </div>
+            <progress id="update-progress" max="100" value="0" aria-labelledby="update-status" hidden></progress>
+          </div>
+          <div class="setting-row">
+            <label class="check"><input id="check-updates" type="checkbox" /> <span data-i18n="checkUpdates">Beim Start nach einer neuen Version suchen</span></label>
+            <button class="info" type="button" aria-expanded="false" aria-controls="info-updates" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+          </div>
+          <p id="info-updates" class="hint" data-i18n="checkUpdatesHint" hidden>Die App fragt bei GitHub nach der neuesten Version und zeigt einen Hinweis, wenn es eine gibt. Installiert wird erst auf Knopfdruck. Die App startet danach neu; was geladen ist, vorher speichern.</p>
+          <div class="setting-row">
+            <label class="check"><input id="preview-updates" type="checkbox" /> <span data-i18n="previewUpdates">Auch Vorabversionen anbieten</span></label>
+            <button class="info" type="button" aria-expanded="false" aria-controls="info-previews" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+          </div>
+          <p id="info-previews" class="hint" data-i18n="previewUpdatesHint" hidden>Vorabversionen (Beta) bringen Neues früher, sind aber noch nicht fertig getestet. Schaltest du das wieder aus, bleibt die installierte Version, bis eine neuere fertige erscheint.</p>
+        </section>
+
         <section class="panel setting" aria-labelledby="about-title">
           <h3 id="about-title" data-i18n="aboutTitle">Über</h3>
           <div class="about">
@@ -421,22 +459,9 @@
             <div>
               <p class="about-name">Video Audio Sync Route</p>
               <p class="hint" data-i18n="aboutText">Spielt mehrere Tonspuren gleichzeitig, jede auf einem eigenen Ausgabegerät.</p>
-              <p id="app-version" class="hint"></p>
             </div>
-          </div>
-          <div id="updates" hidden>
-            <div class="setting-row">
-              <label class="check"><input id="check-updates" type="checkbox" /> <span data-i18n="checkUpdates">Beim Start nach einer neuen Version suchen</span></label>
-              <button class="info" type="button" aria-expanded="false" aria-controls="info-updates" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
-            </div>
-            <p id="info-updates" class="hint" data-i18n="checkUpdatesHint" hidden>Die App fragt bei GitHub nach der neuesten Version und zeigt einen Hinweis, wenn es eine gibt. Installiert wird erst auf Knopfdruck. Die App startet danach neu; was geladen ist, vorher speichern.</p>
-            <div class="endpoint">
-              <button id="check-update" type="button" data-i18n="checkNow">Jetzt suchen</button>
-              <button id="open-project" type="button" data-i18n="openProject">Projekt auf GitHub</button>
-              <span id="update-status" class="hint" role="status"></span>
-              <button id="install-update" type="button" data-i18n="updateInstall" hidden>Installieren und neu starten</button>
-              <button id="open-update" type="button" data-i18n="updateOpen" hidden>Zur Download-Seite</button>
-            </div>
+            <!-- App window only. -->
+            <button id="open-project" type="button" data-i18n="openProject" hidden>Projekt auf GitHub</button>
           </div>
         </section>
       </div>

@@ -153,11 +153,13 @@ If the browser cannot show a file, it says so, and the sound can still be linked
   the app's data folder, later "Update" renews it; on Windows the same goes for mpv.
   On Linux mpv comes from the package manager.
 - Log: what the app, mpv and yt-dlp report, to look at and to export as a text file.
-- About: the version, and whether a newer one is out. The app asks GitHub at its start,
-  which can be switched off, and on "Look now". "Install and
-  restart" fetches the new version, checks its signature and installs it; nothing is
-  installed without that. Linux packages ask for the password. The notice also leads to
-  the download page.
+- Update: the version installed and, in the line below, whether a newer one is out and
+  what to do about it. The app asks GitHub at its start, which can be switched off, and on
+  "Look now". "Install and restart" fetches the new version, checks its signature and
+  installs it; nothing is ever installed without that button. Linux packages ask for the
+  password. Previews (beta versions) are offered too if that is switched on. The
+  programs above are laid out the same way.
+- About: what the app is, and the way to the project's page.
 - What a setting does is explained behind the "i" next to it.
 
 ## REST interface

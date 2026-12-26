@@ -32,6 +32,7 @@ rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pe
 argon2 = "0.6.0"
 base64 = "0.23.1"
 # Fetching yt-dlp for the user: a small HTTPS client and the checksum of the download.
+semver = "1"
 ureq = { version = "2", default-features = false, features = ["tls"] }
 sha2 = "0.11"
 # Unpacking the mpv that the app fetches on Windows.

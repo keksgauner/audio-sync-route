@@ -40,9 +40,9 @@ export interface Tool { version: string | null }
 /** Desktop only. `…Fetched`: the one in use is the one the app fetched. `…Fetchable`: the app can fetch one here. */
 export interface Tools { mpv: Tool; ytdlp: Tool; ytdlpFetched: boolean; ytdlpFetchable: boolean; mpvFetched: boolean; mpvFetchable: boolean }
 /** Desktop only. What the settings show about the app itself. */
-export interface AppInfo { version: string; checkUpdates: boolean; project: string }
+export interface AppInfo { version: string; checkUpdates: boolean; previewUpdates: boolean; project: string }
 /** Desktop only. The newest released version, seen from the one running. `installable`: the app can install it by itself. */
-export interface Update { current: string; latest: string; newer: boolean; installable: boolean; url: string }
+export interface Update { current: string; latest: string; newer: boolean; preview: boolean; installable: boolean; url: string }
 /**
  * The waveform of what an output plays. `none`: there is none (a stream, nothing
  * loaded). `pending`: being worked out, ask again. `ready`: `peaks` is base64 of

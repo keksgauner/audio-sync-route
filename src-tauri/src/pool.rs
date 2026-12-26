@@ -151,6 +151,8 @@ impl Pool {
 
     fn insert(&self, sources: Vec<Source>, uploaded: bool, look: &Look) -> Result<()> {
         let (mut files, mut streams) = (Vec::new(), Vec::new());
+        // What found its place is looked at, also if not all of it did.
+        let mut outcome = Ok(());
         {
             let mut entries = lock(&self.0.entries);
             for source in sources {
@@ -163,7 +165,8 @@ impl Pool {
                     }
                     Some(_) => continue,
                     None if full => {
-                        return Err(AppError::PoolFull(MAX_ITEMS));
+                        outcome = Err(AppError::PoolFull(MAX_ITEMS));
+                        continue;
                     }
                     None => {
                         let id = self.next_id();
@@ -199,7 +202,7 @@ impl Pool {
                 })
                 .map_err(AppError::Spawn)?;
         }
-        Ok(())
+        outcome
     }
 
     fn next_id(&self) -> u32 {
@@ -441,6 +444,21 @@ mod tests {
 
     fn file(name: &str) -> Source {
         Source::File(name.into())
+    }
+
+    #[test]
+    fn a_full_pool_takes_what_fits_and_says_so() {
+        let pool = Pool::default();
+        let name = |number: usize| file(&format!("{number}.mp3"));
+        pool.add((0..MAX_ITEMS - 1).map(name).collect(), &found())
+            .unwrap();
+        let added = pool.add(vec![name(1000), name(1001), name(3)], &found());
+        assert!(matches!(added, Err(AppError::PoolFull(MAX_ITEMS))));
+        // The one that fitted is looked at like the others, not left waiting.
+        let items = settled(&pool);
+        assert_eq!(items.len(), MAX_ITEMS);
+        assert!(items.iter().all(|item| item.status == PoolStatus::Ready));
+        assert_eq!(items[MAX_ITEMS - 1].file_name, "1000.mp3");
     }
 
     #[test]

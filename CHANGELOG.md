@@ -5,6 +5,29 @@ Changes per version, from the user's point of view. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Previews: switched on in the settings under "About", the app also offers beta versions.
+  As before, nothing is installed until "Install and restart" is pressed.
+- The notes of a release list the checksums of its files and link to all changes.
+
+### Changed
+
+- The settings have a section "Update" of their own: the version installed first, below
+  it what is new and the buttons for it. "Programs" is laid out the same way.
+
+### Fixed
+
+- After a restart the position was often no longer kept while playing, and a chosen
+  speed was forgotten when a live stream was playing. The position is also kept when the
+  playback window was closed before the app.
+- On a phone the "Open" menu reached past the left edge of the screen; small buttons are
+  easier to hit with a finger now.
+- In the dark look the text on the "Open" button was hard to read.
+- A failed look for a new version or a failed installation is told in the settings, too.
+- Sources added to a pool that was almost full stayed on "loading" for good.
+- The picture window's speed button is named in English when the app is.
+
 ## [1.3.4] - 2026-12-26
 
 ### Added

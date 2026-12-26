@@ -220,11 +220,12 @@ and `remove_ytdlp` are commands without REST routes, because installing programs
 computer is nothing for a remote control.
 
 `updates.rs` asks GitHub's API for the newest published release and compares the
-version numbers. `open_project` opens the release's page in the browser, and nothing but
+version numbers. If previews are switched on (`preview_updates`, off at the start), it
+asks for the list of releases instead and takes the highest version in it. `open_project` opens the release's page in the browser, and nothing but
 pages of the project.
 
 On "Install and restart" `install_update` lets tauri-plugin-updater do the rest: it reads
-`latest.json` of the newest release, fetches the file for the kind of installation the app
+`latest.json` of that release, fetches the file for the kind of installation the app
 came from, checks its signature and installs it. A package (`deb`, `rpm`) asks for the
 password through the system, an AppImage replaces its own file, on Windows the installer
 takes over. An app that came from none of these, such as one built by hand, only offers the
@@ -236,9 +237,15 @@ public key is in `tauri.conf.json`, the private one is the GitHub secret
 (`requireSignedVersion`), so an old installer cannot pass for a new one. **If the private
 key is lost, installed apps can never be updated again by themselves**, because they accept
 no other. Only the builds on GitHub sign (`tauri.release.conf.json`); building the app
-yourself needs no key. The last job of `build.yml` writes `latest.json` with
-`.github/latest-json.mjs` once all installers are there. Apps see it when the draft is
-published.
+yourself needs no key.
+
+A version on `main` without a tag is released by `build.yml` as soon as CI has passed: it
+makes a draft, builds the installers, writes `latest.json` with `.github/latest-json.mjs`
+once all of them are there, adds `SHA256SUMS.txt`, a table of the checksums and a link to
+all changes since the last version, and then publishes the draft, which sets the tag. Until then
+no app sees anything of it. A version with a suffix (`1.4.0-beta.1`) becomes a
+pre-release at GitHub, which "latest" passes over. Its `.msi` carries the number without
+the suffix, because Windows Installer knows numbers only.
 
 ## Waveform in the clips
 

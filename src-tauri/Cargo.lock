@@ -275,6 +275,7 @@ dependencies = [
  "gtk",
  "if-addrs",
  "rcgen",
+ "semver",
  "serde",
  "serde_json",
  "sevenz-rust2",

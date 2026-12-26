@@ -423,6 +423,8 @@ pub struct AppInfo {
     pub version: String,
     /// Whether the app asks at its start if a newer version is out.
     pub check_updates: bool,
+    /// Whether it is also offered previews.
+    pub preview_updates: bool,
     /// The project's page.
     pub project: String,
 }
@@ -436,9 +438,11 @@ fn settings_of(app: &AppHandle) -> Settings {
 
 #[tauri::command]
 pub fn app_info(app: AppHandle) -> AppInfo {
+    let settings = settings_of(&app);
     AppInfo {
         version: app.package_info().version.to_string(),
-        check_updates: settings_of(&app).check_updates,
+        check_updates: settings.check_updates,
+        preview_updates: settings.preview_updates,
         project: updates::PROJECT.to_string(),
     }
 }
@@ -446,8 +450,9 @@ pub fn app_info(app: AppHandle) -> AppInfo {
 /// Asks whether a newer version has been released. Nothing is installed.
 #[tauri::command]
 pub async fn check_update(app: AppHandle) -> Result<Update> {
-    let current = app.package_info().version.to_string();
-    off_the_window(move || updates::check(&current)).await
+    let current = app.package_info().version.clone();
+    let previews = settings_of(&app).preview_updates;
+    off_the_window(move || updates::check(&current, previews)).await
 }
 
 /// Installs the newest version and starts it. `progress` gets the percentage
@@ -455,8 +460,13 @@ pub async fn check_update(app: AppHandle) -> Result<Update> {
 #[tauri::command]
 pub async fn install_update(app: AppHandle, progress: Channel<u8>) -> Result<()> {
     let ending = app.clone();
+    let current = app.package_info().version.clone();
+    let previews = settings_of(&app).preview_updates;
+    // Asked again, so that it is the newest one also after a long wait.
+    let update = off_the_window(move || updates::check(&current, previews)).await?;
     updates::install(
         &app,
+        &update,
         // The window only misses a step of the display.
         move |percent| drop(progress.send(percent)),
         move || crate::shut_down(&ending),
@@ -470,6 +480,13 @@ pub async fn install_update(app: AppHandle, progress: Channel<u8>) -> Result<()>
 #[tauri::command]
 pub fn set_check_updates(app: AppHandle, check: bool) -> Result<AppInfo> {
     remember(&app, |settings| settings.check_updates = check)?;
+    Ok(app_info(app))
+}
+
+/// Whether previews are offered too.
+#[tauri::command]
+pub fn set_preview_updates(app: AppHandle, previews: bool) -> Result<AppInfo> {
+    remember(&app, |settings| settings.preview_updates = previews)?;
     Ok(app_info(app))
 }
 
