@@ -697,8 +697,27 @@ fn a_further_picture_window_follows_the_film() {
     assert_eq!(state.pictures.len(), 1);
     assert_eq!(state.pictures[0].id, 3);
     assert!(player.remove_picture(2).is_err());
-    // Another film: the windows of the old one go.
-    assert!(player.load(0, &film).unwrap().pictures.is_empty());
+    // Another film, another main output: the window stays and follows.
+    let id = |state: &PlayerState| state.pictures.iter().map(|p| p.id).collect::<Vec<_>>();
+    assert_eq!(id(&player.load(0, &film).unwrap()), [3]);
+    player.load(1, &film).unwrap();
+    player.play().unwrap();
+    let follows = |state: &PlayerState| state.position > 1.5 && close(state);
+    let state = wait_for(&player, Duration::from_secs(8), follows);
+    assert!(follows(&state), "after a load: {:?}", state.pictures);
+    assert_eq!(id(&player.set_master(1).unwrap()), [3]);
+    let state = wait_for(&player, Duration::from_secs(8), |state| {
+        state.playing && close(state)
+    });
+    assert!(close(&state), "another main output: {:?}", state.pictures);
+    // Without a source it waits, black, for the next film.
+    assert_eq!(id(&player.clear(1).unwrap()), [3]);
+    sleep(Duration::from_secs(1));
+    assert_eq!(id(&player.state()), [3]);
+    assert_eq!(id(&player.load(1, &film).unwrap()), [3]);
+    player.play().unwrap();
+    let state = wait_for(&player, Duration::from_secs(8), follows);
+    assert!(follows(&state), "after a clear: {:?}", state.pictures);
     let _ = std::fs::remove_file(film);
 }
 
@@ -775,7 +794,8 @@ fn sound_length(player: &Player) -> u64 {
                 let file = player.listen_file(&file).expect("the file is there");
                 return file.total();
             }
-            ListenState::Pending if Instant::now() < deadline => sleep(Duration::from_millis(50)),
+            // Not yet: fetching, or mpv has not told the length of the stream so far.
+            _ if Instant::now() < deadline => sleep(Duration::from_millis(50)),
             other => panic!("no sound for the stream: {other:?}"),
         }
     }
@@ -861,9 +881,20 @@ fn a_cut_entry_plays_from_its_start_to_its_end() {
     let state = wait_for(&player, Duration::from_secs(10), |state| !state.playing);
     assert!(!state.playing);
     assert!((11.9..13.0).contains(&state.position), "{}", state.position);
+    // Moved past the end by hand while paused, it is not over: the queue waits.
+    player.pause().unwrap();
+    player.seek(2.0).unwrap();
+    player.play().unwrap();
+    player.pause().unwrap();
+    player.set_queue(vec![id]).unwrap();
+    player.seek(20.0).unwrap();
+    sleep(Duration::from_secs(1));
+    assert_eq!(player.state().queue, vec![id]);
+    player.set_queue(Vec::new()).unwrap();
     // Through, it begins anew at its start.
     let state = player.play().unwrap();
-    assert!((9.9..11.0).contains(&state.position), "{}", state.position);
+    // The sound clock runs a little behind the place mpv went to.
+    assert!((9.7..11.0).contains(&state.position), "{}", state.position);
     drop(player);
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -1264,7 +1295,9 @@ fn the_main_output_can_be_emptied_and_filled_again() {
     player.add_picture().unwrap();
     player.play().unwrap();
     let state = player.clear(MASTER).unwrap();
-    assert!(!state.playing && state.pictures.is_empty());
+    assert!(!state.playing);
+    // Its window waits for the next film.
+    assert_eq!(state.pictures.len(), 1);
     assert!(state.slots[MASTER].path.is_none() && state.slots[FOLLOWER].path.is_some());
     assert_eq!(state.pool.len(), 1);
     assert!(player.play().is_err());

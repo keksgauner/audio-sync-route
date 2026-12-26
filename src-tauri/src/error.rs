@@ -34,6 +34,11 @@ pub enum AppError {
         "Die Seite gibt das Video nicht her. Oft hilft eines davon: yt-dlp aktualisieren, in den Einstellungen bei yt-dlp die Cookies eines Browsers wählen, oder Deno installieren (deno.com), das yt-dlp für YouTube braucht. yt-dlp meldet: {0}"
     )]
     SiteRefused(String),
+    // The address stands at the end: the web UI offers to open it from there.
+    #[error(
+        "Dieser Inhalt ist kopiergeschützt (DRM). Die App kann ihn nicht abspielen, ein Browser oder die App des Anbieters schon: {0}"
+    )]
+    Protected(String),
     #[error("Das Öffnen wurde abgebrochen.")]
     Cancelled,
     #[error("Dieser Eintrag im Pool ist nicht mehr da oder noch nicht bereit.")]
@@ -142,6 +147,9 @@ impl AppError {
             }
             Self::SiteRefused(why) => format!(
                 "The site does not hand out the video. One of these often helps: update yt-dlp, choose a browser's cookies for yt-dlp in the settings, or install Deno (deno.com), which yt-dlp needs for YouTube. yt-dlp says: {why}"
+            ),
+            Self::Protected(url) => format!(
+                "This is copy-protected (DRM). The app cannot play it, but a browser or the service's own app can: {url}"
             ),
             Self::Cancelled => "Opening was cancelled.".to_string(),
             Self::BadPoolItem => {

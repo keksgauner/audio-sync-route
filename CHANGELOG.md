@@ -5,11 +5,7 @@ Changes per version, from the user's point of view. The format follows
 
 ## [Unreleased]
 
-### Added
-
-- The version stands beside the app's name at the top.
-
-## [1.6.0] - 2026-12-26
+## [2.0.0] - 2026-12-26
 
 ### Added
 
@@ -22,9 +18,28 @@ Changes per version, from the user's point of view. The format follows
   and mpv take further arguments.
 - A site that refuses a video (HTTP 403) now says what often helps: updating yt-dlp,
   a browser's cookies, or installing Deno.
+- The settings limit the sound quality of videos from the web, as they do the resolution.
+- Where there is no picture to show, as with music, radio and live streams in a browser, a
+  small animation plays with the title and what it is.
+- Copy-protected pages (DRM), such as Netflix, are named as such. A new setting
+  under "Experimental" offers to open them in the browser, where they can play.
+- Every further picture window of the app has controls as well.
+- The picture's window in a browser has controls, for whoever may control playback, and
+  a browser can open up to four of them.
+- In a browser the picture fills the screen with its controls at the press of a button; a
+  phone turns it sideways where its browser allows that.
 
 ### Changed
 
+- In the settings "General" holds language and look, and "Picture and sound" the quality of
+  videos from the web, uploads and the waveform.
+- What is live says "Live" in the pool as well, and in place of the time at the bottom.
+- The bin that takes a file off an output stands to the right of the file.
+- What went wrong with mpv or yt-dlp stands right below that program.
+- In the browser "Take control" stands below the picture.
+- How far a video is fetched is shown in the pool, not above the picture.
+- Whether a version is the newest stands right behind it, for the app and for mpv and
+  yt-dlp; the line below only holds the buttons.
 - The package is named `de.keksgauner.syncroute`. Settings, fetched programs and the last
   state move over from the old folders at the first start.
 - Projects are saved with the ending `.srproj`. Files ending in `.asproj` still open.
@@ -32,6 +47,17 @@ Changes per version, from the user's point of view. The format follows
   or "error"), and the export stands at the top right.
 - In the browser "Upload from this device" is a way in the "Add" menu.
 - An entry can always be removed from the pool; the outputs that play it lose it too.
+
+### Fixed
+
+- Updating mpv or yt-dlp on Windows waits for a virus scanner that still holds the new
+  file, and keeps the old program if the new one cannot take its place.
+- A radio station is played as the live stream it is. Before, the app took it for a file
+  and fetched it without end, so that it took up more and more of the disk. Of every
+  live stream only the last stretch is kept, in memory.
+- Further picture windows stay open when another film is loaded or another output becomes
+  the main one, and show what plays then.
+- An output that cannot be loaded again no longer keeps the others from playing.
 
 ## [1.5.0] - 2026-12-26
 

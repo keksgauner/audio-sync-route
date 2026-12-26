@@ -4,6 +4,7 @@
 import type { AudioTrack, PoolItem, SlotState } from './types.ts';
 import { formatTime, parseTime, trackLabel } from './format.ts';
 import { t } from './i18n.ts';
+import { messageLine } from './protected.ts';
 
 /** An entry of the pool, and which of its tracks; null leaves the choice to the app. */
 export interface PoolPick {
@@ -49,6 +50,8 @@ const SCROLL_EDGE_PX = 70;
 const SCROLL_STEP_PX = 12;
 
 export interface PoolActions {
+  /** Opens a copy-protected page in the browser. */
+  openProtected(address: string): void;
   remove(item: number): void;
   /** Cuts the entry to the part between the two times, in seconds. */
   clip(item: number, start: number | null, end: number | null): void;
@@ -172,6 +175,7 @@ export function createPool(list: HTMLUListElement, actions: PoolActions): PoolVi
     }
     head.append(name);
     if (item.isStream) head.append(span('tag', 'Stream'));
+    if (item.live) head.append(span('tag live', 'Live'));
     const finite = item.duration !== null && item.duration > 0;
     const isCut = item.clipStart !== null || item.clipEnd !== null;
     if (finite) {
@@ -187,8 +191,7 @@ export function createPool(list: HTMLUListElement, actions: PoolActions): PoolVi
       cut.classList.toggle('used', isCut);
       cut.addEventListener('click', () => {
         if (!cutting.delete(item.id)) cutting.add(item.id);
-        signature = '';
-        actions.clip(item.id, item.clipStart, item.clipEnd);
+        redraw();
       });
       head.append(cut);
     }
@@ -220,10 +223,8 @@ export function createPool(list: HTMLUListElement, actions: PoolActions): PoolVi
       const field = (label: string, value: number | null): HTMLInputElement => {
         const input = document.createElement('input');
         input.type = 'text';
-        input.inputMode = 'decimal';
         input.placeholder = '0:00';
         input.value = value === null ? '' : formatTime(value);
-        input.setAttribute('aria-label', label);
         const text = document.createElement('label');
         text.append(label, ' ', input);
         fields.append(text);
@@ -231,15 +232,21 @@ export function createPool(list: HTMLUListElement, actions: PoolActions): PoolVi
       };
       const from = field(t('clipFrom'), item.clipStart);
       const to = field(t('clipTo'), item.clipEnd);
+      const known = [from.value, to.value];
+      // The field shows whole seconds; left as it is, the exact time stays.
+      const read = (input: HTMLInputElement, shown: string, value: number | null): number | null => (input.value === shown ? value : parseTime(input.value));
       for (const input of [from, to]) {
         input.addEventListener('change', () => {
-          signature = '';
-          actions.clip(item.id, parseTime(from.value), parseTime(to.value));
+          const unreadable = input.value.trim() !== '' && parseTime(input.value) === null;
+          input.setCustomValidity(unreadable ? t('clipUnreadable') : '');
+          // Something that is no time must not take the cut away.
+          if (unreadable) input.reportValidity();
+          else actions.clip(item.id, read(from, known[0], item.clipStart), read(to, known[1], item.clipEnd));
         });
       }
       li.append(fields);
     }
-    if (item.error !== null) li.append(span('error-text', item.error));
+    if (item.error !== null) li.append(messageLine('span', 'error-text', item.error, actions.openProtected));
     if (item.tracks.length > 0) {
       const tracks = document.createElement('div');
       tracks.className = 'pool-tracks';
@@ -255,14 +262,20 @@ export function createPool(list: HTMLUListElement, actions: PoolActions): PoolVi
     return li;
   }
 
+  let last: { items: readonly PoolItem[]; slots: readonly SlotState[] } = { items: [], slots: [] };
+  function redraw(): void {
+    list.replaceChildren(...last.items.map((item) => row(item, last.slots)));
+  }
+
   return {
     render(items, slots, language) {
-      // What is being dragged must stay; the next state brings the rest.
-      if (drag !== null) return;
+      // What is being dragged or typed must stay; the next state brings the rest.
+      if (drag !== null || (document.activeElement instanceof HTMLInputElement && list.contains(document.activeElement))) return;
       const next = JSON.stringify([language, items, slots.map((slot) => [slot.path, slot.track])]);
       if (next === signature) return;
       signature = next;
-      list.replaceChildren(...items.map((item) => row(item, slots)));
+      last = { items, slots };
+      redraw();
     },
   };
 }

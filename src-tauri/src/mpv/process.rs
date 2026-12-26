@@ -58,6 +58,9 @@ pub(crate) fn stream_args(ytdl: Option<&Path>) -> Vec<String> {
         "--network-timeout=15".to_string(),
         // Of a playlist only the first video is wanted; do not list them all.
         "--ytdl-raw-options-append=playlist-items=1".to_string(),
+        // What is live goes on for days: only the last stretch of it is kept.
+        "--demuxer-max-bytes=64MiB".to_string(),
+        "--demuxer-max-back-bytes=16MiB".to_string(),
     ];
     args.extend(crate::ytdl::raw_options(&crate::ytdl::arguments()));
     if let Some(ytdl) = ytdl {
@@ -148,6 +151,11 @@ fn connect(path: &Path) -> io::Result<Connection> {
     Ok(Connection::new(Box::new(reader), Box::new(pipe)))
 }
 
+/// Where files for this run lie that nobody else should write to.
+pub(crate) fn runtime_dir() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from)
+}
+
 fn ipc_path() -> PathBuf {
     let unique = format!(
         "audio-sync-route-{}-{}",
@@ -157,10 +165,7 @@ fn ipc_path() -> PathBuf {
     if cfg!(windows) {
         PathBuf::from(format!(r"\\.\pipe\{unique}"))
     } else {
-        let dir = std::env::var_os("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir);
-        dir.join(format!("{unique}.sock"))
+        runtime_dir().join(format!("{unique}.sock"))
     }
 }
 
@@ -173,6 +178,8 @@ pub struct Mpv {
     label: String,
     /// Commands in a row it did not answer in time.
     misses: u32,
+    /// What its script had for the app and nobody has taken yet.
+    script_messages: Vec<Vec<String>>,
 }
 
 /// An mpv that lets this many commands in a row go unanswered is given up.
@@ -235,6 +242,7 @@ impl Mpv {
             ipc_path,
             label: "mpv".to_string(),
             misses: 0,
+            script_messages: Vec::new(),
         })
     }
 
@@ -296,10 +304,16 @@ impl Mpv {
                     return result.map_err(AppError::Mpv);
                 }
                 Message::Log { error, text } => self.note(error, &text),
+                Message::Script { args } => self.script_messages.push(args),
                 // Events and answers to abandoned requests.
                 _ => {}
             }
         }
+    }
+
+    /// What its script had for the app until the last answer to a command.
+    pub fn take_script_messages(&mut self) -> Vec<Vec<String>> {
+        std::mem::take(&mut self.script_messages)
     }
 
     /// Waits for the next event whose name is in `names` and returns that name,
@@ -316,6 +330,7 @@ impl Mpv {
                     return Ok(Some(name));
                 }
                 Ok(Message::Log { error, text }) => self.note(error, &text),
+                Ok(Message::Script { args }) => self.script_messages.push(args),
                 Ok(_) => {}
             }
         }

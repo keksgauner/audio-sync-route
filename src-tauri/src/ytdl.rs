@@ -9,6 +9,51 @@ pub const BROWSERS: [&str; 9] = [
     "firefox", "chrome", "chromium", "edge", "brave", "opera", "vivaldi", "safari", "whale",
 ];
 
+/// Services whose films and music are all copy-protected. yt-dlp does not say
+/// so of every one of them; of some it would fetch the trailer on the page.
+const PROTECTED_SITES: [&str; 19] = [
+    "netflix.com",
+    "disneyplus.com",
+    "primevideo.com",
+    "hulu.com",
+    "max.com",
+    "hbomax.com",
+    "paramountplus.com",
+    "peacocktv.com",
+    "tv.apple.com",
+    "music.apple.com",
+    "crunchyroll.com",
+    "dazn.com",
+    "wowtv.de",
+    "skyshowtime.com",
+    "open.spotify.com",
+    "tidal.com",
+    "deezer.com",
+    "music.amazon.com",
+    "music.amazon.de",
+];
+
+/// Whether `url` belongs to a service that only plays in a browser or its own app.
+pub fn is_protected_site(url: &str) -> bool {
+    let Some((_, rest)) = url.split_once("://") else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    // Without a login and a port in front of and behind the name.
+    let host = host.rsplit('@').next().unwrap_or_default();
+    let host = host.split(':').next().unwrap_or_default();
+    let host = host.to_ascii_lowercase();
+    PROTECTED_SITES.iter().any(|site| {
+        host.strip_suffix(site)
+            .is_some_and(|before| before.is_empty() || before.ends_with('.'))
+    })
+}
+
+/// Whether what yt-dlp says means copy protection.
+pub fn is_protection(why: &str) -> bool {
+    why.contains("DRM")
+}
+
 static ARGUMENTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// Splits a line of arguments at blanks; a part in double quotes stays whole.
@@ -123,6 +168,27 @@ mod tests {
         );
         assert!(arguments_of("", "").is_empty());
         assert!(arguments_of("firefox --exec x", "").is_empty());
+    }
+
+    #[test]
+    fn protected_services_are_known_by_their_host() {
+        for url in [
+            "https://www.netflix.com/watch/1?x=2",
+            "https://NETFLIX.com",
+            "https://me@open.spotify.com:443/track/1",
+        ] {
+            assert!(is_protected_site(url), "{url}");
+        }
+        for url in [
+            "https://notnetflix.com/",
+            "https://netflix.com.example.org/",
+            "https://example.org/netflix.com",
+            "https://climax.com/",
+            "/film/netflix.com",
+        ] {
+            assert!(!is_protected_site(url), "{url}");
+        }
+        assert!(is_protection("ERROR: This video is DRM protected"));
     }
 
     #[test]

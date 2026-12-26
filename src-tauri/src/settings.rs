@@ -33,6 +33,8 @@ pub struct Settings {
     pub show_video: bool,
     /// The most lines the picture of a fetched video has; null for the best there is.
     pub max_height: Option<u32>,
+    /// The most kbit/s the sound of a video of a site may have; `None` for the best.
+    pub max_sound: Option<u32>,
     /// Whether the clips show the waveform of their audio track.
     pub show_waveform: bool,
     /// The language of the interface: `de` or `en`.
@@ -72,6 +74,7 @@ impl Default for Settings {
             remote_password_hash: String::new(),
             show_video: true,
             max_height: Some(crate::downloads::DEFAULT_MAX_HEIGHT),
+            max_sound: None,
             show_waveform: false,
             language: Lang::De,
             // Sound leaves the machine only once that was asked for.

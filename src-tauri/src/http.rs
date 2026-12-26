@@ -506,16 +506,29 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
             to_json(player.set_speed(speed)?)
         }
         ("PUT", ["quality"]) => {
-            let height = match parse_body(request.body)?.get("maxHeight") {
-                Some(Value::Null) => None,
-                Some(height) => height
+            let body = parse_body(request.body)?;
+            // A number, or `null` for the best there is.
+            let limit = |key: &'static str| match body.get(key) {
+                None => Ok(None),
+                Some(Value::Null) => Ok(Some(None)),
+                Some(value) => value
                     .as_u64()
-                    .and_then(|height| u32::try_from(height).ok())
-                    .map(Some)
-                    .ok_or_else(|| missing("maxHeight"))?,
-                None => return Err(missing("maxHeight")),
+                    .and_then(|value| u32::try_from(value).ok())
+                    .map(|value| Some(Some(value)))
+                    .ok_or_else(|| missing(key)),
             };
-            to_json(player.set_max_height(height)?)
+            let (height, sound) = (limit("maxHeight")?, limit("maxSound")?);
+            if height.is_none() && sound.is_none() {
+                return Err(missing("maxHeight"));
+            }
+            // The sound first: another picture is then fetched with it.
+            if let Some(sound) = sound {
+                player.set_max_sound(sound)?;
+            }
+            if let Some(height) = height {
+                player.set_max_height(height)?;
+            }
+            to_json(player.state())
         }
         ("PUT", ["volume"]) => {
             let volume = number(&parse_body(request.body)?, "volume")?;
@@ -1803,6 +1816,10 @@ mod tests {
         assert_eq!((status, &state["maxHeight"]), (200, &Value::Null));
         let (_, state) = ask("/api/quality", r#"{"maxHeight":720}"#);
         assert_eq!(state["maxHeight"], 720);
+        let (_, state) = ask("/api/quality", r#"{"maxSound":128}"#);
+        assert_eq!(state["maxSound"], 128);
+        assert_eq!(state["maxHeight"], 720);
+        assert_eq!(ask("/api/quality", r#"{"maxSound":-1}"#).0, 400);
         assert_eq!(ask("/api/quality", "{}").0, 400);
         assert_eq!(ask("/api/quality", r#"{"maxHeight":"hd"}"#).0, 400);
         assert_eq!(player.reset().unwrap().speed, 1.0);

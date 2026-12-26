@@ -14,6 +14,7 @@ export interface OutputDevice { name: string; description: string; preferred: bo
 export interface SlotState { name: string | null; path: string | null; fileName: string | null; isStream: boolean; fetched: boolean; live: boolean; tracks: AudioTrack[]; track: number | null; device: string; volume: number; muted: boolean; remoteOnly: boolean; linked: number; hasVideo: boolean; height: number | null; heights: number[]; duration: number | null; offsetMs: number; driftMs: number | null }
 /**
  * `speed`: how fast everything plays, 1 is normal; a live stream always at 1.
+ * `maxSound`: the most kbit/s the sound of a fetched video may have, null for the best there is.
  * `maxHeight`: the most lines the picture of a fetched video may have, null for the best there is.
  * `master`: place of the main output in `slots`; it sets the clock and shows the picture.
  * `volume`: the general volume, 0 to 100, on top of each output's own.
@@ -23,13 +24,13 @@ export interface SlotState { name: string | null; path: string | null; fileName:
  * A file or address in the pool, there once however many outputs play it.
  * `loading`: its tracks are not known yet. `uploaded`: sent by a browser, the app's own copy.
  */
-export interface PoolItem { /** Where playing begins and ends, in seconds, if the entry is cut. */ clipStart: number | null; clipEnd: number | null; id: number; path: string; fileName: string; isStream: boolean; uploaded: boolean; status: 'loading' | 'ready' | 'failed'; error: string | null; tracks: AudioTrack[]; duration: number | null; hasVideo: boolean }
+export interface PoolItem { /** Where playing begins and ends, in seconds, if the entry is cut. */ clipStart: number | null; clipEnd: number | null; id: number; path: string; fileName: string; isStream: boolean; uploaded: boolean; status: 'loading' | 'ready' | 'failed'; error: string | null; tracks: AudioTrack[]; duration: number | null; /** A radio or live stream, without an end. */ live: boolean; hasVideo: boolean }
 /** A video on its way. `percent` is null while the site is asked; `waiting`: nothing plays from it yet. */
 export interface DownloadState { percent: number | null; waiting: boolean }
 /** A further window with the film's picture; `driftMs` is how far it is from the film. */
 export interface PictureWindow { id: number; driftMs: number | null }
 
-export interface PlayerState { /** Ids of the pool's entries that play next, in order. */ queue: number[]; slots: SlotState[]; master: number; volume: number; playing: boolean; position: number; speed: number; maxHeight: number | null; duration: number; live: boolean; showVideo: boolean; showWaveform: boolean; language: Language; allowListening: boolean; allowPicture: boolean; allowControl: boolean; allowUpload: boolean; pool: PoolItem[]; download: DownloadState | null; pictures: PictureWindow[]; notice: string | null }
+export interface PlayerState { /** Ids of the pool's entries that play next, in order. */ queue: number[]; slots: SlotState[]; master: number; volume: number; playing: boolean; position: number; speed: number; maxHeight: number | null; maxSound: number | null; duration: number; live: boolean; showVideo: boolean; showWaveform: boolean; language: Language; allowListening: boolean; allowPicture: boolean; allowControl: boolean; allowUpload: boolean; pool: PoolItem[]; download: DownloadState | null; pictures: PictureWindow[]; notice: string | null }
 /** Desktop only. One line of the log; `time` in ms since 1970, `id` counts up. */
 export interface LogEntry { id: number; time: number; level: 'info' | 'warning' | 'error'; area: string; text: string }
 export interface DirEntry { name: string; path: string; isDir: boolean }

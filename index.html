@@ -13,7 +13,7 @@
       <button id="settings-back" class="icon-button" type="button" aria-label="Zurück" title="Zurück" data-i18n-label="back" data-i18n-title="back" hidden>
         <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5l-7 7 7 7M4.5 12H20" /></svg>
       </button>
-      <h1><img class="logo" src="/logo.svg" alt="" width="28" height="28" /><span class="app-name">Video Audio Sync Route</span><span id="app-version" class="app-version"></span></h1>
+      <h1><img class="logo" src="/logo.svg" alt="" width="28" height="28" /><span class="app-name">Video Audio Sync Route</span></h1>
       <!-- In the header, so that nothing below moves when it comes and goes. -->
       <span id="connection" class="connection" role="status" hidden>
         <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M8.5 15.5a5 5 0 0 1 7 0M5 12a10 10 0 0 1 4.2-2.5M14 9.3a10 10 0 0 1 5 2.7M2 8.5a15 15 0 0 1 4.4-2.8M10.5 4.6A15 15 0 0 1 22 8.5M12 19.5h.01" /></svg>
@@ -67,12 +67,6 @@
       </div>
 
       <div id="view-playback" class="view">
-        <!-- Browser remote only: it steers the playback only once it is told to. -->
-        <div id="control-bar" class="control-bar" hidden>
-          <span id="control-text" role="status"></span>
-          <button id="control-toggle" class="toggle" type="button" aria-pressed="false"></button>
-        </div>
-
         <section id="listen-panel" class="panel" aria-labelledby="listen-title" hidden>
           <details id="listen-fold" class="listen">
           <summary><h2 id="listen-title" class="listen-title" data-i18n="listenTitle">Dieses Gerät koppeln</h2><span id="listen-brief" class="listen-brief" role="img" aria-label="Nicht gekoppelt" title="Nicht gekoppelt"><span class="link-sign" aria-hidden="true">
@@ -141,25 +135,34 @@
             <button id="hide-picture" class="icon-button toggle" type="button" aria-pressed="false" hidden>
               <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="2.8" /><path class="struck" d="M4 4l16 16" /></svg>
             </button>
+            <!-- Browser only: the picture fills the screen, sideways on a phone. -->
+            <button id="fill-screen" class="icon-button" type="button" aria-label="Vollbild" title="Vollbild" data-i18n-label="fullScreen" data-i18n-title="fullScreen" hidden>
+              <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg>
+            </button>
             <span id="source-busy" class="spinner" aria-hidden="true" hidden></span>
             <span id="source-name" class="file-name" role="status" data-i18n="noSource">Keine Quelle geladen</span>
             <span id="source-stream" class="tag" hidden>Stream</span>
             <span id="source-live" class="tag live" hidden>Live</span>
           </h2>
-          <div id="download" class="download" hidden>
-            <span id="download-text" class="hint"></span>
-            <progress id="download-bar" max="100" aria-labelledby="download-text"></progress>
-            <button id="download-cancel" type="button" data-i18n="cancel">Abbrechen</button>
-          </div>
           <div id="picture" class="picture" hidden>
             <!-- Browser only: the app itself lays mpv's picture over this box. -->
             <video id="picture-video" class="picture-video" muted playsinline hidden></video>
             <p id="picture-note" class="picture-note"></p>
+            <!-- In the place of a picture that there is not: `src/idle-picture.ts` fills it. -->
+            <div id="idle-picture" class="idle-picture" hidden></div>
+            <!-- Browser only, and only in full screen: `src/picture-controls.ts` fills it. -->
+            <div id="picture-controls" class="picture-controls"></div>
             <!-- The picture windows that are open, and a tile to open one more. While the picture is in
                  the app, which covers this box, they stand below it. -->
             <div id="picture-tiles" class="picture-tiles" hidden></div>
           </div>
         </section>
+
+        <!-- Browser remote only: it steers the playback only once it is told to. -->
+        <div id="control-bar" class="control-bar" hidden>
+          <span id="control-text" role="status"></span>
+          <button id="control-toggle" class="toggle" type="button" aria-pressed="false"></button>
+        </div>
 
         <!-- Browser remote only, and only if allowed at the computer: this device plays what an output plays. -->
 
@@ -213,6 +216,12 @@
             <progress id="upload-bar" max="100" value="0" aria-labelledby="upload-text"></progress>
             <button id="upload-cancel" type="button" data-i18n="cancel">Abbrechen</button>
           </div>
+          <!-- A video of a site that is being fetched, and how far that is. -->
+          <div id="download" class="download" hidden>
+            <span id="download-text" class="hint"></span>
+            <progress id="download-bar" max="100" aria-labelledby="download-text"></progress>
+            <button id="download-cancel" type="button" data-i18n="cancel">Abbrechen</button>
+          </div>
           <p id="pool-empty" class="hint" data-i18n="poolEmpty">Hier sammeln sich Dateien und Adressen. Hinzufügen oder ins Fenster ziehen, dann eine Tonspur auf eine Ausgabe ziehen.</p>
           <div class="pool-body">
             <ul id="pool-list" class="pool-list"></ul>
@@ -261,25 +270,23 @@
       <div id="view-settings" class="view" hidden>
         <h2 class="view-title" data-i18n="settings">Einstellungen</h2>
 
-        <!-- Settings are made in the app; a browser only sees its own look and "Über".
-             First, and named in both languages, so that it is found without reading German. -->
-        <section id="language-setting" class="panel setting" aria-labelledby="language-title" hidden>
-          <h3 id="language-title">Sprache / Language</h3>
-          <div class="setting-row">
-            <select id="language" aria-labelledby="language-title" disabled>
+        <!-- Settings are made in the app; a browser only sees its own look and "Über". -->
+        <section class="panel setting" aria-labelledby="general-title">
+          <h3 id="general-title" data-i18n="generalTitle">Allgemein</h3>
+          <!-- Named in both languages, so that it is found without reading German. -->
+          <div id="language-setting" class="setting-row setting-choice" hidden>
+            <label for="language">Sprache / Language</label>
+            <select id="language" disabled>
               <option value="de" lang="de">Deutsch</option>
               <option value="en" lang="en">English</option>
             </select>
             <button class="info" type="button" aria-expanded="false" aria-controls="info-language" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
           </div>
           <p id="info-language" class="hint" data-i18n="languageHint" hidden>Gilt für das Fenster und die Fernbedienung im Browser.</p>
-        </section>
-
-        <!-- Belongs to this window or browser alone, so it is there in both. -->
-        <section class="panel setting" aria-labelledby="theme-title">
-          <h3 id="theme-title" data-i18n="themeTitle">Darstellung</h3>
-          <div class="setting-row">
-            <select id="theme" aria-labelledby="theme-title">
+          <!-- Belongs to this window or browser alone, so it is there in both. -->
+          <div class="setting-row setting-choice">
+            <label for="theme" data-i18n="themeTitle">Darstellung</label>
+            <select id="theme">
               <option value="system" data-i18n="themeSystem">Wie das System</option>
               <option value="light" data-i18n="themeLight">Hell</option>
               <option value="dark" data-i18n="themeDark">Dunkel</option>
@@ -287,18 +294,25 @@
           </div>
         </section>
 
-        <section id="picture-setting" class="panel setting" aria-labelledby="picture-title" hidden>
-          <h3 id="picture-title" data-i18n="pictureTitle">Bild</h3>
-          <div class="setting-row">
+        <section id="media-setting" class="panel setting" aria-labelledby="media-title" hidden>
+          <h3 id="media-title" data-i18n="mediaTitle">Bild und Ton</h3>
+          <div class="setting-row setting-choice">
             <label for="max-height" data-i18n="maxHeight">Videos aus dem Netz</label>
             <select id="max-height" disabled></select>
             <button class="info" type="button" aria-expanded="false" aria-controls="info-maxheight" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
           </div>
           <p id="info-maxheight" class="hint" data-i18n="maxHeightHint" hidden>Auflösung für Videoseiten wie YouTube. Mehr als 1080p braucht Platz, eine schnelle Leitung und einen schnellen Rechner.</p>
-        </section>
-
-        <section id="waveform-setting" class="panel setting" aria-labelledby="waveform-title" hidden>
-          <h3 id="waveform-title" data-i18n="waveformTitle">Wellenform</h3>
+          <div class="setting-row setting-choice">
+            <label for="max-sound" data-i18n="maxSound">Ton aus dem Netz</label>
+            <select id="max-sound" disabled></select>
+            <button class="info" type="button" aria-expanded="false" aria-controls="info-maxsound" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+          </div>
+          <p id="info-maxsound" class="hint" data-i18n="maxSoundHint" hidden>Tonqualität für Videoseiten wie YouTube. Gilt für Videos, die ab jetzt geladen werden. Weniger spart Datenvolumen.</p>
+          <div class="setting-row">
+            <label class="check"><input id="allow-upload" type="checkbox" disabled /> <span data-i18n="allowUpload">Hochladen im Browser erlauben</span></label>
+            <button class="info" type="button" aria-expanded="false" aria-controls="info-allowupload" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+          </div>
+          <p id="info-allowupload" class="hint" data-i18n="allowUploadHint" hidden>Ein Browser, der steuern darf, lädt Dateien von seinem Gerät in den Pool. Sie belegen Platz, bis sie aus dem Pool genommen werden.</p>
           <div class="setting-row">
             <label class="check"><input id="show-waveform" type="checkbox" disabled /> <span data-i18n="showWaveform">Wellenform in den Clips anzeigen</span></label>
             <button class="info" type="button" aria-expanded="false" aria-controls="info-showwaveform" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
@@ -367,11 +381,6 @@
             </div>
             <p id="info-allowcontrol" class="hint" data-i18n="allowControlHint" hidden>Ein Browser steuert erst nach „Steuerung übernehmen“. Ohne den Haken steuert nur der Rechner, auch keine Skripte.</p>
             <div class="setting-row">
-              <label class="check"><input id="allow-upload" type="checkbox" disabled /> <span data-i18n="allowUpload">Hochladen im Browser erlauben</span></label>
-              <button class="info" type="button" aria-expanded="false" aria-controls="info-allowupload" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
-            </div>
-            <p id="info-allowupload" class="hint" data-i18n="allowUploadHint" hidden>Ein Browser, der steuern darf, lädt Dateien von seinem Gerät in den Pool. Sie belegen Platz, bis sie aus dem Pool genommen werden.</p>
-            <div class="setting-row">
               <label class="check"><input id="allow-listening" type="checkbox" disabled /> <span data-i18n="allowListening">Koppeln im Browser erlauben</span></label>
               <button class="info" type="button" aria-expanded="false" aria-controls="info-allowlistening" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
             </div>
@@ -393,6 +402,7 @@
               <span class="tool-name">mpv</span>
               <span class="tag" data-i18n="toolRequired">erforderlich</span>
               <span id="mpv-status" class="tool-status"></span>
+              <span id="mpv-news" class="tool-news" role="status"></span>
               <button class="info" type="button" aria-expanded="false" aria-controls="info-mpv" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
             </div>
             <div class="tool-actions">
@@ -400,9 +410,9 @@
               <button id="fetch-mpv" type="button" hidden></button>
               <button id="own-mpv" type="button" data-i18n="toolOwn" data-i18n-title="toolOwnHint" title="Eine eigene Programmdatei statt der geladenen verwenden." hidden>Eigene Datei …</button>
               <button id="remove-mpv" type="button" data-i18n="remove" hidden>Entfernen</button>
-              <span id="mpv-news" class="tool-news" role="status"></span>
             </div>
           </div>
+          <p id="mpv-error" class="error-text" role="alert"></p>
           <p id="info-mpv" class="hint" data-i18n="mpvHint" hidden>Spielt Ton und Bild; ohne mpv läuft nichts. Unter Linux kommt es aus der Paketverwaltung, unter Windows lädt die App es von GitHub.</p>
           <p id="mpv-missing" class="hint warn" hidden></p>
           <div class="setting-row tool-option">
@@ -414,6 +424,7 @@
               <span class="tool-name">yt-dlp</span>
               <span class="tag" data-i18n="toolOptional">optional</span>
               <span id="ytdlp-status" class="tool-status"></span>
+              <span id="ytdlp-news" class="tool-news" role="status"></span>
               <button class="info" type="button" aria-expanded="false" aria-controls="info-ytdlp" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
             </div>
             <div class="tool-actions">
@@ -421,9 +432,9 @@
               <button id="fetch-ytdlp" type="button" hidden></button>
               <button id="own-ytdlp" type="button" data-i18n="toolOwn" data-i18n-title="toolOwnHint" title="Eine eigene Programmdatei statt der geladenen verwenden.">Eigene Datei …</button>
               <button id="remove-ytdlp" type="button" data-i18n="remove" hidden>Entfernen</button>
-              <span id="ytdlp-news" class="tool-news" role="status"></span>
             </div>
           </div>
+          <p id="ytdlp-error" class="error-text" role="alert"></p>
           <p id="info-ytdlp" class="hint" data-i18n="ytdlpHint" hidden>Nur für Videoseiten wie YouTube. Geht eine Adresse nicht mehr, hilft oft eine neuere Version.</p>
           <div class="setting-row tool-option">
             <label for="ytdlp-cookies" data-i18n="toolCookies">Cookies aus Browser</label>
@@ -438,6 +449,16 @@
           <p id="tools-error" class="error-text" role="alert"></p>
         </section>
 
+        <!-- Belongs to this window or browser alone, so it is there in both. -->
+        <section class="panel setting" aria-labelledby="experimental-title">
+          <h3 id="experimental-title" data-i18n="experimentalTitle">Experimentell</h3>
+          <div class="setting-row">
+            <label class="check"><input id="protected-pages" type="checkbox" /> <span data-i18n="protectedPages">Kopiergeschützte Seiten (DRM) im Browser öffnen</span></label>
+            <button class="info" type="button" aria-expanded="false" aria-controls="info-protectedpages" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+          </div>
+          <p id="info-protectedpages" class="hint" data-i18n="protectedPagesHint" hidden>Seiten wie Netflix sind mit DRM geschützt und lassen andere Programme nicht an Bild und Ton. Die App umgeht diesen Schutz nicht. Mit dem Haken bietet sie an, die Seite im Browser zu öffnen, der sie abspielen darf. Dort läuft sie für sich, ohne Gleichlauf mit den Ausgaben. Nur ein Versuch und nicht empfohlen.</p>
+        </section>
+
         <section id="log-setting" class="panel setting" aria-labelledby="log-title" hidden>
           <div class="setting-row log-head">
             <h3 id="log-title" data-i18n="logTitle">Protokoll</h3>
@@ -446,8 +467,8 @@
             <button id="log-export" type="button" data-i18n="logExport">Protokoll exportieren</button>
           </div>
           <p id="info-log" class="hint" data-i18n="logHint" hidden>Meldungen der App, von mpv und yt-dlp. Der Export enthält Dateinamen und Adressen der Quellen, aber keine Zugangsdaten.</p>
-          <ol id="log-list" class="log-list" tabindex="0" aria-labelledby="log-title"></ol>
           <input id="log-search" type="search" placeholder="Suchen …" aria-label="Im Protokoll suchen" data-i18n-placeholder="logSearch" data-i18n-label="logSearchLabel" spellcheck="false" autocomplete="off" />
+          <ol id="log-list" class="log-list" tabindex="0" aria-labelledby="log-title"></ol>
         </section>
 
         <!-- App window only. -->
@@ -458,12 +479,12 @@
             <div class="tool-head">
               <span class="tool-name">Video Audio Sync Route</span>
               <span id="app-version" class="tool-status"></span>
+              <span id="update-status" class="tool-news" role="status"></span>
             </div>
             <div class="tool-actions">
               <button id="check-update" type="button" data-i18n="checkNow">Jetzt suchen</button>
               <button id="install-update" class="primary" type="button" data-i18n="updateInstall" hidden>Installieren und neu starten</button>
               <button id="open-update" type="button" data-i18n="updateOpen" hidden>Zur Download-Seite</button>
-              <span id="update-status" class="tool-news" role="status"></span>
             </div>
             <progress id="update-progress" max="100" value="0" aria-labelledby="update-status" hidden></progress>
           </div>
@@ -585,15 +606,17 @@
           <div class="th-title">
             <span class="badge" aria-hidden="true"></span>
             <input class="slot-name" type="text" maxlength="40" aria-label="Name der Ausgabe" title="Name der Ausgabe" data-i18n-label="outputName" data-i18n-title="outputName" spellcheck="false" autocomplete="off" />
-            <button class="clear-file mini-button" type="button" aria-label="Quelle entfernen" title="Quelle entfernen" data-i18n-label="removeSource" data-i18n-title="removeSource" hidden>
-              <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.9 12.5h9.2L17.5 7M10.2 10.5v5.8M13.8 10.5v5.8" /></svg>
-            </button>
           </div>
           <span class="tag linked" title="So viele Browser sind an diese Ausgabe gekoppelt." data-i18n-title="linkedHint" hidden></span>
         </div>
 
-        <!-- What it plays, out of the pool. -->
-        <select class="pool-select" aria-label="Aus dem Pool wählen …" title="Aus dem Pool wählen …" data-i18n-label="poolChoose" data-i18n-title="poolChoose" hidden></select>
+        <!-- What it plays, out of the pool, and taking it off again. -->
+        <div class="th-source">
+          <select class="pool-select" aria-label="Aus dem Pool wählen …" title="Aus dem Pool wählen …" data-i18n-label="poolChoose" data-i18n-title="poolChoose" hidden></select>
+          <button class="clear-file mini-button" type="button" aria-label="Quelle entfernen" title="Quelle entfernen" data-i18n-label="removeSource" data-i18n-title="removeSource" hidden>
+            <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.9 12.5h9.2L17.5 7M10.2 10.5v5.8M13.8 10.5v5.8" /></svg>
+          </button>
+        </div>
 
         <div class="th-selects">
           <select class="track-select" aria-label="Tonspur" title="Tonspur" data-i18n-label="track" data-i18n-title="track" disabled>

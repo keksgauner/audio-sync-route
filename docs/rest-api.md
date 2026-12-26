@@ -76,7 +76,7 @@ to the new one.
 | POST | `/api/skip` | `{"seconds": -10}` | Skip forward or back by that many seconds |
 | PUT | `/api/volume` | `{"volume": 60}` | General volume (0 to 100) for all outputs, in addition to their own |
 | PUT | `/api/speed` | `{"speed": 1.5}` | Speed for all outputs, 0.25 to 4; 1 is normal |
-| PUT | `/api/quality` | `{"maxHeight": 1440}` | The most lines the picture of a fetched video may have, `null` for the best there is. If one plays, the answer comes once the other picture has taken over; `DELETE /api/download` gives up. Not kept over a restart when set here |
+| PUT | `/api/quality` | `{"maxHeight": 1440, "maxSound": 128}` | Either or both. `maxSound`: the most kbit/s the sound of videos fetched from now on may have, `null` for the best. `maxHeight`: the most lines the picture of a fetched video may have, `null` for the best there is. If one plays, the answer comes once the other picture has taken over; `DELETE /api/download` gives up. Not kept over a restart when set here |
 | POST | `/api/reset` | – | Back to how the app starts: nothing loaded, one output with its first settings, general volume 100. The app's settings stay |
 | POST | `/api/pool` | `{"sources": ["/film.mkv", "https://…"]}` | Add files and addresses to the pool; one that is there already is not added again |
 | POST | `/api/pool/upload?name=ton.mp3` | the file itself | Send a file into the pool. Needs `Content-Length`, and must be allowed on the computer (`allowUpload` in the state), otherwise 403 |
@@ -176,6 +176,7 @@ and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files
   "position": 754.5,
   "speed": 1.0,
   "maxHeight": 1080,
+  "maxSound": null,
   "duration": 6312.4,
   "live": false,
   "showVideo": true,
@@ -220,6 +221,7 @@ and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files
 - `height`, `heights`: lines of a fetched video's picture, and those the site offers;
   `null` and empty for anything else.
 - `speed`: how fast everything plays; always 1 while the main track is live.
+- `maxSound`: the most kbit/s the sound of a fetched video may have, `null` for the best.
 - `maxHeight`: the most lines the picture of a fetched video may have, `null` for the best.
 - `pool`: what there is to play. `status` is `loading` (tracks not known yet), `ready` or
   `failed` (`error` says why); `uploaded` marks files sent by a browser.

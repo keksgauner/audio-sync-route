@@ -109,8 +109,6 @@ header {
 
 h1 { flex: 0 1 auto; min-width: 0; margin: 0; font-size: 1.15rem; font-weight: 600; display: flex; align-items: center; gap: 10px; }
 .logo { display: block; flex: none; }
-.app-version { flex: none; margin-left: -4px; font-size: 0.8rem; font-weight: 400; color: var(--muted); }
-.app-version:empty { display: none; }
 .app-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 h2 { margin: 0; font-size: 1rem; font-weight: 600; }
 h3 { margin: 0 0 8px; font-size: 0.95rem; font-weight: 600; }
@@ -160,6 +158,10 @@ main {
   font-weight: 500;
   overflow-wrap: anywhere;
 }
+
+/* Only with the experimental setting. */
+:root:not(.protected-pages) .open-protected { display: none; }
+.open-protected { min-height: 30px; padding: 2px 10px; font-size: 0.87rem; }
 
 .transport, .file-row, .volume-row, .dialog-actions {
   display: flex;
@@ -298,7 +300,7 @@ summary.menu-button[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 }
 /* The picture is in its own window: only the note is left here. */
 .picture.detached { aspect-ratio: auto; max-height: none; padding: 14px 0; }
-#detach-picture, #hide-picture { width: 32px; height: 32px; }
+#detach-picture, #hide-picture, #fill-screen { width: 32px; height: 32px; }
 #hide-picture:not([aria-pressed="true"]) .struck { display: none; }
 /* The picture's own window in a browser: nothing but the picture. */
 .picture-page { margin: 0; padding: 0; height: 100vh; display: grid; place-items: center; background: #000; overflow: hidden; }
@@ -306,9 +308,22 @@ summary.menu-button[aria-disabled="true"] { opacity: 0.55; cursor: default; }
    covers the rest; `BAR` in picture_windows.rs is their height. */
 .picture-controls { position: fixed; inset: auto 0 0; height: 64px; box-sizing: border-box; padding: 0 14px; display: flex; align-items: center; gap: 10px; background: #14171d; color: #e8eaee; }
 .picture-controls button { min-height: 40px; background: #2b303a; border-color: #3a4150; color: #e8eaee; }
-.picture-controls #position { flex: 1; min-width: 60px; }
-.picture-controls #volume { width: 90px; }
-.picture-controls #time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.picture-controls .position { flex: 1; min-width: 60px; }
+.picture-controls .volume { width: 90px; }
+.picture-controls .time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.picture-controls .locked, .picture-controls .message { font-size: 0.87rem; color: #9aa3b2; }
+.picture-controls .message { color: #ff8f8f; }
+.picture-controls .message:empty { display: none; }
+/* In a browser they lie over the picture and go with the mouse pointer while nothing moves. */
+.over .picture-controls, .picture > .picture-controls { z-index: 1; height: auto; min-height: 64px; padding: 8px max(14px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); background: rgb(20 23 29 / 0.86); transition: opacity 0.2s; }
+.over.idle, .picture:fullscreen.idle { cursor: none; }
+.over.idle .picture-controls, .picture.idle > .picture-controls { opacity: 0; pointer-events: none; }
+.picture:not(:fullscreen) > .picture-controls { display: none; }
+.picture:fullscreen { max-height: none; border-radius: 0; }
+@media (max-width: 640px) {
+  .over .picture-controls, .picture > .picture-controls { flex-wrap: wrap; justify-content: center; }
+  .picture-controls .position { flex-basis: 100%; order: -1; }
+}
 .picture-controls .playing .icon-play, .picture-controls :not(.playing) > .icon-pause { display: none; }
 /* One tile per picture window, and a dashed one that opens another. */
 .picture-tiles { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -332,6 +347,13 @@ summary.menu-button[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 button.picture-tile.add { border-style: dashed; cursor: pointer; align-content: center; }
 button.picture-tile.add:hover:not(:disabled) { border-color: var(--accent); color: #fff; }
 button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 300; }
+/* The animation where there is no picture. */
+.idle-picture { position: absolute; inset: 0; background: #0c0e12; }
+.idle-picture canvas { display: block; width: 100%; height: 100%; }
+.idle-picture p { position: absolute; left: 14px; bottom: 12px; right: 14px; display: flex; align-items: center; gap: 8px; margin: 0; color: #e8eaee; font-size: 0.9rem; }
+.idle-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 0 6px #000; }
+/* Above the controls while they show. */
+.over:not(.idle) .idle-picture p, .picture:fullscreen:not(.idle) .idle-picture p { bottom: 82px; }
 /* Shown while there is no picture: nothing loaded yet, or sound only. */
 .picture-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .picture-note { margin: 0; padding: 0 16px; color: #9aa3b2; font-size: 0.9rem; text-align: center; }
@@ -387,10 +409,12 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 .pool-ghost { position: fixed; top: 0; left: 0; z-index: 50; max-width: 20rem; padding: 4px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 999px; background: var(--accent); color: var(--accent-text); font-size: 0.87rem; box-shadow: var(--shadow); pointer-events: none; }
 /* The output a track would go to. */
 .pool-target { box-shadow: inset 0 0 0 2px var(--accent); }
-.pool-select { width: 100%; }
+.th-source { display: flex; align-items: center; gap: 6px; }
+.th-source .pool-select { flex: 1 1 0; min-width: 0; }
+/* Without a list the bin stays at the right. */
+.th-source .clear-file { margin-left: auto; }
 
 /* In the browser: whether this device steers the playback. */
-.listen-row #control-toggle { margin-left: auto; }
 #control-toggle[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--on-colour); }
 #control-toggle[aria-pressed="false"] { border-color: var(--accent); color: var(--accent); }
 .control-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; color: var(--muted); font-size: 0.9rem; }
@@ -808,6 +832,9 @@ summary:hover::before { border-color: var(--accent); }
 .setting h3 { margin: 0; }
 .setting .hint { margin: 0; }
 .setting-row { display: flex; align-items: center; gap: 10px; }
+.setting-choice { flex-wrap: wrap; }
+.setting-choice > label { min-width: 11rem; }
+.setting-choice > select { min-width: 11rem; }
 .tool-option { flex-wrap: wrap; }
 .tool-option input[type="text"] { flex: 1 1 14rem; min-width: 0; font-family: var(--mono, monospace); }
 /* The "i" that folds out what a setting does. */
@@ -832,7 +859,8 @@ summary:hover::before { border-color: var(--accent); }
 .tool-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 /* Nothing to do, as with a program from the package manager. */
 .tool-actions:not(:has(> :not([hidden]))) { display: none; }
-.tool-news { flex: 1 1 12em; color: var(--muted); }
+.tool-news { color: var(--muted); }
+.tool-news:empty { display: none; }
 .tool-news.news { color: var(--text); font-weight: 600; }
 .tool-news.failed { color: var(--alert); }
 .tool progress { width: 100%; accent-color: var(--accent); }
@@ -868,7 +896,7 @@ summary:hover::before { border-color: var(--accent); }
 .log-list li[hidden] { display: none; }
 .log-head h3 { margin: 0; }
 .log-head #log-status { margin-left: auto; min-width: 0; overflow-wrap: anywhere; }
-.log-head #log-status:empty + #log-export { margin-left: 0; }
+.log-head { width: 100%; }
 #log-search { width: 100%; }
 .about { justify-self: stretch; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .about > div { flex: 1 1 14em; min-width: 0; }
@@ -876,7 +904,7 @@ summary:hover::before { border-color: var(--accent); }
 
 /* ---- Controls ---- */
 
-button, select, textarea, input[type="number"], input[type="text"], input[type="password"] {
+button, select, textarea, input[type="number"], input[type="text"], input[type="search"], input[type="password"] {
   font: inherit;
   color: inherit;
   background: var(--panel);
@@ -888,7 +916,7 @@ select { max-width: 100%; text-overflow: ellipsis; }
 button { cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled, select:disabled, input:disabled { opacity: 0.5; cursor: default; }
-textarea, input[type="text"] { width: 100%; padding: 8px 10px; }
+textarea, input[type="text"], input[type="search"] { width: 100%; padding: 8px 10px; }
 textarea { resize: vertical; min-height: 5.5em; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
   outline: 2px solid var(--accent);
@@ -951,8 +979,8 @@ input[type="checkbox"] { accent-color: var(--accent); width: 1.1em; height: 1.1e
 #general-volume-out { min-width: 5ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 .time-box { display: inline-flex; align-items: center; gap: 8px; }
 #time { font-variant-numeric: tabular-nums; min-width: 13ch; text-align: right; }
-/* A live stream shows the position alone. */
-.tag.live:not([hidden]) + #time { min-width: 0; }
+/* What is live only says so. */
+.tag.live:not([hidden]) + #time { display: none; }
 
 /* ---- Dialogs: stream addresses, file browser (browser remote only) ---- */
 

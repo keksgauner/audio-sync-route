@@ -7,7 +7,7 @@
 //! still growing: mpv gets them from a small server on this machine, whose
 //! readers wait for what has not arrived yet (see `growing`).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::Read;
@@ -277,6 +277,8 @@ struct Shared {
     /// One address can be here several times, with pictures of different heights.
     entries: Mutex<Vec<Arc<Download>>>,
     max_height: Mutex<MaxHeight>,
+    /// The most kbit/s the sound of a video may have; `None` for the best there is.
+    max_sound: Mutex<Option<u32>>,
     /// Addresses that turned out to be nothing for yt-dlp, and when.
     direct: Mutex<HashMap<String, Instant>>,
     /// Held while one address is looked up, so that two that want the same do
@@ -285,6 +287,8 @@ struct Shared {
     /// Somebody waits for a video that cannot be played yet.
     waiting: AtomicBool,
     cancelled: AtomicBool,
+    /// Addresses turned away as copy-protected; only these are opened in the browser.
+    protected: Mutex<HashSet<String>>,
     stop: AtomicBool,
     /// Why a video that was already playing broke off.
     broken: Mutex<Option<String>>,
@@ -342,6 +346,16 @@ impl Downloads {
         std::mem::replace(&mut lock(&self.0.max_height).0, height)
     }
 
+    /// The most kbit/s sound may have; `None` for the best there is.
+    pub fn max_sound(&self) -> Option<u32> {
+        *lock(&self.0.max_sound)
+    }
+
+    /// Applies to what is fetched from now on.
+    pub fn set_max_sound(&self, rate: Option<u32>) {
+        *lock(&self.0.max_sound) = rate;
+    }
+
     /// The video at `url` if it is here or on its way, best with the picture
     /// that is wanted now.
     pub fn known(&self, url: &str) -> Option<Arc<Download>> {
@@ -390,6 +404,9 @@ impl Downloads {
     pub fn obtain(&self, url: &str, ytdl: Option<PathBuf>) -> Result<Option<Arc<Download>>> {
         if !url.starts_with("http://") && !url.starts_with("https://") {
             return Ok(None);
+        }
+        if crate::ytdl::is_protected_site(url) {
+            return Err(self.protected(url));
         }
         let _turn = lock(&self.0.turn);
         let Some(dir) = lock(&self.0.dir).clone() else {
@@ -471,6 +488,9 @@ impl Downloads {
     /// Asks the site which videos the playlist at `url` holds, without
     /// fetching anything. At most `limit` of them, in the list's order.
     pub fn playlist(&self, url: &str, ytdl: Option<PathBuf>, limit: usize) -> Result<Vec<String>> {
+        if crate::ytdl::is_protected_site(url) {
+            return Err(self.protected(url));
+        }
         static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let number = ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let answer = std::env::temp_dir().join(format!(
@@ -519,6 +539,10 @@ impl Downloads {
                 return Ok(None);
             }
             Err(Failure::Said(why)) if why.contains("Unsupported URL") => return Ok(None),
+            Err(Failure::Said(why)) if crate::ytdl::is_protection(&why) => {
+                log::warning("yt-dlp", why);
+                return Err(self.protected(url));
+            }
             Err(Failure::Said(why)) => return Err(crate::ytdl::failed(why)),
         }
         let info: Value = fs::read(&answer)
@@ -535,7 +559,7 @@ impl Downloads {
         let Some(video) = video else {
             return Err(AppError::SiteFailed("yt-dlp: empty playlist".to_string()));
         };
-        let Some(mut plan) = Plan::of(video, self.max_height()) else {
+        let Some(mut plan) = Plan::of(video, self.max_height(), self.max_sound()) else {
             log::info("download", "live or without an end: opened by mpv directly");
             return Ok(None);
         };
@@ -580,6 +604,16 @@ impl Downloads {
                 first.growth.finish(false);
             }
         }
+    }
+
+    fn protected(&self, url: &str) -> AppError {
+        lock(&self.0.protected).insert(url.to_string());
+        AppError::Protected(url.to_string())
+    }
+
+    /// Whether `url` was turned away because it is copy-protected.
+    pub fn is_protected(&self, url: &str) -> bool {
+        lock(&self.0.protected).contains(url)
     }
 
     /// Gives up what is being waited for.
@@ -1059,8 +1093,34 @@ fn best_picture<'a>(formats: &[&'a Value], limit: Option<u32>) -> Option<&'a Val
     best(&same)
 }
 
+/// The formats with at most `limit` kbit/s of sound. If all have more, the one
+/// with the least. A format that does not say counts as within.
+fn within<'a>(formats: &[&'a Value], limit: Option<u32>) -> Vec<&'a Value> {
+    let Some(limit) = limit else {
+        return formats.to_vec();
+    };
+    let rate = |format: &Value| {
+        ["abr", "tbr"]
+            .iter()
+            .find_map(|key| format.get(key).and_then(Value::as_f64))
+            .unwrap_or(0.0)
+    };
+    // Sites say 129.5 for what they call 128.
+    let most = f64::from(limit) * 1.1;
+    let fitting: Vec<&Value> = formats
+        .iter()
+        .filter(|format| rate(format) <= most)
+        .copied()
+        .collect();
+    if fitting.is_empty() {
+        let least = formats.iter().min_by(|a, b| rate(a).total_cmp(&rate(b)));
+        return least.copied().into_iter().collect();
+    }
+    fitting
+}
+
 /// The best sound of each language, the original first.
-fn languages<'a>(formats: &[&'a Value]) -> Vec<&'a Value> {
+fn languages<'a>(formats: &[&'a Value], limit: Option<u32>) -> Vec<&'a Value> {
     let mut groups: Vec<(Option<&str>, Vec<&Value>)> = Vec::new();
     // From best to worst, so that the language the site prefers comes first.
     for format in formats.iter().rev() {
@@ -1074,7 +1134,10 @@ fn languages<'a>(formats: &[&'a Value]) -> Vec<&'a Value> {
     if groups.iter().any(|(lang, _)| lang.is_some()) {
         groups.retain(|(lang, _)| lang.is_some());
     }
-    let mut picked: Vec<&Value> = groups.iter().filter_map(|(_, group)| best(group)).collect();
+    let mut picked: Vec<&Value> = groups
+        .iter()
+        .filter_map(|(_, group)| best(&within(group, limit)))
+        .collect();
     if picked.len() > MAX_LANGUAGES {
         // The app's own languages before the many that are translated by machine.
         picked[1..].sort_by_key(|format| {
@@ -1088,11 +1151,26 @@ fn languages<'a>(formats: &[&'a Value]) -> Vec<&'a Value> {
 
 impl Plan {
     /// Chooses from what yt-dlp tells about a video. `None` for what has no
-    /// end yet or cannot be fetched as files. `limit`: see `max_height`.
-    fn of(info: &Value, limit: Option<u32>) -> Option<Self> {
+    /// end yet or cannot be fetched as files. `limit`: see `max_height`,
+    /// `max_sound`: see there.
+    fn of(info: &Value, limit: Option<u32>, max_sound: Option<u32>) -> Option<Self> {
         let live = word(info, "live_status")
             .is_some_and(|status| matches!(status, "is_live" | "is_upcoming" | "post_live"));
         if live || info.get("is_live").and_then(Value::as_bool) == Some(true) {
+            return None;
+        }
+        // A radio station looks to yt-dlp like a file, only without a length and
+        // a size. Fetched, it would fill the disk for as long as it sends.
+        let known = |entry: &Value| {
+            ["duration", "filesize", "filesize_approx"]
+                .iter()
+                .any(|key| entry.get(key).is_some_and(Value::is_number))
+        };
+        let formats = info.get("formats").and_then(Value::as_array);
+        if info.get("direct").and_then(Value::as_bool) == Some(true)
+            && !known(info)
+            && !formats.is_some_and(|formats| formats.iter().any(known))
+        {
             return None;
         }
         let usable: Vec<&Value> = info
@@ -1124,12 +1202,12 @@ impl Plan {
         let (main, further, has_video, main_has_audio) =
             if let (Some(picture), false) = (best_picture(&pictures, limit), sounds.is_empty()) {
                 heights = heights_of(&pictures);
-                (picture, languages(&sounds), true, false)
+                (picture, languages(&sounds, max_sound), true, false)
             } else if let Some(one) = best_picture(&both, limit) {
                 heights = heights_of(&both);
                 (one, Vec::new(), true, true)
             } else {
-                let mut sounds = languages(&sounds);
+                let mut sounds = languages(&sounds, max_sound);
                 if sounds.is_empty() {
                     return None;
                 }
@@ -1311,7 +1389,7 @@ mod tests {
                 "height": 1080, "protocol": "m3u8_native"},
             picture("399", "av01", 1080), picture("401", "av01", 2160),
         ]});
-        let plan = Plan::of(&info, LIMIT).unwrap();
+        let plan = Plan::of(&info, LIMIT, None).unwrap();
         assert_eq!(formats(&plan), ["299", "140"]);
         assert!(plan.has_video && !plan.main_has_audio);
         assert_eq!(plan.parts[0].total, Some(1000));
@@ -1326,7 +1404,7 @@ mod tests {
                 "protocol": "https", "filesize": 1000, "dynamic_range": "HDR10"},
         ]});
         let pick = |limit| {
-            let plan = Plan::of(&info, limit).unwrap();
+            let plan = Plan::of(&info, limit, None).unwrap();
             (plan.parts[0].format.clone(), plan.height)
         };
         assert_eq!(pick(None), ("401".to_string(), Some(2160)));
@@ -1335,7 +1413,7 @@ mod tests {
         // Smaller than there is: then the smallest.
         assert_eq!(pick(Some(360)), ("136".to_string(), Some(720)));
 
-        let download = Plan::of(&info, LIMIT)
+        let download = Plan::of(&info, LIMIT, None)
             .unwrap()
             .download("https://x/", Path::new("/c"));
         assert_eq!(download.heights.as_deref(), Some(&[720, 1080, 2160][..]));
@@ -1354,7 +1432,7 @@ mod tests {
             list.push(sound(&format!("140-{lang}"), Some(lang)));
         }
         list.push(sound("140-en", Some("en")));
-        let plan = Plan::of(&json!({ "formats": list }), LIMIT).unwrap();
+        let plan = Plan::of(&json!({ "formats": list }), LIMIT, None).unwrap();
         assert_eq!(plan.parts.len(), 1 + MAX_LANGUAGES);
         assert_eq!(formats(&plan)[..3], ["136", "140-en", "140-de-DE"]);
         assert!(
@@ -1366,12 +1444,31 @@ mod tests {
 
     #[test]
     fn sound_alone_and_picture_with_sound_are_one_file() {
-        let plan = Plan::of(&json!({"formats": [sound("mp3", None)]}), LIMIT).unwrap();
+        let plan = Plan::of(&json!({"formats": [sound("mp3", None)]}), LIMIT, None).unwrap();
         assert!(!plan.has_video && plan.main_has_audio);
         let one = json!({"formats": [{"format_id": "0", "ext": "mp4", "protocol": "https"}]});
-        let plan = Plan::of(&one, LIMIT).unwrap();
+        let plan = Plan::of(&one, LIMIT, None).unwrap();
         assert!(plan.has_video && plan.main_has_audio && plan.parts.len() == 1);
         assert_eq!(plan.parts[0].total, None);
+    }
+
+    #[test]
+    fn sound_stays_within_the_limit_or_takes_the_least_there_is() {
+        let of = |id: &str, rate: f64| {
+            let mut format = sound(id, None);
+            format["abr"] = json!(rate);
+            format
+        };
+        let info = json!({"formats": [of("low", 48.0), of("middle", 129.5), of("high", 251.0)]});
+        for (limit, wanted) in [
+            (None, "high"),
+            (Some(128), "middle"),
+            (Some(64), "low"),
+            (Some(32), "low"),
+        ] {
+            let plan = Plan::of(&info, LIMIT, limit).unwrap();
+            assert_eq!(plan.parts[0].format, wanted, "{limit:?}");
+        }
     }
 
     #[test]
@@ -1381,9 +1478,15 @@ mod tests {
             json!({"is_live": true, "formats": list}),
             json!({"live_status": "post_live", "formats": list}),
             json!({"formats": []}),
+            // A radio station: an address of sound without a length.
+            json!({"direct": true, "duration": null, "formats": [
+                {"format_id": "mpeg", "ext": "mp3", "vcodec": "none", "acodec": "mp3", "protocol": "https"}
+            ]}),
         ] {
-            assert_eq!(Plan::of(&info, LIMIT), None);
+            assert_eq!(Plan::of(&info, LIMIT, None), None);
         }
+        let file = json!({"direct": true, "duration": 12.5, "formats": list});
+        assert!(Plan::of(&file, LIMIT, None).is_some());
     }
 
     #[test]
@@ -1393,6 +1496,7 @@ mod tests {
                 picture("136", "avc1", 720), sound("b", Some("de")), sound("a", Some("en"))
             ]}),
             LIMIT,
+            None,
         )
         .unwrap();
         let download = plan.download("https://x/", Path::new("/c"));

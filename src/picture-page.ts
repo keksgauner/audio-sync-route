@@ -1,41 +1,83 @@
-// The browser window that shows only the film's picture, for example on a
-// projector. It follows the app by itself, so it goes on without the page
-// that opened it.
+// A browser window that shows only the film's picture with its controls, for
+// example on a projector. It follows the app by itself, so it goes on without
+// the page that opened it.
 
 import * as backend from './backend.ts';
 import { createBrowserPicture, pictureViewText } from './browser-picture.ts';
+import { controlTakenBefore, rememberControl } from './control.ts';
 import { isLanguage, setLanguage, t } from './i18n.ts';
+import { createIdlePicture } from './idle-picture.ts';
+import { createPictureControls, followKeys, hideWhenIdle, toggleFullscreen } from './picture-controls.ts';
 import { announcePictureWindow } from './picture-link.ts';
 import type { PlayerState } from './types.ts';
 
-/** How often the app is asked what is loaded, in ms. */
-const POLL_MS = 700;
+/** How often the app is asked what is loaded and where it is, in ms. */
+const POLL_MS = 500;
 
 const video = document.querySelector<HTMLVideoElement>('#picture-video');
 const note = document.querySelector<HTMLElement>('#picture-note');
+const idleRoot = document.querySelector<HTMLElement>('#idle-picture');
+const bar = document.querySelector<HTMLElement>('#controls');
 
-if (video !== null && note !== null) {
+if (video !== null && note !== null && bar !== null && idleRoot !== null) {
   let state: PlayerState | null = null;
-  const picture = createBrowserPicture(video, render);
+  let controlTaken = controlTakenBefore();
+  /** Commands under way; answers of polls would briefly undo what they change. */
+  let pending = 0;
+  // The whole page, so that the controls come along.
+  const fill = (onlyLeave = false): void => toggleFullscreen(document.documentElement, video, onlyLeave);
+  const picture = createBrowserPicture(video, render, fill);
+
+  const run = async (command: () => Promise<PlayerState>): Promise<void> => {
+    pending += 1;
+    try {
+      state = await command();
+      controls.say('');
+    } catch (error) {
+      controls.say(error instanceof Error ? error.message : String(error));
+    } finally {
+      pending -= 1;
+      render();
+    }
+  };
+  const controls = createPictureControls(bar, {
+    run: (command) => void run(command),
+    toggleFull: fill,
+    takeControl() {
+      controlTaken = true;
+      rememberControl(true);
+      render();
+    },
+  });
+  followKeys(controls);
+  hideWhenIdle(document.body);
+  const idlePicture = createIdlePicture(idleRoot);
 
   function render(): void {
     if (note === null || state === null) return;
     const view = picture.update(state);
     const main = state.slots[state.master];
-    const text = view !== 'none' ? pictureViewText(view) : t(main?.path == null ? 'pictureHere' : main.hasVideo ? 'pictureAtComputer' : 'noPicture');
+    // A film the browser may not or cannot show runs at the computer; that is said instead.
+    const idle = view === 'none' && main?.path != null && (!main.hasVideo || state.live);
+    idlePicture.show(idle ? state : null);
+    const text = idle ? '' : view !== 'none' ? pictureViewText(view) : t(main?.path == null ? 'pictureHere' : main.hasVideo ? 'pictureAtComputer' : 'noPicture');
     if (note.textContent !== text) note.textContent = text;
     const title = main?.fileName ?? 'Video Audio Sync Route';
     if (document.title !== title) document.title = title;
+    controls.show(state, !state.allowControl ? 'locked' : controlTaken ? 'active' : 'watching');
   }
 
   const poll = async (): Promise<void> => {
     try {
-      state = await backend.getState();
-      if (isLanguage(state.language)) {
-        setLanguage(state.language);
-        document.documentElement.lang = state.language;
+      const next = await backend.getState();
+      if (pending === 0) {
+        state = next;
+        if (isLanguage(state.language)) {
+          setLanguage(state.language);
+          document.documentElement.lang = state.language;
+        }
+        render();
       }
-      render();
     } catch (error) {
       if (state === null) note.textContent = error instanceof Error ? error.message : String(error);
       // Otherwise the picture stays and waits for the app.
@@ -43,13 +85,11 @@ if (video !== null && note !== null) {
     window.setTimeout(() => void poll(), POLL_MS);
   };
 
-  // As in the app's picture window; a double-click is the picture's own, Esc the browser's.
-  document.addEventListener('keydown', (event) => {
-    if (event.key.toLowerCase() !== 'f' || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void video.requestFullscreen?.().catch(() => undefined);
-  });
   const link = announcePictureWindow();
   window.addEventListener('pagehide', () => link.leave());
+  // Brought back by the browser's back button, the page was not loaded anew.
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) link.back();
+  });
   void poll();
 }

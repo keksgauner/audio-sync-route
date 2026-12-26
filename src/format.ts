@@ -30,7 +30,8 @@ export function parseTime(text: string): number | null {
 }
 
 export function timeReadout(position: number, duration: number, live: boolean): string {
-  return live ? formatTime(position) : `${formatTime(position)} / ${formatTime(duration)}`;
+  // What is live has no length, and how long it has been on says nothing.
+  return live ? '' : `${formatTime(position)} / ${formatTime(duration)}`;
 }
 
 // Film files carry ISO 639-2 codes. Intl resolves the "T" variants (deu, fra)

@@ -28,7 +28,11 @@ import {
 import { getLanguage, isLanguage, locale, setLanguage, t, translatePage, type Language } from './i18n.ts';
 import { SPEEDS, heightChoices, pictureSource } from './listen.ts';
 import { createBrowserPicture, pictureViewText } from './browser-picture.ts';
-import { linkPictureWindow } from './picture-link.ts';
+import { controlTakenBefore, rememberControl } from './control.ts';
+import { messageLine } from './protected.ts';
+import { createIdlePicture } from './idle-picture.ts';
+import { canFillScreen, createPictureControls, hideWhenIdle, toggleFullscreen } from './picture-controls.ts';
+import { linkPictureWindows, MAX_PICTURE_WINDOWS } from './picture-link.ts';
 import { toolNewsText, updateTexts } from './updates.ts';
 import { createListening } from './listening.ts';
 import { createLogView } from './log-view.ts';
@@ -254,16 +258,12 @@ const playbackView = $('#view-playback');
 const settingsView = $('#view-settings');
 const sourcePanel = $('#source-panel');
 /** Set when the pages are built, from package.json. */
-declare const __APP_VERSION__: string;
-if (__APP_VERSION__ !== '') {
-  setText($('#app-version'), __APP_VERSION__);
-  document.title = `Video Audio Sync Route ${__APP_VERSION__}`;
-}
 const openMenu = $<HTMLDetailsElement>('#open-menu');
 const openSummary = $('#open-summary');
 const pictureBox = $('#picture');
 const picturePanel = $('#picture-panel');
 const detachButton = $<HTMLButtonElement>('#detach-picture');
+const fillScreenButton = $<HTMLButtonElement>('#fill-screen');
 const hidePictureButton = $<HTMLButtonElement>('#hide-picture');
 const pictureTiles = $('#picture-tiles');
 const pictureNote = $('#picture-note');
@@ -271,7 +271,8 @@ const downloadBox = $('#download');
 const downloadText = $('#download-text');
 const downloadBar = $<HTMLProgressElement>('#download-bar');
 const downloadCancel = $<HTMLButtonElement>('#download-cancel');
-const pictureSetting = $('#picture-setting');
+const mediaSetting = $('#media-setting');
+const maxSoundSelect = $<HTMLSelectElement>('#max-sound');
 const setupMenu = $<HTMLDetailsElement>('#setup-menu');
 const setupSummary = $('#setup-summary');
 const resetButton = $<HTMLButtonElement>('#reset-all');
@@ -296,7 +297,6 @@ const uploadText = $('#upload-text');
 const uploadBar = $<HTMLProgressElement>('#upload-bar');
 const uploadCancel = $<HTMLButtonElement>('#upload-cancel');
 const timelineFoot = $('.timeline-foot');
-const waveformSetting = $('#waveform-setting');
 const showWaveformInput = $<HTMLInputElement>('#show-waveform');
 const transportBar = $('.transport');
 const openFilmButton = $<HTMLButtonElement>('#open-film');
@@ -358,6 +358,8 @@ const ytdlpMissing = $('#ytdlp-missing');
 const fetchYtdlpButton = $<HTMLButtonElement>('#fetch-ytdlp');
 const removeYtdlpButton = $<HTMLButtonElement>('#remove-ytdlp');
 const toolsError = $('#tools-error');
+/** What went wrong with one program stands right below it. */
+const toolErrors = { mpv: $('#mpv-error'), ytdlp: $('#ytdlp-error') };
 const mpvNews = $('#mpv-news');
 const ytdlpNews = $('#ytdlp-news');
 const checkToolButtons = [$<HTMLButtonElement>('#check-mpv'), $<HTMLButtonElement>('#check-ytdlp')];
@@ -405,7 +407,8 @@ const liveTag = $('#live-tag');
 
 const streamDialog = createStreamDialog($<HTMLDialogElement>('#stream-dialog'));
 /** Only in the browser: the window sits at the computer, whose devices the outputs use already. */
-const browserPicture = backend.isDesktop ? null : createBrowserPicture($<HTMLVideoElement>('#picture-video'), () => render());
+const pictureVideo = $<HTMLVideoElement>('#picture-video');
+const browserPicture = backend.isDesktop ? null : createBrowserPicture(pictureVideo, () => render(), () => fillScreen());
 const listening = backend.isDesktop ? null : createListening($('#listen-panel'), (index) => outputLabel(index));
 
 const positionInUse = trackSliderUse(positionInput);
@@ -420,37 +423,22 @@ function reportError(error: unknown): void {
 
 // ---- Who steers: the computer always, a browser only once it is told to ----
 
-/** Kept for as long as the page stays open, reloads included. */
-const CONTROL_KEY = 'audiosyncroute.control';
 const controlBar = $('#control-bar');
 const controlText = $('#control-text');
 const controlToggle = $<HTMLButtonElement>('#control-toggle');
-const listenPanel = $('#listen-panel');
-const listenFold = $<HTMLDetailsElement>('#listen-fold');
-const listenRow = $('#listen-panel .listen-row');
-listenFold.addEventListener('toggle', () => render());
-let controlTaken = ((): boolean => {
-  try {
-    return sessionStorage.getItem(CONTROL_KEY) === 'yes';
-  } catch {
-    // Storage can be switched off; then control is taken anew.
-    return false;
-  }
-})();
+
+let controlTaken = controlTakenBefore();
 
 function controlling(): boolean {
   return backend.isDesktop || (controlTaken && state?.allowControl === true);
 }
 
-controlToggle.addEventListener('click', () => {
-  controlTaken = !controlTaken;
-  try {
-    sessionStorage.setItem(CONTROL_KEY, controlTaken ? 'yes' : 'no');
-  } catch {
-    // Not being able to remember it is no reason to fail.
-  }
+function setControl(taken: boolean): void {
+  controlTaken = taken;
+  rememberControl(taken);
   render();
-});
+}
+controlToggle.addEventListener('click', () => setControl(!controlTaken));
 
 /** Tells who steers, and keeps the controls out of reach of a browser that does not. */
 function renderControl(current: PlayerState | null): void {
@@ -463,10 +451,7 @@ function renderControl(current: PlayerState | null): void {
   setText(controlToggle, t(active ? 'controlGive' : 'controlTake'));
   setAttr(controlToggle, 'title', t(active ? 'controlOn' : 'controlOff'));
   setAttr(controlToggle, 'aria-pressed', String(active));
-  // Beside the button that links this device, while that one is in view.
-  const home = !listenPanel.hidden && listenFold.open ? listenRow : controlBar;
-  if (controlToggle.parentElement !== home) home.append(controlToggle);
-  controlBar.hidden = current === null || (allowed && home !== controlBar);
+  controlBar.hidden = current === null;
   const controls = [sourcePanel, poolPanel, ruler, addSlotButton, downloadCancel, ...transportBar.querySelectorAll<HTMLElement>('button, input, select')];
   for (const view of slotViews) controls.push(view.header, view.lane);
   for (const el of controls) if (el.inert === active) el.inert = !active;
@@ -650,6 +635,7 @@ function dropTargetAt(x: number, y: number): DropTarget | null {
 
 const pool = createPool($<HTMLUListElement>('#pool-list'), {
   remove: (item) => void run(() => backend.removeFromPool(item)),
+  openProtected,
   queue: (item) => void run(() => backend.setQueue([...(state?.queue ?? []), item])),
   clip: (item, start, end) => void run(() => backend.setClip(item, start, end)),
   drop: (pick, target) => void assignPick(pick, target),
@@ -692,6 +678,9 @@ function renderQueue(current: PlayerState): void {
     [queue[a], queue[b]] = [queue[b], queue[a]];
     return queue;
   };
+  // The button pressed is made anew; the keyboard stays where it was.
+  const buttons = (): HTMLButtonElement[] => [...queueList.querySelectorAll('button')];
+  const focused = buttons().findIndex((el) => el === document.activeElement);
   queueList.replaceChildren(
     ...current.queue.map((_, index) => {
       const item = names[index];
@@ -717,12 +706,15 @@ function renderQueue(current: PlayerState): void {
       return li;
     }),
   );
+  if (focused >= 0) buttons()[Math.min(focused, buttons().length - 1)]?.focus();
 }
 
 /** As many videos as a playlist can bring at once. */
 const PLAYLIST_MAX = 200;
 /** Only addresses that look like a list are asked about: the answer takes seconds. */
 const PLAYLIST_ADDRESS = /[?&]list=|playlist|\/sets\/|\/album\//i;
+/** These are streams, whatever they are called: `playlist.m3u8`. */
+const STREAM_LIST = /\.(m3u8?|pls|mpd)([?#]|$)/i;
 const playlistDialog = $<HTMLDialogElement>('#playlist-dialog');
 const playlistCount = $<HTMLInputElement>('#playlist-count');
 
@@ -760,7 +752,7 @@ function askPlaylistCount(found: number): Promise<number | null> {
 
 /** The videos to take of the playlist at `address`; empty if it is none, null if cancelled. */
 async function playlistOf(address: string): Promise<string[] | null> {
-  if (!PLAYLIST_ADDRESS.test(address)) return [];
+  if (!PLAYLIST_ADDRESS.test(address) || STREAM_LIST.test(address)) return [];
   progress = t('playlistReading');
   render();
   let entries: string[] = [];
@@ -773,8 +765,10 @@ async function playlistOf(address: string): Promise<string[] | null> {
     render();
   }
   if (entries.length < 2) return [];
+  // No more than the pool still takes.
+  const room = Math.max(1, PLAYLIST_MAX - (state?.pool.length ?? 0));
   const count = await askPlaylistCount(entries.length);
-  return count === null ? null : entries.slice(0, count);
+  return count === null ? null : entries.slice(0, Math.min(count, room));
 }
 
 /** Adds addresses. The videos of a playlist also go into the queue, in their order. */
@@ -798,7 +792,7 @@ async function addAddresses(addresses: string[] | null): Promise<void> {
     rest = all.slice(1);
   }
   if (rest.length === 0 || !(await run(() => backend.addToPool(rest)))) return;
-  const ids = rest.filter((source) => listed.has(source)).flatMap((source) => state?.pool.find((item) => item.path === source)?.id ?? []);
+  const ids = rest.filter((source) => listed.has(source)).flatMap((source) => state?.pool.find((item) => item.path === source && item.status !== 'failed')?.id ?? []);
   await run(() => backend.setQueue([...(state?.queue ?? []), ...ids]));
 }
 
@@ -1716,6 +1710,32 @@ function renderConnection(): void {
 // Of its own, because a poll without an answer can take a while.
 window.setInterval(renderConnection, 1000);
 
+/** Whether this window or browser offers to open copy-protected pages, kept for next time. */
+const PROTECTED_PAGES_KEY = 'audiosyncroute.protectedPages';
+const protectedPagesInput = $<HTMLInputElement>('#protected-pages');
+try {
+  protectedPagesInput.checked = localStorage.getItem(PROTECTED_PAGES_KEY) === 'true';
+} catch {
+  // Storage can be switched off; then it is off at every start.
+}
+const applyProtectedPages = (): boolean => document.documentElement.classList.toggle('protected-pages', protectedPagesInput.checked);
+applyProtectedPages();
+protectedPagesInput.addEventListener('change', () => {
+  applyProtectedPages();
+  try {
+    localStorage.setItem(PROTECTED_PAGES_KEY, String(protectedPagesInput.checked));
+  } catch {
+    // Not being able to remember the choice is no reason to fail.
+  }
+});
+
+function openProtected(address: string): void {
+  void backend.openProtected(address).catch((error) => {
+    reportError(error);
+    render();
+  });
+}
+
 let bannerSignature = '';
 
 function renderBanner(): void {
@@ -1732,11 +1752,7 @@ function renderBanner(): void {
   if (signature === bannerSignature) return;
   bannerSignature = signature;
   banner.replaceChildren(
-    ...messages.map((message) => {
-      const line = document.createElement('p');
-      line.textContent = message;
-      return line;
-    }),
+    ...messages.map((message) => messageLine('p', '', message, openProtected)),
   );
   banner.hidden = messages.length === 0;
 }
@@ -1994,9 +2010,17 @@ function renderChoices(current: PlayerState | null, force: boolean): void {
   const limits = heightChoices([], limit).map((height) => ({ value: String(height), label: t('qualityUpTo', { height }) }));
   syncSelect(maxHeightSelect, [{ value: BEST, label: t('qualityBest') }, ...limits], qualityPending ?? (limit === null ? BEST : String(limit)), force);
   maxHeightSelect.disabled = qualityPending !== null;
+  const rate = current.maxSound;
+  const rates = [...new Set([...SOUND_RATES, ...(rate === null ? [] : [rate])])].sort((a, b) => b - a);
+  syncSelect(maxSoundSelect, [{ value: BEST, label: t('qualityBest') }, ...rates.map((one) => ({ value: String(one), label: t('soundUpTo', { rate: one }) }))], rate === null ? BEST : String(rate), force);
+  maxSoundSelect.disabled = false;
 }
 
 speedSelect.addEventListener('change', () => void run(() => backend.setSpeed(Number(speedSelect.value))));
+/** Sound qualities to choose from, in kbit/s: what sites usually have. */
+const SOUND_RATES = [128, 64];
+maxSoundSelect.addEventListener('change', () => void run(() => backend.setMaxSound(maxSoundSelect.value === BEST ? null : Number(maxSoundSelect.value))));
+
 for (const select of [qualitySelect, maxHeightSelect]) {
   select.addEventListener('change', () => {
     const { value } = select;
@@ -2145,14 +2169,19 @@ function renderTools(): void {
   renderBanner();
 }
 
-async function changeTools(name: 'mpv' | 'ytdlp' | null, request: () => Promise<Tools>): Promise<void> {
+async function changeTools(name: 'mpv' | 'ytdlp' | null, request: () => Promise<Tools>, about: 'mpv' | 'ytdlp' | null = name): Promise<void> {
   fetching = name;
-  setText(toolsError, '');
+  const errorBox = about === null ? toolsError : toolErrors[about];
+  for (const box of [toolsError, toolErrors.mpv, toolErrors.ytdlp]) setText(box, '');
   renderTools();
   try {
     tools = await request();
   } catch (error) {
-    setText(toolsError, errorMessage(error));
+    // Nothing has changed: what was found stays, and with it the button to try again.
+    setText(errorBox, errorMessage(error));
+    fetching = null;
+    renderTools();
+    return;
   }
   fetching = null;
   // What was found before is about the programs as they were.
@@ -2163,15 +2192,15 @@ async function changeTools(name: 'mpv' | 'ytdlp' | null, request: () => Promise<
 }
 
 /** Asks for the newest programs. `quiet`: at the start, where no connection is nothing to report. */
-async function lookForTools(quiet: boolean): Promise<void> {
+async function lookForTools(quiet: boolean, about: 'mpv' | 'ytdlp' = 'mpv'): Promise<void> {
   if (toolsLooking) return;
   toolsLooking = true;
-  if (!quiet) setText(toolsError, '');
+  if (!quiet) for (const box of [toolsError, toolErrors.mpv, toolErrors.ytdlp]) setText(box, '');
   renderTools();
   try {
     toolsNews = await backend.checkTools();
   } catch (error) {
-    if (!quiet) setText(toolsError, errorMessage(error));
+    if (!quiet) setText(toolErrors[about], errorMessage(error));
   }
   toolsLooking = false;
   renderTools();
@@ -2257,14 +2286,14 @@ function rememberedPictureHidden(): boolean {
 
 let pictureHidden = !backend.isDesktop && rememberedPictureHidden();
 /** Browser only: the picture in a browser window of its own. */
-const pictureLink = backend.isDesktop ? null : linkPictureWindow(() => render());
+const pictureLink = backend.isDesktop ? null : linkPictureWindows(() => render());
 /** On a phone a window of its own would only be another tab over this one. */
 const canDetachInBrowser = !backend.isDesktop && !window.matchMedia('(pointer: coarse)').matches;
 
 if (pictureLink !== null) {
   detachButton.addEventListener('click', () => {
     if (pictureLink.detached) pictureLink.close();
-    else if (!pictureLink.open()) reportError(new Error(t('pictureWindowBlocked')));
+    else openBrowserWindow();
   });
   hidePictureButton.addEventListener('click', () => {
     if (backend.isDesktop) return;
@@ -2277,6 +2306,40 @@ if (pictureLink !== null) {
     render();
   });
 }
+
+function openBrowserWindow(): void {
+  if (pictureLink?.open() === false) reportError(new Error(t('pictureWindowBlocked')));
+}
+
+/** Browser only: the controls over the picture while it fills the screen. */
+const pictureControls = backend.isDesktop
+  ? null
+  : createPictureControls($('#picture-controls'), {
+      run: (command) => void run(command),
+      toggleFull: (onlyLeave) => fillScreen(onlyLeave),
+      takeControl: () => setControl(true),
+    });
+
+/** The box and not the video fills the screen, so that the controls come along. */
+function fillScreen(onlyLeave = false): void {
+  toggleFullscreen(pictureBox, pictureVideo, onlyLeave);
+}
+
+if (pictureControls !== null) {
+  hideWhenIdle(pictureBox);
+  fillScreenButton.addEventListener('click', () => fillScreen());
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (document.fullscreenElement !== pictureBox || !pictureControls.key(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    true,
+  );
+}
+
+const idlePicture = createIdlePicture($('#idle-picture'));
 
 let pictureTilesSignature = '';
 
@@ -2299,17 +2362,46 @@ function pictureTile(label: string, closeLabel: string, close: (() => void) | nu
   return box;
 }
 
-/** The browser's one picture window as a tile. Tells whether it is open. */
-function renderBrowserTile(): boolean {
-  const shown = pictureLink?.detached === true;
+/** The browser's picture windows as tiles, and one that opens another. Tells whether any is open. */
+function renderBrowserTiles(current: PlayerState | null): boolean {
+  const windows = pictureLink?.windows ?? [];
+  const shown = windows.length > 0;
   pictureTiles.hidden = !shown;
-  const signature = JSON.stringify([getLanguage(), shown]);
+  const film = mainSlot(current)?.path != null;
+  const signature = JSON.stringify([getLanguage(), windows, film]);
   if (signature === pictureTilesSignature) return shown;
   pictureTilesSignature = signature;
-  const tile = pictureTile(t('pictureWindow', { n: 1 }), t('attachPicture'), () => pictureLink?.close());
-  tile.title = t('pictureElsewhereBrowser');
-  pictureTiles.replaceChildren(...(shown ? [tile] : []));
+  const tiles = windows.map((id, index) => {
+    const n = index + 1;
+    const tile = pictureTile(t('pictureWindow', { n }), t('closePictureWindow', { n }), () => pictureLink?.close(id));
+    tile.title = t('pictureElsewhereBrowser');
+    return tile;
+  });
+  if (shown) {
+    const full = windows.length >= MAX_PICTURE_WINDOWS;
+    const hint = t(full ? 'addPictureTooMany' : film ? 'addPictureHint' : 'addPictureNoFilm');
+    tiles.push(addPictureTile(hint, full || !film, openBrowserWindow));
+  }
+  pictureTiles.replaceChildren(...tiles);
   return shown;
+}
+
+/** The dashed tile that opens another picture window. */
+function addPictureTile(hint: string, disabled: boolean, open: () => void): HTMLButtonElement {
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'picture-tile add';
+  add.title = hint;
+  add.disabled = disabled;
+  const plus = document.createElement('span');
+  plus.className = 'plus';
+  plus.setAttribute('aria-hidden', 'true');
+  plus.textContent = '+';
+  const text = document.createElement('span');
+  text.textContent = t('addPicture');
+  add.append(plus, text);
+  add.addEventListener('click', open);
+  return add;
 }
 
 /**
@@ -2349,20 +2441,9 @@ function renderPictureTiles(current: PlayerState | null): boolean {
       pictureTile(t('pictureWindow', { n: id }), t('closePictureWindow', { n: id }), () => void run(() => backend.removePicture(id))),
     );
   }
-  const add = document.createElement('button');
-  add.type = 'button';
-  add.className = 'picture-tile add';
-  add.title = t(!film ? 'addPictureNoFilm' : !possible ? 'addPictureNoStream' : 'addPictureHint');
-  add.disabled = !possible || ids.length >= MAX_PICTURES || sourcesBusy();
-  const plus = document.createElement('span');
-  plus.className = 'plus';
-  plus.setAttribute('aria-hidden', 'true');
-  plus.textContent = '+';
-  const text = document.createElement('span');
-  text.textContent = t('addPicture');
-  add.append(plus, text);
-  add.addEventListener('click', () => void run(backend.addPicture, true));
-  tilesNow.push(add);
+  const full = ids.length >= MAX_PICTURES;
+  const hint = t(!film ? 'addPictureNoFilm' : !possible ? 'addPictureNoStream' : full ? 'addPictureTooMany' : 'addPictureHint');
+  tilesNow.push(addPictureTile(hint, !possible || full || sourcesBusy(), () => void run(backend.addPicture, true)));
   pictureTiles.replaceChildren(...tilesNow);
   return inside;
 }
@@ -2398,31 +2479,40 @@ function renderSource(current: PlayerState | null): void {
   const inBrowserWindow = pictureLink?.detached === true;
   // Hidden or in its own window, the picture is not loaded here as well.
   const browserView = browserPicture?.update(pictureHidden || inBrowserWindow ? null : current) ?? 'none';
-  const tilesInside = backend.isDesktop ? renderPictureTiles(current) : renderBrowserTile();
-  pictureBox.hidden = !tilesInside && (backend.isDesktop ? !(pictureEmbedded && current !== null && current.showVideo) : browserView === 'none');
-  pictureNote.hidden = tilesInside;
+  const tilesInside = backend.isDesktop ? renderPictureTiles(current) : renderBrowserTiles(current);
+  const main = mainSlot(current);
+  // Music, or what is live and cannot be shown in a browser. In the app mpv shows what has a picture.
+  const noPicture = main?.path != null && (!main.hasVideo || (!backend.isDesktop && current?.live === true));
+  const idle = noPicture && !tilesInside && (backend.isDesktop ? pictureEmbedded && current?.showVideo === true : !pictureHidden && browserView === 'none');
+  pictureBox.hidden = !idle && !tilesInside && (backend.isDesktop ? !(pictureEmbedded && current !== null && current.showVideo) : browserView === 'none');
+  pictureNote.hidden = tilesInside || idle;
   renderDownload(current);
   pictureBox.classList.toggle('detached', tilesInside || browserView === 'unplayable' || browserView === 'fetching' || browserView === 'failed');
   const forBrowser = !backend.isDesktop && pictureSource(current) !== null;
-  detachButton.hidden = backend.isDesktop ? !pictureEmbedded || pictureBox.hidden : !inBrowserWindow && !(canDetachInBrowser && forBrowser);
+  detachButton.hidden = backend.isDesktop ? !pictureEmbedded || pictureBox.hidden : !inBrowserWindow && !(canDetachInBrowser && (forBrowser || noPicture));
   // In the window the eye is the setting itself, in a browser it is this device's own choice.
   const hidden = backend.isDesktop ? current?.showVideo === false : pictureHidden;
-  hidePictureButton.hidden = backend.isDesktop ? !pictureEmbedded || current === null : !forBrowser || inBrowserWindow;
+  hidePictureButton.hidden = backend.isDesktop ? !pictureEmbedded || current === null : !(forBrowser || noPicture) || inBrowserWindow;
   setAttr(hidePictureButton, 'aria-pressed', String(hidden));
   const hideLabel = backend.isDesktop ? t(hidden ? 'unhidePictureAll' : 'hidePictureAll') : t(hidden ? 'unhidePicture' : 'hidePicture');
   setAttr(hidePictureButton, 'aria-label', hideLabel);
   setAttr(hidePictureButton, 'title', hideLabel);
+  fillScreenButton.hidden = backend.isDesktop || (!idle && browserView !== 'showing' && browserView !== 'loading') || !canFillScreen(pictureVideo);
+  if (current !== null) pictureControls?.show(current, controlling() ? 'active' : current.allowControl ? 'watching' : 'locked');
+  // The film is gone or the picture moved away: no black screen.
+  if (pictureBox.hidden && document.fullscreenElement === pictureBox) void document.exitFullscreen();
+  // Once the box has its size.
+  idlePicture.show(idle ? current : null);
   setAttr(detachButton, 'aria-pressed', String(pictureDetached || inBrowserWindow));
-  const detachLabel = pictureDetached || inBrowserWindow ? t('attachPicture') : t('detachPicture');
+  const detachLabel = (pictureLink?.windows.length ?? 0) > 1 ? t('attachPictureAll') : pictureDetached || inBrowserWindow ? t('attachPicture') : t('detachPicture');
   setAttr(detachButton, 'aria-label', detachLabel);
   setAttr(detachButton, 'title', detachLabel);
   if (backend.isDesktop) pictureBox.classList.toggle('detached', pictureDetached || tilesInside);
-  const master = mainSlot(current);
   // Without a source the browser has nothing to say or show, but a window of its own must stay within reach.
-  picturePanel.hidden = !backend.isDesktop && progress === null && master?.path == null && !inBrowserWindow;
+  picturePanel.hidden = !backend.isDesktop && progress === null && main?.path == null && !inBrowserWindow;
   setText(
     pictureNote,
-    browserView !== 'none' ? pictureViewText(browserView) : pictureDetached ? t('pictureElsewhere') : master?.hasVideo === true ? '' : master?.path == null ? t('pictureHere') : t('noPicture'),
+    browserView !== 'none' ? pictureViewText(browserView) : pictureDetached ? t('pictureElsewhere') : main?.hasVideo === true ? '' : main?.path == null ? t('pictureHere') : t('noPicture'),
   );
   showWaveformInput.disabled = current === null;
   if (current !== null && !showWaveformPending) showWaveformInput.checked = current.showWaveform;
@@ -2851,16 +2941,18 @@ if (backend.isDesktop) {
   void backend.getToolOptions().then(showOptions).catch(reportError);
   for (const field of [cookies, ytdlpArgs, mpvArgs]) {
     field.addEventListener('change', () => {
-      setText(toolsError, '');
+      const errorBox = toolErrors[field === mpvArgs ? 'mpv' : 'ytdlp'];
+      setText(errorBox, '');
       backend
         .setToolOptions({ ytdlpCookies: cookies.value, ytdlpArgs: ytdlpArgs.value.trim(), mpvArgs: mpvArgs.value.trim(), browsers: [] })
         .then(showOptions)
-        .catch((error: unknown) => setText(toolsError, errorMessage(error)));
+        .catch((error: unknown) => setText(errorBox, errorMessage(error)));
     });
   }
-  removeMpvButton.addEventListener('click', () => void changeTools(null, backend.removeMpv));
-  removeYtdlpButton.addEventListener('click', () => void changeTools(null, backend.removeYtdlp));
-  for (const button of checkToolButtons) button.addEventListener('click', () => void lookForTools(false));
+  removeMpvButton.addEventListener('click', () => void changeTools(null, backend.removeMpv, 'mpv'));
+  removeYtdlpButton.addEventListener('click', () => void changeTools(null, backend.removeYtdlp, 'ytdlp'));
+  checkToolButtons[0].addEventListener('click', () => void lookForTools(false, 'mpv'));
+  checkToolButtons[1].addEventListener('click', () => void lookForTools(false, 'ytdlp'));
   void backend.getAppInfo().then((info) => {
     appInfo = info;
     renderUpdate();
@@ -2927,8 +3019,7 @@ if (backend.isDesktop) {
   $('#pick-certificate').addEventListener('click', () => pickInto(certificateFile, () => t('pickCertificateTitle')));
   $('#pick-key').addEventListener('click', () => pickInto(keyFile, () => t('pickKeyTitle')));
   // The picture only exists on the machine the app runs on.
-  pictureSetting.hidden = false;
-  waveformSetting.hidden = false;
+  mediaSetting.hidden = false;
   remoteInput.addEventListener('change', () => {
     const enabled = remoteInput.checked;
     void updateRemote(() => backend.setRemote(enabled));

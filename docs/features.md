@@ -16,7 +16,11 @@ Everything Video Audio Sync Route can do, briefly. How it works inside is descri
 Files and addresses go into the pool. While no output has a source they play right away:
 one source on every output, several on one output each. Files can be anything mpv
 reads, for example `mkv`, `mp4`, `mov`, `avi`, `webm`, `mp3`, `flac`, `wav`, `ac3`, `dts`.
-Copy-protected streams (DRM) cannot be played.
+
+> [!WARNING]
+> Copy-protected content (DRM) cannot be played, and the app does not get around the
+> protection. With the setting under "Experimental" it offers to open such a page in the
+> browser. It plays there on its own, not in step with the outputs.
 
 ## Pool
 
@@ -27,11 +31,11 @@ Files and addresses gather in the pool above the outputs, each once, with its au
 - Drag a track onto an output, or the entry by its handle: the output then gets a track no
   other output plays. Dropped on the bar below the outputs it gets a new output.
 - The list at the top of an output offers the same.
-- The red bin beside an output's name takes off what it plays; the pool keeps it. Without
+- The red bin to the right of that list takes off what it plays; the pool keeps it. Without
   a source on the main output nothing plays.
 - The numbers on a track show which outputs play it.
-- The cross removes an entry that no output plays. The file itself stays, unless it was
-  uploaded.
+- The cross removes an entry, also from the outputs that play it; it is yellow while one
+  does. The file itself stays, unless it was uploaded.
 - From a browser files of that device can be uploaded, if the settings allow it.
 
 ## Queue
@@ -78,7 +82,7 @@ What plays next stands in the queue, to the right of the pool.
 - One general volume for all outputs together, on top of each output's own.
 - A timeline with one clip per output, a zoom bar, and optional waveforms in the clips
   that help to line tracks up.
-- Live streams are marked "Live" and have no fixed end.
+- Radio and live streams are marked "Live" and have no fixed end, so no time is shown.
 
 ## Picture
 
@@ -90,12 +94,15 @@ What plays next stands in the queue, to the right of the pool.
 - While the picture is in its own window, the app shows a tile per picture window and a
   tile with a plus: it opens another window with the same picture, for one more
   projector. Up to four more are possible, for files and videos of sites, not for live
-  streams. Each is closed with the cross on its tile.
+  streams. Each has the same controls and is closed with the cross on its tile. They stay
+  open when another film is loaded.
 - Resolution: with a video of a site such as YouTube, a list in the player shows what the
   site offers. The old picture plays on until the new one is there. The choice also
   applies to the next videos and is in the settings as "Videos from the web"; it starts at
   1080p. Files, direct streams and live streams play in their own resolution.
 - The eye above the picture switches it off and on.
+- Without a picture, as with music and radio, an animation plays in its place, with the
+  title and what it is.
 
 ## Saving and resetting
 
@@ -151,21 +158,27 @@ example a phone with headphones.
 ### Picture in the browser
 
 With the permission switched on, the remote control shows the film's picture and keeps
-it in step. A double-click fills the screen. The left button above the picture moves it
-into a browser window of its own, for example for a projector; one per browser, not on
-phones. The cross on its tile, the same button or closing the window brings it back. The
-eye beside it hides the picture on this device, which then does not load it. The browser
-remembers that. It works with files the browser itself can
-play, mostly `mp4`, `webm` and many `mkv`; and with streams and video pages that have an
-end. The app fetches the picture of direct streams first, with yt-dlp and with at most
-720 lines; that of a video page is shown while it arrives. Live streams are not possible.
-If the browser cannot show a file, it says so, and the sound can still be linked.
+it in step.
+
+- The left button above the picture moves it into a browser window of its own, for example
+  for a projector. The tile with the plus opens more, up to four; not on phones. Each has
+  controls, which work once control is taken. The cross on a tile closes its window.
+- The frame button fills the screen, with the same controls. A phone turns the picture
+  sideways where its browser allows that. A double-click does the same.
+- The eye hides the picture on this device, which then does not load it. The browser
+  remembers that.
+- It works with files the browser itself can play, mostly `mp4`, `webm` and many `mkv`, and
+  with streams and video pages that have an end. If it cannot show one, it says so, and the
+  sound can still be linked.
+- Of a direct stream the app fetches the picture first, with at most 720 lines. A live
+  stream has no picture in the browser; the animation plays instead.
 
 ## Settings
 
-- Language: German or English, for the app and the remote control.
-- Appearance: light, dark or the same as the system. Each browser has its own choice.
-- Resolution of videos from the web, waveforms on or off.
+- General: German or English, for the app and the remote control; light, dark or the same as
+  the system, which each browser chooses for itself.
+- Picture and sound: resolution and sound quality of videos from the web, uploads from the
+  browser, waveforms.
 - Remote control with the settings above. For HTTPS the certificate is made by the app,
   or comes from your own PEM files (certificate and key), for example from Let's Encrypt.
 - Programs: whether mpv (required) and yt-dlp (optional) are there, and in which version.
@@ -175,19 +188,20 @@ If the browser cannot show a file, it says so, and the sound can still be linked
   newer one was found, "Remove" takes the fetched one away again, and "Own file …" puts a
   program file of your own in its place; on Windows the same goes for mpv. On Linux mpv comes from the package manager, and the app only tells that
   a newer one is out.
-- Log: what the app, mpv and yt-dlp report, to look at and to export as a text file.
-- Update: the version installed and, in the line below, whether a newer one is out and
-  what to do about it. The app asks GitHub at its start, which can be switched off, and on
+- Log: what the app, mpv and yt-dlp report, to search and to export as a text file.
+- Update: the version installed and right behind it whether it is the newest; the line
+  below holds the buttons. The app asks GitHub at its start, which can be switched off, and on
   "Look now". "Install and restart" fetches the new version, checks its signature and
   installs it; nothing is ever installed without that button. Linux packages ask for the
   password. Previews (beta versions) are offered too if that is switched on. The
   programs above are laid out the same way.
+- Experimental: whether the app offers to open copy-protected pages in the browser.
 - About: what the app is, and the way to the project's page.
 - What a setting does is explained behind the "i" next to it.
 
 ## REST interface
 
-Everything above can also be done by scripts: the remote control is a
+Almost everything above can also be done by scripts: the remote control is a
 [REST interface](rest-api.md), and the page in the browser uses nothing else.
 
 ## Systems

@@ -7,10 +7,10 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -25,7 +25,7 @@ use crate::lang::Lang;
 use crate::links::Links;
 use crate::listen::{ListenState, Listening, fetched_type};
 use crate::log;
-use crate::mpv::process::{Mpv, fetched_args, locate_binary, stream_args};
+use crate::mpv::process::{Mpv, fetched_args, locate_binary, runtime_dir, stream_args};
 use crate::mpv::protocol::{
     AUTO_DEVICE, AudioTrack, NO_DEVICE, OutputDevice, has_video, mpv_device, parse_audio_tracks,
     parse_devices,
@@ -51,6 +51,8 @@ pub const MAX_SLOTS: usize = 8;
 const TICK: Duration = Duration::from_millis(100);
 /// After a seek the follower's clock is unreliable for this long.
 const SETTLE: Duration = Duration::from_millis(400);
+/// A further window that takes longer for the next film catches up by itself.
+const PICTURE_CHANGE_TIMEOUT: Duration = Duration::from_secs(3);
 const LOAD_TIMEOUT: Duration = Duration::from_secs(20);
 /// Streams may need a moment for the connection and the first data.
 const STREAM_LOAD_TIMEOUT: Duration = Duration::from_secs(30);
@@ -413,6 +415,8 @@ pub struct PlayerState {
     pub speed: f64,
     /// The most lines the picture of a fetched video may have; `None` for the best there is.
     pub max_height: Option<u32>,
+    /// The most kbit/s the sound of a fetched video may have, `None` for the best there is.
+    pub max_sound: Option<u32>,
     pub duration: f64,
     /// The main output plays a live stream: no fixed end, `duration` grows.
     pub live: bool,
@@ -455,9 +459,44 @@ struct Picture {
     /// Tells the windows apart; the first further one is 2.
     id: u32,
     mpv: Mpv,
+    /// Lies on the disk for as long as the window is open.
+    _script: Option<PictureScript>,
     speed: f64,
     drift_ms: Option<f64>,
     settle_until: Instant,
+}
+
+/// The controls of a further window as a file, which is all mpv takes.
+struct PictureScript(PathBuf);
+
+impl PictureScript {
+    fn write() -> std::io::Result<Self> {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let number = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let name = format!("audio-sync-route-{}-{number}.lua", std::process::id());
+        let path = runtime_dir().join(name);
+        // Only a new one: it must hold what is written here and nothing else.
+        let mut file = std::fs::File::create_new(&path)?;
+        let script = Self(path);
+        file.write_all(include_bytes!("mpv/picture.lua"))?;
+        Ok(script)
+    }
+}
+
+impl Drop for PictureScript {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+impl Picture {
+    /// Leaves the window open with nothing in it.
+    fn blank(&mut self) {
+        let _ = self.mpv.command(&[json!("stop")]);
+        let _ = self.mpv.set("speed", 1.0);
+        self.speed = 1.0;
+        self.drift_ms = None;
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -597,6 +636,14 @@ fn open_fetched(
     Ok(Some(duration))
 }
 
+/// Whether a server names a radio station with this header (Icecast, Shoutcast).
+fn is_radio_header(key: &str) -> bool {
+    matches!(
+        key.to_ascii_lowercase().as_str(),
+        "icy-name" | "icy-br" | "icy-genre" | "icy-title"
+    )
+}
+
 /// What the source open in `mpv` holds, `video` being the one behind it.
 fn read_contents(mpv: &mut Mpv, duration: f64, video: Option<&Arc<Download>>) -> Result<Contents> {
     let track_list = mpv.get("track-list")?.unwrap_or(Value::Null);
@@ -611,9 +658,17 @@ fn read_contents(mpv: &mut Mpv, duration: f64, video: Option<&Arc<Download>>) ->
             }
         }
     }
+    // A radio says so in its headers. Other live streams show by their length,
+    // which grows.
+    let live = video.is_none()
+        && mpv
+            .get("metadata")?
+            .and_then(|metadata| metadata.as_object().cloned())
+            .is_some_and(|metadata| metadata.keys().any(|key| is_radio_header(key)));
     Ok(Contents {
         tracks,
         duration,
+        live,
         has_video: video.map_or_else(|| has_video(&track_list), |video| video.has_video),
         video: video.cloned(),
     })
@@ -729,6 +784,7 @@ fn clean_name(name: &str) -> Option<String> {
 }
 
 /// Playback is no slower and no faster than this.
+const SOUND_RATES: RangeInclusive<u32> = 32..=512;
 const SPEEDS: RangeInclusive<f64> = 0.25..=4.0;
 /// What a picture's height can be limited to, in lines.
 const HEIGHTS: RangeInclusive<u32> = 144..=4320;
@@ -928,10 +984,6 @@ impl Inner {
         wanted_track: Option<i64>,
     ) -> Result<()> {
         self.pause_all();
-        if index == self.master {
-            // They showed the film that goes now.
-            self.close_pictures();
-        }
         let shown = source.name();
         let timeout = if source.is_stream() {
             STREAM_LOAD_TIMEOUT
@@ -998,7 +1050,7 @@ impl Inner {
         slot.tracks.clone_from(&contents.tracks);
         slot.duration = Some(duration);
         slot.start = start;
-        slot.live = false;
+        slot.live = contents.live;
         slot.speed = 1.0;
         slot.drift_ms = None;
         slot.mpv = Some(mpv);
@@ -1006,6 +1058,7 @@ impl Inner {
         self.rebase();
         if index == self.master {
             self.set_position(0.0);
+            self.renew_pictures();
         }
         self.notice = None;
         Ok(())
@@ -1014,6 +1067,7 @@ impl Inner {
     /// Restarts instances that are gone (their window was closed) at the old position.
     fn ensure_loaded(&mut self) -> Result<()> {
         let resume_at = self.position;
+        let mut missing = None;
         for index in 0..self.slots.len() {
             if self.slots[index].mpv.is_some() {
                 continue;
@@ -1022,7 +1076,15 @@ impl Inner {
                 continue;
             };
             let track = self.slots[index].track;
-            self.load(index, &source, track)?;
+            match self.load(index, &source, track) {
+                Err(error) if index == self.master => return Err(error),
+                // The others play without it.
+                Err(error) => {
+                    missing = Some(error);
+                    continue;
+                }
+                Ok(()) => {}
+            }
             // A live stream has moved on; it resumes where it is now.
             if index == self.master && resume_at > 0.0 && !self.slots[index].is_stream() {
                 if let Some(mpv) = self.slots[index].mpv.as_mut() {
@@ -1031,6 +1093,9 @@ impl Inner {
                 }
                 self.set_position(resume_at);
             }
+        }
+        if let Some(error) = missing {
+            self.notice = Some(error.message(self.language));
         }
         Ok(())
     }
@@ -1053,7 +1118,7 @@ impl Inner {
             return Ok(());
         }
         let (was_playing, position) = (self.playing, self.position);
-        let (track, windows) = (self.slots[master].track, self.pictures.len());
+        let track = self.slots[master].track;
         let loaded = self.load(master, source, track);
         // After a failure the old one is still there.
         if let Some(mpv) = self.slots[master].mpv.as_mut() {
@@ -1061,10 +1126,9 @@ impl Inner {
             wait_seek(mpv)?;
         }
         self.set_position(position);
-        for _ in 0..windows {
-            if let Err(error) = self.add_picture() {
-                self.notice = Some(error.message(self.language));
-            }
+        for picture in &mut self.pictures {
+            let _ = picture.mpv.seek(position);
+            picture.settle_until = Instant::now() + SETTLE;
         }
         if was_playing {
             self.play()?;
@@ -1076,10 +1140,16 @@ impl Inner {
         self.ensure_loaded()?;
         // A cut entry begins at its start, also anew once it is through.
         let (start, end) = self.main_clip();
+        let mut begins = None;
         if start.is_some() || end.is_some() {
             let from = start.unwrap_or(0.0);
             if self.position < from || end.is_some_and(|end| self.position >= end - 0.05) {
                 self.seek(from)?;
+                // Until it is there, mpv can still name the old place.
+                begins = Some(from);
+                if let Some(mpv) = self.slots[self.master].mpv.as_mut() {
+                    wait_seek(mpv)?;
+                }
             }
         }
         let pace = self.pace();
@@ -1093,7 +1163,10 @@ impl Inner {
             master.seek(master_base)?;
             wait_seek(master)?;
         }
-        let mut position = master.get_f64("time-pos")?.unwrap_or(master_base) - master_base;
+        let mut position = match begins {
+            Some(from) => from,
+            None => master.get_f64("time-pos")?.unwrap_or(master_base) - master_base,
+        };
         // Outputs that joined a live stream later have nothing before their own
         // start. Begin where all of them have sound.
         let lead = followers
@@ -1136,6 +1209,8 @@ impl Inner {
             }
         }
         self.playing = true;
+        // Else a pause right away and a jump past a cut would look like the end.
+        self.ended = false;
         self.set_position(position);
         self.notice = None;
         Ok(())
@@ -1195,7 +1270,8 @@ impl Inner {
         // Cut short, it ends where the user said.
         let cut = clip_end.is_some_and(|end| position >= end);
         self.cut = cut && !paused && !ended;
-        let ended = ended || cut;
+        // Paused and moved past the cut by hand, it has not ended there.
+        let ended = ended || self.cut || (self.ended && paused && cut);
         let playing = !paused && !ended;
         self.ended = ended;
         self.queue_armed |= playing;
@@ -1277,11 +1353,20 @@ impl Inner {
             self.notice = Some(crate::ytdl::failed(why).message(self.language));
         }
         if self.slots[self.master].mpv.is_none() {
-            // Without the film there is nothing for them to show.
-            self.close_pictures();
+            // Nothing to follow; only those the user closed go.
+            self.pictures
+                .retain_mut(|picture| match picture.mpv.get_bool("idle-active") {
+                    Err(error) => !picture.mpv.is_gone(&error),
+                    Ok(_) => true,
+                });
             return;
         }
         let step = self.sync_step();
+        for slot in &self.slots {
+            if let (true, Some(source)) = (slot.live, &slot.source) {
+                self.pool.is_live(source);
+            }
+        }
         if std::mem::take(&mut self.cut) {
             self.pause_all();
         }
@@ -1299,6 +1384,7 @@ impl Inner {
             for slot in &mut self.slots {
                 slot.unload();
             }
+            self.close_pictures();
             self.playing = false;
             self.notice = Some(
                 self.language
@@ -1311,18 +1397,111 @@ impl Inner {
         }
     }
 
+    fn set_speed(&mut self, speed: f64) -> Result<()> {
+        if !speed.is_finite() {
+            return Ok(());
+        }
+        self.speed = speed.clamp(*SPEEDS.start(), *SPEEDS.end());
+        let pace = self.pace();
+        let settle_until = Instant::now() + SETTLE;
+        let mut outcome = Ok(());
+        // All at once; what is left of a gap the next steps close.
+        for slot in &mut self.slots {
+            outcome = outcome.and(slot.set_pace(pace));
+            slot.settle_until = settle_until;
+        }
+        for picture in &mut self.pictures {
+            let _ = set_speed(&mut picture.mpv, &mut picture.speed, pace);
+            picture.settle_until = settle_until;
+        }
+        // The clock must not run on at the new speed from a place measured
+        // before: telling all players takes a moment.
+        self.tick();
+        outcome
+    }
+
+    fn set_general_volume(&mut self, volume: f64) -> Result<()> {
+        if !volume.is_finite() {
+            return Ok(());
+        }
+        self.volume = volume.clamp(0.0, 100.0);
+        let general = self.volume;
+        let mut outcome = Ok(());
+        for slot in &mut self.slots {
+            let volume = slot.mpv_volume(general);
+            if let Some(mpv) = slot.mpv.as_mut() {
+                // One that fails must not keep the others loud.
+                outcome = outcome.and(mpv.set("volume", volume));
+            }
+        }
+        outcome
+    }
+
+    /// Tells the further windows' controls what holds now, and does what was
+    /// asked for there.
+    fn serve_pictures(&mut self) {
+        if self.pictures.is_empty() {
+            return;
+        }
+        let main = &self.slots[self.master];
+        let state = json!({
+            "playing": self.playing,
+            "live": main.live,
+            "position": self.position,
+            "duration": main.duration.unwrap_or(0.0),
+            "volume": self.volume,
+            "speed": self.speed,
+            "comma": self.language == Lang::De,
+        })
+        .to_string();
+        let mut asked = Vec::new();
+        for picture in &mut self.pictures {
+            // One without the script has no controls and does not mind.
+            let _ = picture.mpv.command(&[
+                json!("script-message"),
+                json!("syncroute-state"),
+                json!(state),
+            ]);
+            asked.extend(picture.mpv.take_script_messages());
+        }
+        for request in asked {
+            if let Err(error) = self.do_as_asked(&request) {
+                self.notice = Some(error.message(self.language));
+            }
+        }
+    }
+
+    /// One request of `picture.lua`; anything else is not meant for the app.
+    fn do_as_asked(&mut self, request: &[String]) -> Result<()> {
+        let mut words = request.iter().map(String::as_str);
+        if words.next() != Some("syncroute") {
+            return Ok(());
+        }
+        let action = words.next();
+        let value = words
+            .next()
+            .and_then(|word| word.parse::<f64>().ok())
+            .filter(|value| value.is_finite());
+        match (action, value) {
+            (Some("toggle"), _) if self.playing => self.pause_all(),
+            (Some("toggle"), _) => self.play()?,
+            (Some("skip"), Some(seconds)) => self.seek(self.position + seconds)?,
+            (Some("seek"), Some(seconds)) => self.seek(seconds)?,
+            (Some("volume"), Some(volume)) => self.set_general_volume(volume)?,
+            (Some("speed"), Some(speed)) => self.set_speed(speed)?,
+            _ => {}
+        }
+        Ok(())
+    }
+
     /// Closes the further picture windows; the next ones count from 2 again.
     fn close_pictures(&mut self) {
         self.pictures.clear();
         self.next_picture = FIRST_PICTURE;
     }
 
-    /// Opens one more window with the picture of the main output's file.
-    /// Like loading an output, this holds the player until the file is open.
-    fn add_picture(&mut self) -> Result<()> {
-        if self.pictures.len() >= MAX_PICTURES {
-            return Err(AppError::TooManyPictures(MAX_PICTURES));
-        }
+    /// Where a further window finds the picture of the main output.
+    fn picture_location(&self) -> Result<String> {
         let main = &self.slots[self.master];
         let (Some(source), true, Some(_)) = (&main.source, main.has_video, &main.mpv) else {
             return Err(AppError::NoPicture);
@@ -1331,31 +1510,73 @@ impl Inner {
         if main.is_stream() || !self.show_video {
             return Err(AppError::NoPicture);
         }
-        let location = match main.fetched.as_ref().and_then(|video| video.picture()) {
-            Some(part) => self.downloads.location(part)?,
-            None => source.location(),
-        };
+        match main.fetched.as_ref().and_then(|video| video.picture()) {
+            Some(part) => self.downloads.location(part),
+            None => Ok(source.location()),
+        }
+    }
+
+    /// Shows what the main output plays now in the further windows that are
+    /// open. Without a picture they stay, black, for the next film.
+    fn renew_pictures(&mut self) {
+        if self.pictures.is_empty() {
+            return;
+        }
+        let location = self.picture_location().ok();
+        self.pictures.retain_mut(|picture| {
+            let Some(location) = &location else {
+                picture.blank();
+                return true;
+            };
+            let shown = load_file(&mut picture.mpv, location, LOAD_TIMEOUT)
+                .and_then(|length| {
+                    if length.is_none() {
+                        // That was the end of the film before.
+                        picture
+                            .mpv
+                            .wait_for_event(&["file-loaded"], PICTURE_CHANGE_TIMEOUT)?;
+                    }
+                    Ok(())
+                })
+                .and_then(|()| picture.mpv.set("pause", true))
+                .and_then(|()| picture.mpv.set("speed", 1.0));
+            picture.speed = 1.0;
+            picture.drift_ms = None;
+            picture.settle_until = Instant::now() + SETTLE;
+            shown.map_or_else(|error| !picture.mpv.is_gone(&error), |()| true)
+        });
+    }
+
+    /// Opens one more window with the picture of the main output's file.
+    /// Like loading an output, this holds the player until the file is open.
+    fn add_picture(&mut self) -> Result<()> {
+        if self.pictures.len() >= MAX_PICTURES {
+            return Err(AppError::TooManyPictures(MAX_PICTURES));
+        }
+        let location = self.picture_location()?;
         let id = self.next_picture;
         let title = self.language.pick("Bild", "Picture");
         let mut args: Vec<String> = [
             "--aid=no",
             "--vid=auto",
             "--force-window=yes",
+            // mpv's own controls would move this window alone; `picture.lua` has some for all.
             "--osc=no",
+            "--window-dragging=no",
+            "--cursor-autohide=2500",
             // Its keys would move this window's film away from the others'.
             "--input-default-bindings=no",
         ]
         .map(String::from)
         .to_vec();
         args.push(format!("--title=Video Audio Sync Route – {title} {id}"));
-        if main.fetched.is_some() {
-            args.extend(fetched_args());
-        }
+        // Always: the next film in this window may be one the app fetches.
+        args.extend(fetched_args());
         args.extend(self.options.extra_args.iter().cloned());
         let mut mpv = Mpv::spawn(&self.options.binary, &args)?;
         mpv.log_as(format!("picture {id}"));
         if load_file(&mut mpv, &location, LOAD_TIMEOUT)?.is_none() {
-            return Err(AppError::Unreadable(source.text()));
+            return Err(AppError::NoPicture);
         }
         for (key, command) in [
             ("f", "cycle fullscreen"),
@@ -1366,11 +1587,19 @@ impl Inner {
             // Without them the window still shows the film.
             let _ = mpv.command(&[json!("keybind"), json!(key), json!(command)]);
         }
+        let script = PictureScript::write()
+            .inspect_err(|error| log::warning("picture", format!("no controls: {error}")))
+            .ok();
+        if let Some(PictureScript(path)) = &script {
+            // An mpv without Lua shows the film without controls.
+            let _ = mpv.command(&[json!("load-script"), json!(path)]);
+        }
         mpv.set("pause", true)?;
-        mpv.seek(main.base + self.position)?;
+        mpv.seek(self.slots[self.master].base + self.position)?;
         self.pictures.push(Picture {
             id,
             mpv,
+            _script: script,
             speed: 1.0,
             drift_ms: None,
             settle_until: Instant::now() + SETTLE,
@@ -1393,8 +1622,14 @@ impl Inner {
     fn clear(&mut self, slot: usize) {
         if slot == self.master {
             self.pause_all();
-            self.close_pictures();
+            // Their windows stay for the next film.
+            for picture in &mut self.pictures {
+                picture.blank();
+            }
             self.set_position(0.0);
+            // What ended is gone: the queue waits for the next title to end.
+            self.ended = false;
+            self.queue_armed = false;
         }
         self.slots[slot].unload();
         self.slots[slot].source = None;
@@ -1405,7 +1640,7 @@ impl Inner {
 
     /// The next title, once the one that played has ended. Entries that left
     /// the pool meanwhile are passed over.
-    fn next_title(&mut self) -> Option<Source> {
+    fn next_title(&mut self) -> Option<(u32, Source)> {
         if !(self.ended && self.queue_armed) {
             return None;
         }
@@ -1414,10 +1649,33 @@ impl Inner {
             if let Ok(source) = self.pool.queueable(item) {
                 self.ended = false;
                 self.queue_armed = false;
-                return Some(source);
+                return Some((item, source));
             }
         }
         None
+    }
+
+    /// Goes on with `source`, the entry `item`, once it is `fetched`. `before`
+    /// is what the main output played when its turn came.
+    fn follow_on(
+        &mut self,
+        item: u32,
+        source: &Source,
+        before: Option<&Source>,
+        fetched: Result<()>,
+    ) {
+        if self.playing || self.slots[self.master].source.as_ref() != before {
+            // Meanwhile the user chose something else: its turn comes after that.
+            self.queue.insert(0, item);
+            return;
+        }
+        if let Err(error) = fetched.and_then(|()| self.play_next(source)) {
+            log::error("player", error.message(Lang::En));
+            self.notice = Some(error.message(self.language));
+            // The one after it has its turn.
+            self.ended = true;
+            self.queue_armed = true;
+        }
     }
 
     /// Plays `source` on the main output and on every output that played
@@ -1428,10 +1686,20 @@ impl Inner {
         outputs.extend((0..self.slots.len()).filter(|&index| {
             index != self.master && old.is_some() && self.slots[index].source == old
         }));
+        let mut missing = None;
         for index in outputs {
-            self.load(index, source, None)?;
+            match self.load(index, source, None) {
+                Err(error) if index == self.master => return Err(error),
+                Err(error) => missing = Some(error),
+                Ok(()) => {}
+            }
         }
-        self.play()
+        self.play()?;
+        // One output less is no reason for silence on the others.
+        if let Some(error) = missing {
+            self.notice = Some(error.message(self.language));
+        }
+        Ok(())
     }
 
     fn set_position(&mut self, position: f64) {
@@ -1459,6 +1727,7 @@ impl Inner {
             position: self.position,
             speed: self.pace(),
             max_height: self.downloads.max_height(),
+            max_sound: self.downloads.max_sound(),
             duration: self.slots[self.master].duration.unwrap_or(0.0),
             live: self.slots[self.master].live,
             show_video: self.show_video,
@@ -1591,7 +1860,9 @@ impl Player {
                     thread::sleep(TICK);
                     let mut inner = lock(&ticker_inner);
                     inner.tick();
-                    if let Some(source) = inner.next_title() {
+                    inner.serve_pictures();
+                    if let Some((item, source)) = inner.next_title() {
+                        let before = inner.slots[inner.master].source.clone();
                         let (downloads, ytdl) =
                             (inner.downloads.clone(), inner.options.ytdl.clone());
                         // Fetching a video takes a while; the others must not wait for it.
@@ -1601,10 +1872,7 @@ impl Player {
                             Source::File(_) => Ok(()),
                         };
                         inner = lock(&ticker_inner);
-                        if let Err(error) = fetched.and_then(|()| inner.play_next(&source)) {
-                            log::error("player", error.message(Lang::En));
-                            inner.notice = Some(error.message(inner.language));
-                        }
+                        inner.follow_on(item, &source, before.as_ref(), fetched);
                     }
                     publish(&ticker_snapshot, inner.state());
                 }
@@ -1891,49 +2159,21 @@ impl Player {
     /// The general volume, 0..=100: turns all outputs up or down together and
     /// leaves their volumes among each other as they are.
     pub fn set_general_volume(&self, volume: f64) -> Result<PlayerState> {
-        self.with(|inner| {
-            if !volume.is_finite() {
-                return Ok(());
-            }
-            inner.volume = volume.clamp(0.0, 100.0);
-            let general = inner.volume;
-            let mut outcome = Ok(());
-            for slot in &mut inner.slots {
-                let volume = slot.mpv_volume(general);
-                if let Some(mpv) = slot.mpv.as_mut() {
-                    // One that fails must not keep the others loud.
-                    outcome = outcome.and(mpv.set("volume", volume));
-                }
-            }
-            outcome
-        })
+        self.with(|inner| inner.set_general_volume(volume))
     }
 
     /// How fast everything plays, 1 being normal. The pitch stays. A live
     /// stream always plays at its own speed.
     pub fn set_speed(&self, speed: f64) -> Result<PlayerState> {
-        self.with(|inner| {
-            if !speed.is_finite() {
-                return Ok(());
-            }
-            inner.speed = speed.clamp(*SPEEDS.start(), *SPEEDS.end());
-            let pace = inner.pace();
-            let settle_until = Instant::now() + SETTLE;
-            let mut outcome = Ok(());
-            // All at once; what is left of a gap the next steps close.
-            for slot in &mut inner.slots {
-                outcome = outcome.and(slot.set_pace(pace));
-                slot.settle_until = settle_until;
-            }
-            for picture in &mut inner.pictures {
-                let _ = set_speed(&mut picture.mpv, &mut picture.speed, pace);
-                picture.settle_until = settle_until;
-            }
-            // The clock must not run on at the new speed from a place measured
-            // before: telling all players takes a moment.
-            inner.tick();
-            outcome
-        })
+        self.with(|inner| inner.set_speed(speed))
+    }
+
+    /// The most kbit/s the sound of videos may have that are fetched from now
+    /// on; `None` for the best there is.
+    pub fn set_max_sound(&self, rate: Option<u32>) -> Result<PlayerState> {
+        self.downloads
+            .set_max_sound(rate.map(|rate| rate.clamp(*SOUND_RATES.start(), *SOUND_RATES.end())));
+        self.with(|_| Ok(()))
     }
 
     /// The most lines the picture of a fetched video may have; `None` for the
@@ -2086,8 +2326,6 @@ impl Player {
             }
             let was_playing = inner.playing;
             inner.pause_all();
-            // They follow the film of the old main output.
-            inner.close_pictures();
             let shift = inner.slots[slot].offset_ms;
             for other in &mut inner.slots {
                 other.offset_ms = (other.offset_ms - shift).clamp(-MAX_OFFSET_MS, MAX_OFFSET_MS);
@@ -2573,6 +2811,11 @@ impl Player {
     /// Where waveforms are kept between sessions.
     pub fn set_cache_dir(&self, dir: PathBuf) {
         self.waveforms.set_cache_dir(dir);
+    }
+
+    /// Whether `url` was turned away as copy-protected.
+    pub fn is_protected(&self, url: &str) -> bool {
+        self.downloads.is_protected(url)
     }
 
     /// Where the pictures of streams are written for browsers; emptied now.

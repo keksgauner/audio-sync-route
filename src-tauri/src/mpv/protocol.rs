@@ -22,6 +22,8 @@ pub enum Message {
     },
     /// Something mpv sends unasked, e.g. `file-loaded` or `end-file`.
     Event { name: String },
+    /// What a script in mpv has for the app.
+    Script { args: Vec<String> },
     /// Something for the log, already cut to what mpv was asked for.
     Log { error: bool, text: String },
     /// The address was only a list; mpv goes on to its first entry by itself.
@@ -44,6 +46,16 @@ pub fn parse_message(line: &str) -> Result<Message> {
             return Ok(Message::Log {
                 error: matches!(part("level"), "error" | "fatal"),
                 text: format!("{}: {}", part("prefix"), part("text").trim()),
+            });
+        }
+        if name == "client-message" {
+            let args = value.get("args").and_then(Value::as_array);
+            return Ok(Message::Script {
+                args: args
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|arg| arg.as_str().map(String::from))
+                    .collect(),
             });
         }
         return Ok(Message::Event {
@@ -232,6 +244,13 @@ mod tests {
             parse_message(r#"{"event":"file-loaded"}"#).unwrap(),
             Message::Event {
                 name: "file-loaded".to_string()
+            }
+        );
+        assert_eq!(
+            parse_message(r#"{"event":"client-message","args":["syncroute","skip","-10"]}"#)
+                .unwrap(),
+            Message::Script {
+                args: ["syncroute", "skip", "-10"].map(String::from).to_vec()
             }
         );
         // A property change carries an `id`, which must not be taken for a reply.

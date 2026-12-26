@@ -60,6 +60,7 @@ export const TEXTS = {
   ],
   pictureHere: ['Hier erscheint das Bild des Films.', 'The film’s picture appears here.'],
   detachPicture: ['Bild in eigenem Fenster zeigen, zum Beispiel auf einem Beamer', 'Show the picture in its own window, for example on a projector'],
+  attachPictureAll: ['Alle Bildfenster schließen und das Bild wieder hier zeigen', 'Close all picture windows and show the picture here again'],
   attachPicture: ['Bild wieder hier zeigen', 'Show the picture here again'],
   pictureElsewhere: [
     'Das Bild läuft in einem eigenen Fenster.',
@@ -85,6 +86,7 @@ export const TEXTS = {
     'Öffnet das Bild in einem weiteren Fenster, zum Beispiel für einen zweiten Beamer. Vollbild: Doppelklick oder F.',
     'Opens the picture in one more window, for example for a second projector. Full screen: double-click or F.',
   ],
+  addPictureTooMany: ['Mehr Bildfenster gehen nicht.', 'No more picture windows are possible.'],
   addPictureNoFilm: ['Geht, sobald ein Film mit Bild geladen ist.', 'Possible once a film with a picture is loaded.'],
   addPictureNoStream: [
     'Weitere Bildfenster gehen nicht mit Live-Streams und direkten Stream-Adressen.',
@@ -115,6 +117,12 @@ export const TEXTS = {
     'Auflösung für Videoseiten wie YouTube. Mehr als 1080p braucht Platz, eine schnelle Leitung und einen schnellen Rechner.',
     'Resolution for video sites such as YouTube. More than 1080p takes space, a fast connection and a fast computer.',
   ],
+  maxSound: ['Ton aus dem Netz', 'Sound from the web'],
+  maxSoundHint: [
+    'Tonqualität für Videoseiten wie YouTube. Gilt für Videos, die ab jetzt geladen werden. Weniger spart Datenvolumen.',
+    'Sound quality for video sites such as YouTube. Applies to videos fetched from now on. Less saves data.',
+  ],
+  soundUpTo: ['Höchstens {rate} kbit/s', 'At most {rate} kbit/s'],
   poolTitle: ['Pool', 'Pool'],
   poolEmpty: [
     'Hier sammeln sich Dateien und Adressen. Hinzufügen oder ins Fenster ziehen, dann eine Tonspur auf eine Ausgabe ziehen.',
@@ -129,6 +137,7 @@ export const TEXTS = {
   clipName: ['{name} zuschneiden', 'Cut {name}'],
   clipFrom: ['Von', 'From'],
   clipTo: ['Bis', 'To'],
+  clipUnreadable: ['Bitte als 1:23 oder in Sekunden angeben.', 'Please give it as 1:23 or in seconds.'],
   queueTitle: ['Warteschlange', 'Queue'],
   queueAdd: ['In die Warteschlange: spielt, sobald das Vorherige endet', 'Add to the queue: plays once what comes before has ended'],
   queueAddName: ['{name} in die Warteschlange', 'Add {name} to the queue'],
@@ -187,6 +196,17 @@ export const TEXTS = {
     'The picture of this stream could not be fetched. This needs an up-to-date yt-dlp at the computer. The sound can still be linked.',
   ],
   pictureAtComputer: ['Das Bild läuft am Rechner.', 'The picture is shown at the computer.'],
+  experimentalTitle: ['Experimentell', 'Experimental'],
+  protectedPages: ['Kopiergeschützte Seiten (DRM) im Browser öffnen', 'Open copy-protected pages (DRM) in the browser'],
+  protectedPagesHint: [
+    'Seiten wie Netflix sind mit DRM geschützt und lassen andere Programme nicht an Bild und Ton. Die App umgeht diesen Schutz nicht. Mit dem Haken bietet sie an, die Seite im Browser zu öffnen, der sie abspielen darf. Dort läuft sie für sich, ohne Gleichlauf mit den Ausgaben. Nur ein Versuch und nicht empfohlen.',
+    'Pages such as Netflix are protected with DRM and keep other programs away from picture and sound. The app does not get around that. With the tick it offers to open the page in the browser, which may play it. There it runs on its own, not in step with the outputs. Only an experiment and not recommended.',
+  ],
+  openProtected: ['Im Browser öffnen', 'Open in the browser'],
+  idleLive: ['Live', 'Live'],
+  idleStream: ['Stream', 'Stream'],
+  idleFilm: ['Film', 'Film'],
+  idleMusic: ['Musik', 'Music'],
   noPicture: ['Diese Quelle hat kein Bild.', 'This source has no picture.'],
 
   // Timeline
@@ -267,8 +287,8 @@ export const TEXTS = {
 
   // Settings
   settingInfo: ['Was macht diese Einstellung?', 'What does this setting do?'],
-  pictureTitle: ['Bild', 'Picture'],
-  waveformTitle: ['Wellenform', 'Waveform'],
+  generalTitle: ['Allgemein', 'General'],
+  mediaTitle: ['Bild und Ton', 'Picture and sound'],
   showWaveform: ['Wellenform in den Clips anzeigen', 'Show the waveform in the clips'],
   showWaveformHint: [
     'Zeigt in jedem Clip, wo es laut und leise ist. Bei einem langen Film dauert das beim ersten Mal etwa eine halbe Minute.',
@@ -374,7 +394,8 @@ export const TEXTS = {
   listenBlocked: [
     'Der Browser hat den Ton angehalten. Zum Fortsetzen irgendwo auf die Seite tippen.',
     'The browser has stopped the sound. Tap anywhere on the page to go on.',
-  ],  openInBrowser: ['Im Browser öffnen', 'Open in the browser'],
+  ],
+  openInBrowser: ['Im Browser öffnen', 'Open in the browser'],
   badPort: ['Der Port muss eine Zahl von 1024 bis 65535 sein.', 'The port must be a number from 1024 to 65535.'],
   certificate: ['Zertifikat', 'Certificate'],
   certificateGenerated: ['Von der App erstellt', 'Made by the app'],

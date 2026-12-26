@@ -8,29 +8,17 @@ hears it in English on headphones.
 
 ![Video Audio Sync Route with a film: the picture above three outputs in German, English and French, and the pool with its audio tracks, here in the remote control in a browser](docs/screenshot.png)
 
-The picture in a window of its own, here from the browser:
+- **Up to eight outputs**, each with its own audio track, device, volume and start offset
+- **Files, streams, radio and video sites** such as YouTube, gathered in a pool with a queue
+- **The picture** in the app, in windows of its own for projectors, or in a browser
+- **Remote control** in the browser of a phone, which can also play the sound itself
+- **Linux and Windows**, x64 and ARM64, in German or English
 
-![The remote control with a tile in the picture's place, and beside it a second window with only the film's picture](docs/screenshot-window.png)
-
-## At a glance
-
-- Up to eight outputs. Each has its own audio track, device, volume, mute and start offset.
-- The film's picture inside the app, or in a window of its own for a projector, in the
-  browser too.
-- Plays files, network streams and pages of video sites, playlists included (their first video).
-- Choose the playback speed, and for videos of sites the resolution, up to 4K and more.
-- A pool for everything you play: add files and addresses once, then drag their audio
-  tracks onto the outputs. Other devices can upload into it from the browser, if you allow it.
-- Remote control in the browser of a phone or another computer. A browser can also
-  show the picture, and link to an output and play its sound itself, for example on
-  headphones. That works with files and with streams that are not live.
-  You decide in the settings whether browsers may control playback.
-- For Linux and Windows, on Intel/AMD (x64) and ARM64.
-- The interface is in German or English.
+[All features](docs/features.md) · [Changelog](CHANGELOG.md) · [REST interface](docs/rest-api.md)
 
 ## Install
 
-Download the installer for your system from [Releases](../../releases).
+Download the file for your system from [Releases](../../releases).
 
 | Your system | File ending in |
 | --- | --- |
@@ -40,98 +28,56 @@ Download the installer for your system from [Releases](../../releases).
 | Fedora, openSUSE | `.x86_64.rpm`, on ARM `.aarch64.rpm` |
 | Any other Linux | `.AppImage` |
 
-The app plays through [mpv](https://mpv.io):
+> [!IMPORTANT]
+> The app plays through [mpv](https://mpv.io), which is not part of the download.
+> Windows: press "Download" in the settings under "Programs". Linux: the `.deb` and
+> `.rpm` install it; with the `.AppImage`, install the package `mpv` yourself.
 
-- Windows: the app says at its first start that mpv is missing. Press "Download" in the
-  settings under "Programs" and the app fetches it.
-- Linux, `.deb` and `.rpm`: the package installs mpv with it.
-- Linux, `.AppImage`: install the `mpv` package of your distribution yourself.
+<details>
+<summary>Uninstall</summary>
 
-mpv is not part of the installers. If it is missing, the app says so.
+- **Windows:** under "Apps" in the system settings. Tick "Delete the application data" to
+  remove settings, cache and uploaded files as well.
+- **Linux:** remove the package. What is left are the folders `de.keksgauner.syncroute`
+  in `~/.config`, `~/.cache` and `~/.local/share`; the last one holds uploaded files.
 
-There are no 32-bit builds. The `.msi` files hold the same as the setup `.exe` and are
-meant for administrators.
-
-### Uninstall
-
-- Windows: remove it under "Apps" in the system settings. The uninstaller offers a tick
-  "Delete the application data"; with it, the settings, the cache and
-  files uploaded into the pool go as well and nothing of the app is left.
-- Linux: remove the package. Packages never touch a home folder, so delete these three
-  folders yourself if you want nothing left: `de.keksgauner.syncroute` in
-  `~/.config`, in `~/.cache` and in `~/.local/share`. The last one also holds files
-  uploaded into the pool.
-
-The app writes nowhere else, apart from the files you save yourself.
+</details>
 
 ## Quick start
 
-1. Press **Add** in the **Pool** and choose:
-   - **Files** or **Addresses**: they go into the pool. While nothing is loaded they
-     play right away: one source on every output, several on one output each.
-   - **Open film**: one file with several audio tracks. It replaces what is loaded, and
-     each output gets a different language.
+1. Press **Add** in the **Pool** and choose files, addresses or a film. While nothing is
+   loaded, it plays right away.
+2. Pick the audio track and the device for each output. The note button plays a test tone.
+3. Press play. All outputs run together.
 
-   To change one output alone, choose the source in the list at that output, or drag an
-   audio track from the pool onto it.
-2. For each output pick the audio track and the device. Output 1 starts on the system
-   default; the others stay silent until you choose a device. Volumes start at 60 %, so
-   there is room to make one output louder than the others.
-3. Press the note button to check the device: it plays a short melody and lights up
-   green, or red if the device cannot be opened.
-4. Press play. All outputs run together.
+![The remote control with a tile in the picture's place, and beside it a second window with only the film's picture](docs/screenshot-window.png)
 
 ## What it plays
 
-**Files** — everything mpv reads. The file dialog offers:
+| | |
+| --- | --- |
+| **Files** | everything mpv reads, such as `mkv`, `mp4`, `webm`, `mp3`, `flac` |
+| **Streams** | `http(s)`, `rtsp`, `rtmp`, `srt`, `udp`, `rtp`, `mms`, live or not |
+| **Video sites** | the page's address, with [yt-dlp](https://github.com/yt-dlp/yt-dlp) from the settings under "Programs" |
 
-- Film: `mkv`, `mp4`, `m4v`, `mov`, `avi`, `webm`, `ts`
-- Audio: `mp3`, `m4a`, `aac`, `flac`, `wav`, `ogg`, `opus`, `ac3`, `dts`, `mka`
+> [!TIP]
+> A video site stopped working? Update yt-dlp in the settings. The log there tells more.
 
-**Streams** — addresses that start with:
+> [!WARNING]
+> **Not possible:** copy-protected content (DRM), such as Netflix or Spotify. The app does
+> not get around the protection. As an experiment, it can offer to open such pages in the browser.
 
-- `http://`, `https://` (for example HLS, ending in `.m3u8`)
-- `rtsp://`, `rtsps://`, `rtmp://`, `rtmps://`
-- `srt://`, `udp://`, `rtp://`, `mms://`, `mmsh://`
-
-A stream with a picture shows it like a film, live streams included. If it offers
-several languages, they appear as audio tracks.
-
-**Video sites** — the address of a page, for example a YouTube video, through
-[yt-dlp](https://github.com/yt-dlp/yt-dlp). Of a playlist the first video is played.
-yt-dlp is not part of the app: the settings show under "Programs" whether it is there,
-and "Download" fetches the newest one. The app fetches the video once for all outputs
-and plays it while the rest arrives. Sites change often: if a page stops working, a
-newer yt-dlp usually helps.
-
-If something does not work, the log in the settings shows what the app, mpv and yt-dlp
-report. "Export log" saves it as a text file, for example for a
-[report](CONTRIBUTING.md).
-
-**Not possible** — copy-protected streams (DRM), as the large paid services use them.
-
-## More
-
-- [Features](docs/features.md): everything the app can do, briefly.
-- [REST interface](docs/rest-api.md): for scripts and for the remote control.
-- [Changelog](CHANGELOG.md)
-- [Contributing](CONTRIBUTING.md): report a problem, wish for something, or change the code.
-
-## How it is made
-
-This project is vibe-coded: the code and the documentation are written by an AI coding
-assistant, directed and tried out by the maintainer. It has automated tests, but read
-the code with that in mind, and please [report](CONTRIBUTING.md) what does not work.
-
-## For developers
+## Development
 
 ```sh
 pnpm install
 pnpm tauri dev
 ```
 
-You need Node.js, pnpm, Rust, mpv and the
-[Tauri system packages](https://tauri.app/start/prerequisites/).
+This needs Node.js, pnpm, Rust, mpv and the
+[Tauri system packages](https://tauri.app/start/prerequisites/). Start with
+[Contributing](CONTRIBUTING.md) and the [architecture](docs/architecture.md).
 
-How the app is built, how it is tested and how a release is made is described in
-[docs/architecture.md](docs/architecture.md). See [CONTRIBUTING.md](CONTRIBUTING.md) first.
+> [!NOTE]
+> This project is vibe-coded: an AI coding assistant writes the code and the documentation,
+> directed and tried out by the maintainer. Please [report](CONTRIBUTING.md) what does not work.

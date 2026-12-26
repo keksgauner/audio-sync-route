@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { announcePictureWindow, linkPictureWindow } from '../src/picture-link.ts';
+import { announcePictureWindow, linkPictureWindows } from '../src/picture-link.ts';
 
 /** Lines that hear each other, but not themselves, like `BroadcastChannel`. */
 function lines() {
@@ -16,37 +16,60 @@ function lines() {
   };
 }
 
-test('the page follows its picture window opening and closing', () => {
+const link = (line, seen = []) => {
+  const page = linkPictureWindows(() => seen.push(page.windows.length), line, () => ({}));
+  return page;
+};
+
+test('the page follows its picture windows opening and closing', () => {
   const line = lines();
   const seen = [];
-  const page = linkPictureWindow(() => seen.push(page.detached), line(), () => ({}));
+  const page = link(line(), seen);
   assert.equal(page.open(), true);
   assert.equal(page.detached, false);
-  const shown = announcePictureWindow(line(), () => shown.leave());
+  const first = announcePictureWindow(line(), () => {}, 'a');
+  const second = announcePictureWindow(line(), () => {}, 'b');
+  assert.deepEqual(page.windows, ['a', 'b']);
+  first.leave();
+  assert.deepEqual(page.windows, ['b']);
   assert.equal(page.detached, true);
-  shown.leave();
-  assert.deepEqual(seen, [true, false]);
+  second.leave();
+  assert.deepEqual(seen, [1, 2, 1, 0]);
 });
 
-test('the page takes the picture back by closing the window', () => {
+test('the page closes one window or all of them', () => {
   const line = lines();
-  let closed = 0;
-  const page = linkPictureWindow(() => {}, line(), () => ({}));
-  announcePictureWindow(line(), () => closed++);
+  const closed = [];
+  const page = link(line());
+  for (const id of ['a', 'b', 'c']) announcePictureWindow(line(), () => closed.push(id), id);
+  page.close('b');
+  assert.deepEqual(closed, ['b']);
+  assert.deepEqual(page.windows, ['a', 'c']);
   page.close();
-  assert.equal(closed, 1);
   assert.equal(page.detached, false);
+  assert.deepEqual(closed.slice(1), ['a', 'b', 'c']);
 });
 
-test('a page loaded anew finds the window that is still open', () => {
+test('a page loaded anew finds the windows that are still open, each once', () => {
   const line = lines();
-  announcePictureWindow(line(), () => {});
-  const page = linkPictureWindow(() => {}, line(), () => ({}));
-  assert.equal(page.detached, true);
+  announcePictureWindow(line(), () => {}, 'a');
+  announcePictureWindow(line(), () => {}, 'b');
+  const page = linkPictureWindows(() => {}, line(), () => ({}));
+  line().postMessage({ kind: 'ask' });
+  assert.deepEqual(page.windows, ['a', 'b']);
+});
+
+test('a window that comes back reports itself again', () => {
+  const line = lines();
+  const page = link(line());
+  const shown = announcePictureWindow(line(), () => {}, 'a');
+  shown.leave();
+  shown.back();
+  assert.deepEqual(page.windows, ['a']);
 });
 
 test('a blocked window is told', () => {
-  const page = linkPictureWindow(() => {}, lines()(), () => null);
+  const page = linkPictureWindows(() => {}, lines()(), () => null);
   assert.equal(page.open(), false);
   assert.equal(page.detached, false);
 });

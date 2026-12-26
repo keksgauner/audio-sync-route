@@ -8,9 +8,11 @@
     <title>Video Audio Sync Route</title>
     <script type="module" src="/src/picture-page.ts" defer></script>
   </head>
-  <!-- Browser remote only: the film's picture in a window of its own. -->
-  <body class="picture-page">
+  <!-- Browser remote only: the film's picture with its controls in a window of its own. -->
+  <body class="picture-page over">
     <video id="picture-video" class="picture-video" muted playsinline hidden></video>
     <p id="picture-note" class="picture-note" role="status"></p>
+    <div id="idle-picture" class="idle-picture" hidden></div>
+    <div id="controls" class="picture-controls"></div>
   </body>
 </html>

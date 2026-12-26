@@ -93,6 +93,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::set_allow_upload,
             commands::set_speed,
             commands::set_max_height,
+            commands::set_max_sound,
             commands::add_to_pool,
             commands::remove_from_pool,
             commands::set_queue,
@@ -121,6 +122,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::set_check_updates,
             commands::set_preview_updates,
             commands::open_project,
+            commands::open_protected,
             commands::remove_ytdlp,
             commands::remove_mpv,
             commands::own_tool,
@@ -208,6 +210,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             ytdl::set(&settings.ytdlp_cookies, &settings.ytdlp_args);
             player.set_extra_args(ytdl::split(&settings.mpv_args));
             let _ = player.set_max_height(settings.max_height);
+            let _ = player.set_max_sound(settings.max_sound);
             let _ = player.set_language(settings.language);
             if settings.show_waveform {
                 let _ = player.set_show_waveform(true);

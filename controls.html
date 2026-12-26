@@ -5,25 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="stylesheet" href="/src/styles.css" />
     <title>Video Audio Sync Route</title>
-    <script type="module" src="/src/picture-controls.ts" defer></script>
+    <script type="module" src="/src/controls-page.ts" defer></script>
   </head>
   <!-- App on Windows only: the controls in the picture's own window, below the picture. -->
   <body class="picture-page">
-    <div class="picture-controls">
-      <button id="skip-back" type="button" aria-label="10 Sekunden zurück" title="10 Sekunden zurück" data-i18n-label="skipBack" data-i18n-title="skipBack">−10 s</button>
-      <button id="play" class="icon-button" type="button" aria-label="Wiedergabe" title="Wiedergabe">
-        <svg class="icon icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.6.6 0 0 0 .92.5l10.6-6.8a.6.6 0 0 0 0-1L8.92 4.7a.6.6 0 0 0-.92.5z" /></svg>
-        <svg class="icon icon-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1" /><rect x="13.8" y="5" width="4.2" height="14" rx="1" /></svg>
-      </button>
-      <button id="skip-ahead" type="button" aria-label="10 Sekunden vor" title="10 Sekunden vor" data-i18n-label="skipAhead" data-i18n-title="skipAhead">+10 s</button>
-      <input id="position" type="range" min="0" max="0" step="1" value="0" aria-label="Position" data-i18n-label="position" />
-      <span id="time">0:00 / 0:00</span>
-      <!-- A button instead of a list: a list would open under the picture's edge and outlive the controls. -->
-      <button id="speed" type="button" aria-label="Geschwindigkeit" title="Geschwindigkeit" data-i18n-label="speed" data-i18n-title="speed">1×</button>
-      <input id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="Lautstärke aller Ausgaben" title="Lautstärke aller Ausgaben" data-i18n-label="generalVolume" data-i18n-title="generalVolume" />
-      <button id="full" class="icon-button" type="button" aria-label="Vollbild" title="Vollbild" data-i18n-label="fullScreen" data-i18n-title="fullScreen">
-        <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg>
-      </button>
-    </div>
+    <div id="controls" class="picture-controls"></div>
   </body>
 </html>

@@ -212,6 +212,17 @@ pub async fn set_speed(player: Shared<'_>, speed: f64) -> Result<PlayerState> {
     blocking(&player, move |p| p.set_speed(speed)).await
 }
 
+#[tauri::command]
+pub fn set_max_sound(
+    app: AppHandle,
+    player: State<'_, Arc<Player>>,
+    max_sound: Option<u32>,
+) -> Result<PlayerState> {
+    let state = player.set_max_sound(max_sound)?;
+    remember(&app, |settings| settings.max_sound = state.max_sound)?;
+    Ok(state)
+}
+
 /// The most lines the picture of a fetched video may have; `None` for the best.
 #[tauri::command]
 pub async fn set_max_height(
@@ -680,6 +691,17 @@ pub fn toggle_picture_fullscreen(app: AppHandle, only_leave: bool) {
 #[tauri::command]
 pub fn set_picture_rect(app: AppHandle, rect: picture::Rect) {
     picture::place(&app, rect);
+}
+
+/// Opens what the app turned away as copy-protected in the browser, and no
+/// other address.
+#[tauri::command]
+pub async fn open_protected(player: State<'_, Arc<Player>>, url: String) -> Result<()> {
+    if !player.is_protected(&url) {
+        return Err(AppError::OpenFailed(url));
+    }
+    tauri_plugin_opener::open_url(&url, None::<&str>)
+        .map_err(|error| AppError::OpenFailed(error.to_string()))
 }
 
 #[tauri::command]

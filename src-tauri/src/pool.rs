@@ -58,8 +58,10 @@ pub struct PoolItem {
     /// Why it cannot be played.
     pub error: Option<String>,
     pub tracks: Vec<AudioTrack>,
-    /// Seconds; `None` as long as it is not known.
+    /// Seconds; `None` as long as it is not known, and for what is live.
     pub duration: Option<f64>,
+    /// A radio or a live stream, without an end.
+    pub live: bool,
     pub has_video: bool,
     /// Where playing begins and ends, in seconds, if the entry is cut.
     pub clip_start: Option<f64>,
@@ -71,6 +73,8 @@ pub struct PoolItem {
 pub struct Contents {
     pub tracks: Vec<AudioTrack>,
     pub duration: f64,
+    /// It has no end; `duration` is only what mpv had of it when it was opened.
+    pub live: bool,
     pub has_video: bool,
     /// The video behind an address. Held here, it stays in the cache.
     pub video: Option<Arc<Download>>,
@@ -141,7 +145,10 @@ impl Pool {
                         _ => None,
                     },
                     tracks: contents.map_or_else(Vec::new, |contents| contents.tracks.clone()),
-                    duration: contents.map(|contents| contents.duration),
+                    duration: contents
+                        .filter(|contents| !contents.live)
+                        .map(|contents| contents.duration),
+                    live: contents.is_some_and(|contents| contents.live),
                     has_video: contents.is_some_and(|contents| contents.has_video),
                     clip_start: entry.clip.0,
                     clip_end: entry.clip.1,
@@ -276,6 +283,17 @@ impl Pool {
             .ok_or(AppError::BadPoolItem)
     }
 
+    /// Notes that a source turned out to have no end.
+    pub fn is_live(&self, source: &Source) {
+        for entry in lock(&self.0.entries).iter_mut() {
+            if entry.source == *source
+                && let Progress::Ready(contents) = &mut entry.progress
+            {
+                contents.live = true;
+            }
+        }
+    }
+
     /// The source of an entry that can come after another: it must be ready
     /// and have an end, which a radio or a live stream has not.
     pub fn queueable(&self, id: u32) -> Result<Source> {
@@ -284,7 +302,9 @@ impl Pool {
             .find(|entry| entry.id == id)
             .ok_or(AppError::BadPoolItem)
             .and_then(|entry| match &entry.progress {
-                Progress::Ready(contents) if contents.duration > 0.0 => Ok(entry.source.clone()),
+                Progress::Ready(contents) if !contents.live && contents.duration > 0.0 => {
+                    Ok(entry.source.clone())
+                }
                 Progress::Ready(_) => Err(AppError::NoEnd),
                 _ => Err(AppError::BadPoolItem),
             })

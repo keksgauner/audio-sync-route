@@ -194,11 +194,10 @@ test('formatMs: values that round to zero have no sign', () => {
   assert.equal(formatMs(-0), '0 ms');
 });
 
-test('timeReadout: position and length, for a live stream the position alone', () => {
+test('timeReadout: position and length, for a live stream nothing', () => {
   assert.equal(timeReadout(754, 6843.2, false), '12:34 / 1:54:03');
   assert.equal(timeReadout(0, 0, false), '0:00 / 0:00');
-  assert.equal(timeReadout(754, 760, true), '12:34');
-  assert.equal(timeReadout(3700, 3705, true), '1:01:40');
+  assert.equal(timeReadout(754, 760, true), '');
 });
 
 test('parseTime: minutes and seconds, hours, plain seconds', () => {

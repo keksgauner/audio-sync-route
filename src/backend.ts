@@ -591,6 +591,12 @@ export function openProject(url: string | null = null): Promise<void> {
   return invokeCommand('open_project', { url });
 }
 
+/** Opens a copy-protected page in the browser: the computer's from the app's window, else this one. */
+export async function openProtected(url: string): Promise<void> {
+  if (isDesktop) await invokeCommand('open_protected', { url });
+  else window.open(url, '_blank', 'noopener');
+}
+
 /** Desktop only. Switches the encryption of the remote control on or off. */
 export function setRemoteHttps(https: boolean): Promise<RemoteInfo> {
   return invokeCommand('set_remote_https', { https });
@@ -614,6 +620,11 @@ export function setGeneralVolume(volume: number): Promise<PlayerState> {
 /** How fast everything plays; 1 is normal. */
 export function setSpeed(speed: number): Promise<PlayerState> {
   return call('set_speed', { speed }, { method: 'PUT', path: '/api/speed', body: { speed } });
+}
+
+/** The most kbit/s the sound of videos may have that are fetched from now on, null for the best. */
+export function setMaxSound(maxSound: number | null): Promise<PlayerState> {
+  return call('set_max_sound', { maxSound }, { method: 'PUT', path: '/api/quality', body: { maxSound } });
 }
 
 /** The most lines the picture of a fetched video may have, null for the best. Takes as long as fetching the other picture. */

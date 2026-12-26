@@ -328,6 +328,21 @@ pub fn fetch_ytdl(dir: &Path) -> Result<PathBuf> {
     Ok(target)
 }
 
+/// Renames a file. On Windows a virus scanner often holds a file that was
+/// just written, for a moment: then it is tried again.
+fn rename_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut tries = if cfg!(windows) { 20 } else { 1 };
+    loop {
+        tries -= 1;
+        match fs::rename(from, to) {
+            Err(error) if tries > 0 && error.kind() != std::io::ErrorKind::NotFound => {
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            outcome => return outcome,
+        }
+    }
+}
+
 /// Moves the finished download `partial` to `target`. Only a whole file ever
 /// lies there: mpv may be starting the old one right now.
 fn put_in_place(partial: &Path, target: &Path) -> Result<()> {
@@ -335,9 +350,15 @@ fn put_in_place(partial: &Path, target: &Path) -> Result<()> {
     let old = target.with_extension("old");
     let _ = fs::remove_file(&old);
     if cfg!(windows) && target.exists() {
-        fs::rename(target, &old).map_err(failed)?;
+        rename_patiently(target, &old).map_err(failed)?;
     }
-    fs::rename(partial, target).map_err(failed)?;
+    if let Err(error) = rename_patiently(partial, target) {
+        // Better the old program than none.
+        if !target.exists() {
+            let _ = fs::rename(&old, target);
+        }
+        return Err(failed(error));
+    }
     let _ = fs::remove_file(&old);
     Ok(())
 }
@@ -546,6 +567,21 @@ mod tests {
             version_of(&fetched_ytdl(&data)),
             Some("2026.01.02".to_string())
         );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_program_stays_if_the_new_one_cannot_take_its_place() {
+        let dir =
+            std::env::temp_dir().join(format!("audio-sync-route-tools-put-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("program");
+        fs::write(&target, "old").unwrap();
+        assert!(put_in_place(&dir.join("missing.part"), &target).is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "old");
+        fs::write(dir.join("new.part"), "new").unwrap();
+        put_in_place(&dir.join("new.part"), &target).unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "new");
         fs::remove_dir_all(dir).unwrap();
     }
 

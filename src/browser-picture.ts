@@ -40,7 +40,7 @@ export interface BrowserPicture {
   update(state: PlayerState | null): PictureView;
 }
 
-export function createBrowserPicture(video: HTMLVideoElement, changed: () => void): BrowserPicture {
+export function createBrowserPicture(video: HTMLVideoElement, changed: () => void, fill: () => void): BrowserPicture {
   let source: string | null = null;
   let view: PictureView = 'none';
   let samples: ClockSample[] = [];
@@ -143,10 +143,7 @@ export function createBrowserPicture(video: HTMLVideoElement, changed: () => voi
   }
 
   // As in the app's picture window: a double-click fills the screen.
-  video.addEventListener('dblclick', () => {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void video.requestFullscreen?.().catch(() => undefined);
-  });
+  video.addEventListener('dblclick', () => fill());
   video.addEventListener('loadeddata', () => {
     // A file whose picture the browser cannot decode loads as sound alone.
     if (source !== null) show(video.videoWidth > 0 ? 'showing' : 'unplayable');
