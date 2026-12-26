@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { currentChoice, outputsPlaying, parseChoice, playedRange, poolChoices, poolMatches } from '../src/pool.ts';
+import { currentChoice, outputsPlaying, parseChoice, playedRange, poolChoices, poolMatches, queuePlace } from '../src/pool.ts';
 
 const film = { id: 3, path: '/a/film.mkv', fileName: 'film.mkv', status: 'ready', tracks: [{ id: 1 }, { id: 2 }] };
 const slots = [
@@ -52,4 +52,13 @@ test('playedRange: the length, or the part that is played', () => {
   assert.equal(playedRange(item), '4:00');
   assert.equal(playedRange({ ...item, clipStart: 30 }), '0:30–4:00');
   assert.equal(playedRange({ ...item, clipEnd: 90 }), '0:00–1:30');
+});
+
+test('queuePlace: before the entry whose middle is below, or at the end', () => {
+  const boxes = [{ top: 100, bottom: 140 }, { top: 144, bottom: 184 }];
+  assert.equal(queuePlace(50, boxes), 0);
+  assert.equal(queuePlace(119, boxes), 0);
+  assert.equal(queuePlace(130, boxes), 1);
+  assert.equal(queuePlace(170, boxes), 2);
+  assert.equal(queuePlace(10, []), 0);
 });

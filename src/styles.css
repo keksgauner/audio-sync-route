@@ -434,14 +434,12 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 .pool-bar .way-button { padding: 8px 12px; font-size: inherit; }
 .pool-bar .open-button { min-height: 32px; padding: 3px 10px; gap: 5px; font-size: 0.87rem; }
 .pool > .hint { margin: 0; }
-.pool-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); grid-auto-rows: max-content; gap: 8px; max-height: 16rem; overflow-y: auto; }
+.pool-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); grid-auto-rows: max-content; gap: 8px; max-height: 20rem; overflow-y: auto; }
 .pool-filter { flex: 1 1 10rem; min-width: 0; display: flex; align-items: center; gap: 10px; margin-left: 6px; }
 .pool-filter[hidden] { display: none; }
 .pool-filter input { flex: 0 1 18rem; min-width: 0; min-height: 32px; padding: 3px 10px; font-size: 0.87rem; }
 .pool-filter .hint { flex: none; margin: 0; }
 .pool-list:empty { display: none; }
-/* With an entry unfolded its neighbours keep their height, and there is more to see at once. */
-.pool-list:has(.pool-more:not([hidden])) { align-items: start; max-height: 24rem; }
 /* The queue is a box of its own to the right of the pool, like the list beside a video. */
 .pool-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(21rem, 36%)); gap: 12px; }
 .queue { display: grid; align-content: start; gap: 8px; font-size: 0.87rem; }
@@ -457,6 +455,9 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 .queue-list { counter-reset: place; list-style: none; }
 .queue-item { min-width: 0; min-height: 40px; box-sizing: border-box; padding: 4px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); display: flex; align-items: center; gap: 4px; counter-increment: place; }
 .queue-item::before { content: counter(place) '.'; flex: none; min-width: 1.4em; color: var(--muted); }
+/* Where in the queue it would go. */
+.queue-item.drop-before { box-shadow: inset 0 3px 0 var(--accent); }
+.queue-item.drop-after { box-shadow: inset 0 -3px 0 var(--accent); }
 .queue-item .pool-name { flex: 1 1 0; min-width: 0; }
 .queue-item .pool-time { margin: 0 4px; }
 .pool-cut.used { border-color: var(--accent); color: var(--accent); }
@@ -470,7 +471,7 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 .pool-fetched::before { content: ''; display: block; width: var(--fetched, 0); height: 100%; background: var(--accent); transition: width 0.3s linear; }
 .pool-fetched.whole { height: 3px; }
 .pool-fetched.whole::before { background: var(--ok); }
-.pool-item { position: relative; overflow: hidden; min-width: 0; min-height: 72px; box-sizing: border-box; display: grid; align-content: start; gap: 6px; padding: 6px 8px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); font-size: 0.87rem; }
+.pool-item { position: relative; overflow: hidden; min-width: 0; min-height: 72px; box-sizing: border-box; display: grid; grid-auto-rows: auto; align-content: space-between; gap: 6px; padding: 6px 8px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); font-size: 0.87rem; }
 .pool-retry { border-color: var(--alert); color: var(--alert); }
 .pool-item.failed { border-color: var(--alert); }
 /* One line, so that the boxes stay alike; a click shows all of it. */
@@ -481,15 +482,20 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 .pool-time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pool-remove { flex: none; width: 26px; height: 26px; padding: 0; line-height: 1; }
 .pool-grip { flex: none; width: 24px; text-align: center; color: var(--muted); }
-.pool-foot { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
-.pool-tracks { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.pool-item .pool-action { flex: none; width: auto; height: 26px; padding: 0 9px; font-size: 0.8rem; line-height: 1; }
-.pool-unfold::after { content: '▾'; display: inline-block; margin-left: 5px; }
-.pool-unfold[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
-.pool-unfold[aria-expanded="true"]::after { transform: rotate(180deg); }
-.pool-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
-.pool-facts { flex: 1 0 100%; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0; }
-.pool-more[hidden], .pool-facts[hidden] { display: none; }
+.pool-tracks { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Always at the lower edge, however tall the entry beside it is. */
+.pool-buttons { align-self: end; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px; }
+.pool-side { display: flex; gap: 6px; }
+.pool-side:last-child { justify-content: flex-end; }
+.pool-button { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; line-height: 1; }
+.pool-side .info { width: 28px; height: 28px; }
+.pool-delete { color: var(--danger, #e5484d); }
+.pool-delete svg { width: 15px; height: 15px; }
+.pool-delete:hover:not(:disabled) { border-color: var(--danger, #e5484d); background: var(--danger, #e5484d); color: #fff; }
+.info-dialog { width: min(560px, calc(100vw - 24px)); }
+.info-name { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.info-body { overflow-y: auto; }
+.pool-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; font-size: 0.9rem; }
 .pool-facts dt { color: var(--muted); }
 .pool-facts dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
 .pool-track { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 1px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); }
@@ -1246,7 +1252,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   .listen select, .listen button, .listen input[type="number"] { min-height: 38px; }
   .pool-bar button { padding: 8px 10px; }
   .pool-remove, .pool-queue, .info { width: 36px; height: 36px; }
-  .pool-item .pool-action { height: 36px; }
+  .pool-button, .pool-side .info { width: 38px; height: 38px; }
   .pool-row { grid-template-columns: minmax(0, 1fr); }
   .queue-bar .icon-button { width: 40px; height: 40px; }
   /* The bar is wide enough for a finger, too. */

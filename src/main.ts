@@ -38,8 +38,9 @@ import { linkPictureWindows, MAX_PICTURE_WINDOWS } from './picture-link.ts';
 import { toolNewsText, updateTexts } from './updates.ts';
 import { createListening } from './listening.ts';
 import { createLogView } from './log-view.ts';
-import { createPool, currentChoice, parseChoice, poolChoices, poolMatches, type DropTarget, type PoolPick } from './pool.ts';
+import { createPool, currentChoice, parseChoice, poolChoices, poolMatches, queuePlace, type DropTarget, type PoolPick } from './pool.ts';
 import { createCutDialog } from './cut-dialog.ts';
+import { createInfoDialog } from './info-dialog.ts';
 import { createStreamDialog } from './stream-dialog.ts';
 import {
   MAX_SCALE,
@@ -621,7 +622,7 @@ async function openSources(chosen: string[] | null): Promise<void> {
 // ---- The pool ----
 
 /** Lets an output play a track of the pool; `new` adds an output for it. */
-async function assignPick(pick: PoolPick, target: DropTarget): Promise<void> {
+async function assignPick(pick: PoolPick, target: number | 'new'): Promise<void> {
   if (state === null || sourcesBusy()) return;
   let slot: SlotIndex;
   if (target === 'new') {
@@ -640,38 +641,59 @@ async function assignPick(pick: PoolPick, target: DropTarget): Promise<void> {
   }
 }
 
-/** The output whose row lies at this point, or the bar below for a new one. */
-function dropTargetAt(x: number, y: number): DropTarget | null {
-  if (sourcesBusy()) return null;
+/** The queue or the output whose row lies at this point, or the bar below for a new one. */
+function dropTargetAt(x: number, y: number, pick: PoolPick): DropTarget | null {
   const over = (el: Element): boolean => {
     const box = el.getBoundingClientRect();
     return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
   };
   // Lanes reach beyond the visible part when zoomed in, and the bar at the bottom covers what is below it.
   if (over(transportBar)) return null;
+  if (over(queueBox)) {
+    // What has no end never lets the next one have its turn.
+    const duration = state?.pool.find((item) => item.id === pick.item)?.duration ?? 0;
+    return duration > 0 ? { queueAt: queuePlace(y, [...queueList.children].map((el) => el.getBoundingClientRect())) } : null;
+  }
+  if (sourcesBusy()) return null;
   if (over(scroller)) return slotViews.find((view) => over(view.header) || over(view.lane))?.index ?? null;
   return over(timelineFoot) && !addSlotButton.hidden ? 'new' : null;
 }
 
 const cutDialog = createCutDialog($<HTMLDialogElement>('#cut-dialog'), (item, start, end) => void run(() => backend.setClip(item, start, end)));
 
-const pool = createPool($<HTMLUListElement>('#pool-list'), {
+const infoDialog = createInfoDialog($<HTMLDialogElement>('#info-dialog'));
+
+const pool = createPool($<HTMLUListElement>('#pool-list'), $<HTMLTemplateElement>('#bin-icon'), {
   remove: (item) => void run(() => backend.removeFromPool(item)),
   openProtected,
   queue: (item) => void run(() => backend.setQueue([...(state?.queue ?? []), item])),
   cut: (item) => cutDialog.open(item),
+  // Not the entry as it was when its row was built: the download goes on.
+  tell: (item) => infoDialog.open(state?.pool.find((entry) => entry.id === item.id) ?? item),
   retry: (item) => {
     // What was to play right away does so once it opens after all.
     if (item.status === 'failed' && state?.slots.every((slot) => slot.path === null)) void openSources([item.path]);
     else void run(() => backend.retryPoolItem(item.id), true);
   },
-  drop: (pick, target) => void assignPick(pick, target),
+  drop: (pick, target) => {
+    if (typeof target === 'object') {
+      const queue = [...(state?.queue ?? [])];
+      queue.splice(target.queueAt, 0, pick.item);
+      void run(() => backend.setQueue(queue));
+    } else void assignPick(pick, target);
+  },
   targetAt: dropTargetAt,
   mark: (target) => {
     for (const view of slotViews) {
       for (const cell of [view.header, view.lane]) cell.classList.toggle('pool-target', view.index === target);
     }
     timelineFoot.classList.toggle('pool-target', target === 'new');
+    const place = target !== null && typeof target === 'object' ? target.queueAt : null;
+    queueBox.classList.toggle('pool-target', place !== null);
+    [...queueList.children].forEach((el, index, all) => {
+      el.classList.toggle('drop-before', index === place);
+      el.classList.toggle('drop-after', index === all.length - 1 && place === all.length);
+    });
   },
   bottom: () => transportBar.getBoundingClientRect().top,
 });
@@ -952,6 +974,7 @@ function renderPool(current: PlayerState): void {
   poolFilter.hidden = !searchable;
   setText(poolFound, text === '' ? '' : t('poolFound', { found: found.length, all: current.pool.length }));
   pool.render(found, current.slots, getLanguage());
+  infoDialog.update(current.pool);
   renderQueue(current);
 }
 

@@ -155,8 +155,8 @@ and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files
       "fetched": false,
       "live": false,
       "tracks": [
-        { "id": 1, "lang": "deu", "title": "Deutsch", "codec": "ac3", "channels": 6 },
-        { "id": 2, "lang": "eng", "title": null, "codec": "dts", "channels": 6 }
+        { "id": 1, "lang": "deu", "title": "Deutsch", "codec": "ac3", "channels": 6, "sampleRate": 48000, "bitrate": 448000 },
+        { "id": 2, "lang": "eng", "title": null, "codec": "dts", "channels": 6, "sampleRate": 48000, "bitrate": null }
       ],
       "track": 1,
       "device": "auto",
@@ -203,7 +203,9 @@ and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files
       "tracks": [{ "…": "as in an output" }],
       "duration": 6312.4,
       "hasVideo": true,
-      "fetched": null
+      "fetched": null,
+      "picture": { "width": 1920, "height": 1080, "fps": 23.976, "codec": "h264" },
+      "fileSize": 4210000000
     }
   ],
   "download": null,
@@ -232,6 +234,7 @@ and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files
   `failed` (`error` says why). With `ready`, `error` says why it broke off while it played.
   `uploaded` marks files sent by a browser. `fetched` is the percent of a site's video that
   the app has downloaded, 100 once it is whole and `null` for everything else.
+  `picture` and `fileSize` (bytes) are `null` as long as they are not known.
 - `download`: a video that is being fetched, otherwise `null`: `percent` (or `null`) and
   `waiting`, which says that opening still waits for it.
 - `live` of an output: It plays a live stream.

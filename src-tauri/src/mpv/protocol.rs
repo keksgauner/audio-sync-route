@@ -43,9 +43,15 @@ pub fn parse_message(line: &str) -> Result<Message> {
         }
         if name == "log-message" {
             let part = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default();
+            let text = worth_noting(part("text"));
             return Ok(Message::Log {
                 error: matches!(part("level"), "error" | "fatal"),
-                text: format!("{}: {}", part("prefix"), part("text").trim()),
+                // The log leaves out what is empty.
+                text: if text.is_empty() {
+                    String::new()
+                } else {
+                    format!("{}: {text}", part("prefix"))
+                },
             });
         }
         if name == "client-message" {
@@ -82,6 +88,21 @@ pub struct AudioTrack {
     pub title: Option<String>,
     pub codec: Option<String>,
     pub channels: Option<i64>,
+    /// Samples per second.
+    pub sample_rate: Option<i64>,
+    /// Bits per second, if the file tells.
+    pub bitrate: Option<i64>,
+}
+
+/// The picture of a source, as far as its file tells.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PictureFormat {
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+    /// Frames per second.
+    pub fps: Option<f64>,
+    pub codec: Option<String>,
 }
 
 fn text(track: &Value, key: &str) -> Option<String> {
@@ -107,6 +128,8 @@ pub fn parse_audio_tracks(track_list: &Value) -> Vec<AudioTrack> {
                 title: text(t, "title"),
                 codec: text(t, "codec"),
                 channels: t.get("demux-channel-count").and_then(Value::as_i64),
+                sample_rate: t.get("demux-samplerate").and_then(Value::as_i64),
+                bitrate: t.get("demux-bitrate").and_then(Value::as_i64),
             })
         })
         .collect()
@@ -114,12 +137,42 @@ pub fn parse_audio_tracks(track_list: &Value) -> Vec<AudioTrack> {
 
 /// Whether `track-list` holds a real video track. Cover art does not count.
 pub fn has_video(track_list: &Value) -> bool {
+    video_track(track_list).is_some()
+}
+
+fn video_track(track_list: &Value) -> Option<&Value> {
     let flag = |t: &Value, key: &str| t.get(key).and_then(Value::as_bool).unwrap_or(false);
-    track_list.as_array().is_some_and(|tracks| {
-        tracks
-            .iter()
-            .any(|t| is_type(t, "video") && !flag(t, "albumart") && !flag(t, "image"))
+    track_list
+        .as_array()?
+        .iter()
+        .find(|t| is_type(t, "video") && !flag(t, "albumart") && !flag(t, "image"))
+}
+
+/// What `track-list` tells about the picture.
+pub fn picture_format(track_list: &Value) -> Option<PictureFormat> {
+    let track = video_track(track_list)?;
+    Some(PictureFormat {
+        width: track.get("demux-w").and_then(Value::as_i64),
+        height: track.get("demux-h").and_then(Value::as_i64),
+        fps: track.get("demux-fps").and_then(Value::as_f64),
+        codec: text(track, "codec"),
     })
+}
+
+/// What of a message is worth a line in the log. The decoders inside mpv ask
+/// for a newer FFmpeg and for samples of the file where they skip something;
+/// nobody can act on that here. Late SEI is extra data beside the picture,
+/// which plays all the same.
+fn worth_noting(text: &str) -> &str {
+    let text = text.trim();
+    if text.contains("Late SEI is not implemented")
+        || text.contains("If you want to help, upload a sample")
+    {
+        return "";
+    }
+    text.split(" Update your FFmpeg version")
+        .next()
+        .unwrap_or(text)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -278,6 +331,29 @@ mod tests {
     }
 
     #[test]
+    fn calls_for_a_newer_ffmpeg_stay_out_of_the_log() {
+        let noted = |text: &str| {
+            let line = json!({"event": "log-message", "prefix": "ffmpeg/video", "level": "warn", "text": text});
+            match parse_message(&line.to_string()).unwrap() {
+                Message::Log { text, .. } => text,
+                other => panic!("{other:?}"),
+            }
+        };
+        let call = "is not implemented. Update your FFmpeg version to the newest one from Git. If the problem still occurs, it means that your file has a feature which has not been implemented.";
+        assert_eq!(noted(&format!("h264: Late SEI {call}")), "");
+        assert_eq!(
+            noted(
+                "h264: If you want to help, upload a sample of this file to https://streams.videolan.org/upload/"
+            ),
+            ""
+        );
+        assert_eq!(
+            noted(&format!("hevc: Field coding {call}")),
+            "ffmpeg/video: hevc: Field coding is not implemented."
+        );
+    }
+
+    #[test]
     fn a_list_that_leads_on_to_its_first_entry_is_no_failure() {
         assert_eq!(
             parse_message(r#"{"event":"end-file","reason":"redirect","playlist_entry_id":1}"#)
@@ -300,7 +376,7 @@ mod tests {
 
     fn film() -> Value {
         json!([
-            {"id": 1, "type": "video", "codec": "h264"},
+            {"id": 1, "type": "video", "codec": "h264", "demux-w": 1920, "demux-h": 1080, "demux-fps": 25.0},
             {"id": 1, "type": "audio", "lang": "deu", "title": "Deutsch", "codec": "aac", "demux-channel-count": 2},
             {"id": 2, "type": "audio", "lang": "eng", "codec": "ac3", "demux-channel-count": 6},
             {"id": 1, "type": "sub", "lang": "deu"}
@@ -326,6 +402,10 @@ mod tests {
             {"id": 1, "type": "audio"}
         ]);
         assert!(!has_video(&song));
+        assert_eq!(picture_format(&song), None);
+        let picture = picture_format(&film()).unwrap();
+        assert_eq!((picture.width, picture.height), (Some(1920), Some(1080)));
+        assert_eq!(picture.fps, Some(25.0));
         assert!(!has_video(&Value::Null));
     }
 

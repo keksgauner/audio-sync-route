@@ -28,7 +28,7 @@ use crate::log;
 use crate::mpv::process::{Mpv, fetched_args, locate_binary, runtime_dir, stream_args};
 use crate::mpv::protocol::{
     AUTO_DEVICE, AudioTrack, NO_DEVICE, OutputDevice, has_video, mpv_device, parse_audio_tracks,
-    parse_devices,
+    parse_devices, picture_format,
 };
 use crate::pool::{Contents, Look, Pool, PoolItem};
 use crate::setup::{OutputSetup, Setup};
@@ -670,7 +670,14 @@ fn read_contents(mpv: &mut Mpv, duration: f64, video: Option<&Arc<Download>>) ->
             .get("metadata")?
             .and_then(|metadata| metadata.as_object().cloned())
             .is_some_and(|metadata| metadata.keys().any(|key| is_radio_header(key)));
+    let file_size = if video.is_none() && !live {
+        mpv.get("file-size")?.and_then(|size| size.as_u64())
+    } else {
+        None
+    };
     Ok(Contents {
+        picture: picture_format(&track_list),
+        file_size,
         tracks,
         duration,
         live,

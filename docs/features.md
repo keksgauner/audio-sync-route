@@ -28,8 +28,9 @@ Files and addresses gather in the pool above the outputs, each once, with its au
 With more than one entry a search field shows only those whose name, address or tracks
 contain every word typed. The line at the lower edge of an entry shows how far a site's video
 is downloaded; it turns green once all of it is there.
-"More" at an entry folds out cutting, deleting and an "i" with what is known of it: address or
-file, length, picture, tracks and download.
+Below an entry are its buttons: the bin, an "i" that opens a window with what is known of it
+(address or file, length, size, bit rate, resolution, frame rate, tracks and download), the
+scissors, and "+" for the queue.
 
 - "Add" brings in files and addresses; files can also be dragged from the file manager
   into the window.
@@ -39,10 +40,11 @@ file, length, picture, tracks and download.
 - The red bin to the right of that list takes off what it plays; the pool keeps it. Without
   a source on the main output nothing plays.
 - The numbers on a track show which outputs play it.
-- "Delete" under "More" removes an entry, also from the outputs that play it; it is yellow while one
+- The bin removes an entry, also from the outputs that play it; it is yellow while one
   does. The file itself stays, unless it was uploaded.
 - What did not open, or broke off while streaming or downloading, says why and has a round
-  arrow that loads it again. Outputs that play it go on where they were.
+  arrow that loads it again; the bin takes the place of "+" there. An uploaded file then
+  only has the bin and the "i". Outputs that play it go on where they were.
 - From a browser files of that device are uploaded with "Files" or by dragging them into
   the window, if the settings allow it and up to the size set there. If that fails, "Upload again" sends them once more.
 
@@ -51,6 +53,8 @@ file, length, picture, tracks and download.
 What plays next stands in the queue, a box to the right of the pool. At its top is what the
 main output plays right now.
 
+- Drag an entry of the pool, or one of its tracks, to its place in the queue; a line shows
+  where it goes. The whole entry is queued either way.
 - "+" at an entry of the pool puts it at the end of the queue; an entry may come twice.
   The arrows move it, "×" takes it out.
 - The button at the top of the queue goes on to the next title at once.
@@ -60,7 +64,7 @@ main output plays right now.
   have its turn.
 - An address of a playlist at a video site asks how many videos to take, at most 200.
   They go into the pool and into the queue, in the list's order.
-- "Cut" under "More" at an entry of the pool opens a window with its waveform. Drag the
+- The scissors at an entry of the pool open a window with its waveform. Drag the
   handles to where it begins and ends, move them with the arrow keys (finer with Shift), or type "From"
   and "To" as `1:23.5` or in seconds. "+" and "−" zoom. Play starts there, and at the end the
   next title follows.

@@ -262,7 +262,7 @@
             <span id="queue-now-name" class="pool-name"></span>
             <span id="queue-now-time" class="pool-time"></span>
           </div>
-          <p id="queue-empty" class="hint" data-i18n="queueEmpty">Mit „+“ am Eintrag im Pool kommt etwas hierher und spielt der Reihe nach.</p>
+          <p id="queue-empty" class="hint" data-i18n="queueEmpty">Einträge aus dem Pool hierher ziehen oder dort „+“ drücken. Sie spielen der Reihe nach.</p>
           <ol id="queue-list" class="queue-list" aria-labelledby="queue-title"></ol>
         </section>
         </div>
@@ -689,6 +689,17 @@
         </div>
       </form>
     </dialog>
+
+    <!-- What is known of an entry of the pool; `src/info-dialog.ts` fills it. -->
+    <dialog id="info-dialog" class="info-dialog" aria-labelledby="info-title">
+      <h2 id="info-title" data-i18n="poolInfo">Informationen</h2>
+      <p class="info-name"></p>
+      <div class="info-body"></div>
+      <div class="dialog-actions">
+        <button class="info-close primary" type="button" data-i18n="close">Schließen</button>
+      </div>
+    </dialog>
+    <template id="bin-icon"><svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.9 12.5h9.2L17.5 7M10.2 10.5v5.8M13.8 10.5v5.8" /></svg></template>
 
     <!-- Cuts an entry of the pool; `src/cut-dialog.ts` draws the band. -->
     <dialog id="cut-dialog" class="cut-dialog" aria-labelledby="cut-title">

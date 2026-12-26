@@ -3,6 +3,27 @@
 Changes per version, from the user's point of view. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.4] - 2026-12-26
+
+### Added
+
+- Entries of the pool can be dragged into the queue, to any place in it.
+- The "i" at an entry of the pool tells more: resolution, frame rate, video format, size, bit
+  rate, and sample rate and bit rate of each audio track.
+
+### Changed
+
+- The buttons of an entry in the pool are always in view, in a bar below it: the bin and "i"
+  at the left, the scissors in the middle, "+" at the right. "More" is gone.
+- The "i" opens a window instead of pushing the list down.
+- At an entry that failed the bin takes the place of "+", and cutting is not offered. An
+  uploaded file that failed has only the bin and the "i".
+
+### Fixed
+
+- The log no longer fills with calls to update FFmpeg and to send in samples. FFmpeg is part
+  of mpv, and what those lines are about does not disturb playback.
+
 ## [2.0.3] - 2026-12-26
 
 ### Added

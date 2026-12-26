@@ -123,6 +123,40 @@ function titleRepeatsLanguage(title: string, lang: string | null): boolean {
   return ['de', 'en', tag].some((locale) => nameIn(locale, tag)?.toLowerCase() === wanted);
 }
 
+function decimal(value: number, digits: number): string {
+  return new Intl.NumberFormat(locale(), { maximumFractionDigits: digits }).format(value);
+}
+
+/** A file's size: "734 MB", "1.4 GB". */
+export function sizeLabel(bytes: number): string {
+  if (bytes >= 1e9) return `${decimal(bytes / 1e9, 1)} GB`;
+  return bytes >= 1e6 ? `${decimal(bytes / 1e6, bytes < 1e7 ? 1 : 0)} MB` : `${decimal(bytes / 1e3, 0)} kB`;
+}
+
+/** Bits per second: "128 kbit/s", "5.2 Mbit/s". */
+export function bitrateLabel(bits: number): string {
+  return bits >= 1e6 ? `${decimal(bits / 1e6, 1)} Mbit/s` : `${decimal(bits / 1e3, 0)} kbit/s`;
+}
+
+const CODEC_NAMES: Record<string, string> = { h264: 'H.264', hevc: 'H.265 (HEVC)', mpeg2video: 'MPEG-2', mpeg4: 'MPEG-4' };
+
+export function videoCodecLabel(codec: string): string {
+  return CODEC_NAMES[codec] ?? codec.toUpperCase();
+}
+
+/** "23.976", "25": as many digits as frame rates are told with. */
+export function fpsLabel(fps: number): string {
+  return decimal(fps, 3);
+}
+
+/** What is known of a track beyond its label: "48 kHz · 128 kbit/s". */
+export function trackQuality(track: AudioTrack): string {
+  const parts: string[] = [];
+  if (track.sampleRate !== null && track.sampleRate > 0) parts.push(`${decimal(track.sampleRate / 1000, 1)} kHz`);
+  if (track.bitrate !== null && track.bitrate > 0) parts.push(bitrateLabel(track.bitrate));
+  return parts.join(' · ');
+}
+
 /** Label of an audio track for the track select. `index` is its position in the list. */
 export function trackLabel(track: AudioTrack, index: number): string {
   const language = languageName(track.lang);

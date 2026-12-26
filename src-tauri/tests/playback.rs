@@ -1217,6 +1217,13 @@ fn outputs_play_tracks_from_the_pool() {
     let item = &state.pool[0];
     assert_eq!((item.status, item.tracks.len()), (PoolStatus::Ready, 2));
     assert!(item.has_video && item.duration.is_some_and(|d| (d - 30.0).abs() < 0.5));
+    let picture = item.picture.as_ref().unwrap();
+    assert!(picture.width > Some(0) && picture.height > Some(0) && picture.fps > Some(0.0));
+    assert!(item.tracks.iter().all(|track| track.sample_rate > Some(0)));
+    assert_eq!(
+        item.file_size,
+        std::fs::metadata(&film).ok().map(|m| m.len())
+    );
     assert_eq!(state.pool[1].status, PoolStatus::Failed);
     assert!(state.slots.iter().all(|slot| slot.path.is_none()));
 
@@ -1332,6 +1339,7 @@ fn a_video_of_a_site_opens_while_the_picture_is_switched_off() {
     assert!(state.playing && state.position > 1.0, "{}", state.position);
     let state = wait_for(&player, STREAM_PATIENCE, |s| s.pool[0].fetched == Some(100));
     assert_eq!(state.pool[0].fetched, Some(100));
+    assert!(state.pool[0].file_size > Some(0) && state.pool[0].picture.is_some());
     drop(player);
     let _ = std::fs::remove_dir_all(dir);
 }

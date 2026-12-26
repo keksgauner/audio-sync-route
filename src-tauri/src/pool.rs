@@ -21,7 +21,7 @@ use crate::error::{AppError, Result};
 use crate::files::is_media;
 use crate::lang::Lang;
 use crate::log;
-use crate::mpv::protocol::AudioTrack;
+use crate::mpv::protocol::{AudioTrack, PictureFormat};
 use crate::source::Source;
 
 /// More entries than this are refused.
@@ -66,6 +66,10 @@ pub struct PoolItem {
     /// Percent of the video the app has fetched, 100 once it is whole; `None`
     /// for what is not fetched.
     pub fetched: Option<u8>,
+    /// Size of the picture and the like, as far as the file tells.
+    pub picture: Option<PictureFormat>,
+    /// Bytes of the file, or of the video the app fetches.
+    pub file_size: Option<u64>,
     /// Where playing begins and ends, in seconds, if the entry is cut.
     pub clip_start: Option<f64>,
     pub clip_end: Option<f64>,
@@ -79,6 +83,9 @@ pub struct Contents {
     /// It has no end; `duration` is only what mpv had of it when it was opened.
     pub live: bool,
     pub has_video: bool,
+    pub picture: Option<PictureFormat>,
+    /// Bytes, for what is not fetched.
+    pub file_size: Option<u64>,
     /// The video behind an address. Held here, it stays in the cache.
     pub video: Option<Arc<Download>>,
 }
@@ -157,6 +164,11 @@ impl Pool {
                         .map(|contents| contents.duration),
                     live: contents.is_some_and(|contents| contents.live),
                     has_video: contents.is_some_and(|contents| contents.has_video),
+                    picture: contents.and_then(|contents| contents.picture.clone()),
+                    file_size: contents.and_then(|contents| match &contents.video {
+                        Some(video) => video.size(),
+                        None => contents.file_size,
+                    }),
                     fetched: match &entry.source {
                         Source::Stream(url) => fetched(url),
                         Source::File(_) => None,
@@ -266,8 +278,18 @@ impl Pool {
     }
 
     /// An output has opened `source`, so all of it is known.
-    pub fn remember(&self, source: &Source, contents: Contents) {
+    pub fn remember(&self, source: &Source, mut contents: Contents) {
         let mut entries = lock(&self.0.entries);
+        // An output that only sounds leaves out the picture's file.
+        if contents.has_video
+            && contents.picture.is_none()
+            && let Some(Progress::Ready(before)) = entries
+                .iter()
+                .find(|entry| entry.source == *source)
+                .map(|entry| &entry.progress)
+        {
+            contents.picture.clone_from(&before.picture);
+        }
         let progress = Progress::Ready(contents);
         if let Some(entry) = entries.iter_mut().find(|entry| entry.source == *source) {
             entry.progress = progress;

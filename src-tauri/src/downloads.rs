@@ -229,6 +229,19 @@ impl Download {
         self.parts().all(|part| part.is_playable())
     }
 
+    /// How large all of it is, in bytes; before it is here as far as the site told.
+    pub fn size(&self) -> Option<u64> {
+        self.parts()
+            .map(|part| {
+                if part.is_whole() {
+                    Some(growing::length(&part.path))
+                } else {
+                    part.total.or(part.estimate)
+                }
+            })
+            .sum()
+    }
+
     /// Percent that is here, 100 once all of it is. `None` if the length is not known.
     fn arrived(&self) -> Option<u8> {
         if self.is_whole() {
