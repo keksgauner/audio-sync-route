@@ -45,7 +45,6 @@ const DELAY_KEY = 'audiosyncroute.listenDelay';
 const VOLUME_KEY = 'audiosyncroute.listenVolume';
 const MUTE_KEY = 'audiosyncroute.listenMute';
 const SINK_KEY = 'audiosyncroute.listenSink';
-const FOLD_KEY = 'audiosyncroute.listenFold';
 /**
  * A moment of silence. Playing it in the click that switches listening on
  * gives the element the right to play later, when the real sound is ready.
@@ -109,11 +108,7 @@ export function createListening(panel: HTMLElement, outputLabel: (index: number)
   const sinkSelect = required<HTMLSelectElement>(panel, '#listen-sink');
   const sinksButton = required<HTMLButtonElement>(panel, '#listen-sinks');
   const sinkNote = required<HTMLElement>(panel, '#listen-sink-note');
-  const fold = required<HTMLDetailsElement>(panel, '#listen-fold');
   const brief = required<HTMLElement>(panel, '#listen-brief');
-  // Open, unless it was shut by hand.
-  fold.open = stored(FOLD_KEY) !== 'shut';
-  fold.addEventListener('toggle', () => store(FOLD_KEY, fold.open ? 'open' : 'shut'));
   const sinkInfo = required<HTMLButtonElement>(panel, '#listen-sink-info');
   /** The reason why no output can be chosen is folded out. */
   let sinkInfoOpen = false;

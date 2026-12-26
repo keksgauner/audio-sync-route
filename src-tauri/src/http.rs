@@ -25,6 +25,7 @@ use crate::lang::Lang;
 use crate::log;
 use crate::login::{self, Gate, Login};
 use crate::player::Player;
+use crate::throttle::Throttled;
 use crate::tls::{FileError, Front, Identity, Source};
 
 pub const DEFAULT_PORT: u16 = 7420;
@@ -244,6 +245,8 @@ enum ApiError {
     UploadOff,
     /// Too many files are being sent at once, or the length is missing.
     UploadRefused,
+    /// Larger than the user allows, that many bytes.
+    UploadTooLarge(u64),
     App(AppError),
 }
 
@@ -606,6 +609,16 @@ fn error_response(error: ApiError, lang: Lang) -> ApiResponse {
             )
             .to_string(),
         ),
+        ApiError::UploadTooLarge(most) => {
+            let most = most / 1_000_000_000;
+            (
+                413,
+                match lang {
+                    Lang::De => format!("Die Datei ist zu groß. Erlaubt sind höchstens {most} GB."),
+                    Lang::En => format!("The file is too large. At most {most} GB are allowed."),
+                },
+            )
+        }
         ApiError::UploadRefused => (
             503,
             lang.pick(
@@ -776,7 +789,10 @@ fn store_file(request: &mut tiny_http::Request, player: &Player) -> ApiResult {
     let query = request.url().split_once('?').map_or("", |(_, query)| query);
     let name = query_value(query, "name").ok_or_else(|| missing("name"))?;
     let length = request.body_length().ok_or(ApiError::UploadRefused)?;
-    to_json(player.upload(&name, length as u64, request.as_reader())?)
+    if let Some(most) = state.max_upload.filter(|most| length as u64 > *most) {
+        return Err(ApiError::UploadTooLarge(most));
+    }
+    to_json(player.upload(&name, length as u64, &mut Throttled(request.as_reader()))?)
 }
 
 /// Sends an answer that is held in memory.
@@ -852,7 +868,7 @@ fn serve(
             respond(request, answer);
             continue;
         };
-        send_file(request, answer.status, &answer.content_type, part);
+        send_file(request, answer.status, &answer.content_type, part, true);
     }
 }
 
@@ -885,11 +901,13 @@ impl Drop for FileSend {
 
 /// Sends a part of a file on a thread of its own: the browser takes it as it
 /// plays, which can last as long as the film, and must not hold up a worker.
+/// `limited`: it leaves this computer, so the user's limit holds.
 pub(crate) fn send_file(
     request: tiny_http::Request,
     status: u16,
     content_type: &str,
     part: FilePart,
+    limited: bool,
 ) {
     let range = if status == 206 {
         format!(
@@ -925,15 +943,15 @@ pub(crate) fn send_file(
         let _ = request.respond(Response::empty(StatusCode(500)));
         return;
     };
-    let response = Response::new(
-        StatusCode(status),
-        headers,
-        part.content.read_from(part.start).take(part.length),
-        Some(length),
-        None,
-    )
-    // Always with its length: a browser wants to know how much is coming.
-    .with_chunked_threshold(usize::MAX);
+    let content = part.content.read_from(part.start).take(part.length);
+    let content: Box<dyn Read + Send> = if limited {
+        Box::new(Throttled(content))
+    } else {
+        Box::new(content)
+    };
+    let response = Response::new(StatusCode(status), headers, content, Some(length), None)
+        // Always with its length: a browser wants to know how much is coming.
+        .with_chunked_threshold(usize::MAX);
     let sent = thread::Builder::new()
         .name("remote-file".to_string())
         .spawn(move || {
@@ -1408,6 +1426,16 @@ mod tests {
             sound.len() as u64
         );
         assert_eq!(player.state().pool[0].file_name, "Ton 1.mp3");
+        // Turned away by its size alone, before any of it is taken.
+        player.set_max_upload(1).unwrap();
+        let mut stream = std::net::TcpStream::connect(endpoint.socket()).unwrap();
+        std::io::Write::write_all(&mut stream, b"POST /api/pool/upload?name=b.mp3 HTTP/1.1\r\nHost: x\r\nOrigin: http://x\r\nContent-Length: 1000000001\r\n\r\n")
+            .unwrap();
+        let mut status = [0; 12];
+        stream.read_exact(&mut status).unwrap();
+        assert_eq!(&status, b"HTTP/1.1 413");
+        assert!(!dir.join("b.mp3").exists());
+        drop(stream);
         remote.set_enabled(false);
         std::fs::remove_dir_all(dir).unwrap();
     }

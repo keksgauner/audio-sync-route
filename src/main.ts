@@ -2,6 +2,8 @@
 // reports and sends every change to the backend.
 
 import { setUpTheme } from './theme.ts';
+import { saidInPicture, sayInPicture, showConnection } from './connection.ts';
+import { createSyncGraph } from './sync-graph.ts';
 import { addressChoices, parsePort, reachHint } from './remote.ts';
 import * as backend from './backend.ts';
 import type { SlotIndex } from './backend.ts';
@@ -36,7 +38,7 @@ import { linkPictureWindows, MAX_PICTURE_WINDOWS } from './picture-link.ts';
 import { toolNewsText, updateTexts } from './updates.ts';
 import { createListening } from './listening.ts';
 import { createLogView } from './log-view.ts';
-import { createPool, currentChoice, parseChoice, poolChoices, type DropTarget, type PoolPick } from './pool.ts';
+import { createPool, currentChoice, parseChoice, poolChoices, poolMatches, type DropTarget, type PoolPick } from './pool.ts';
 import { createCutDialog } from './cut-dialog.ts';
 import { createStreamDialog } from './stream-dialog.ts';
 import {
@@ -120,6 +122,8 @@ let sourceNotice: string | null = null;
 let picking = false;
 /** What is being loaded right now, as shown to the user; null while nothing is. */
 let progress: string | null = null;
+/** Whether a playlist is being read; that is told beside the pool, where its videos go. */
+let readingPlaylist = false;
 /** An output is being added or removed right now. */
 let changingSlots = false;
 /** Commands that were sent but not answered yet. */
@@ -127,16 +131,19 @@ let pendingCommands = 0;
 /** Counts commands, so a poll that overlapped with one can be recognised. */
 let commandEpoch = 0;
 
+const syncGraph = createSyncGraph($('#sync-panel'), $('#sync-list'), $<HTMLSelectElement>('#sync-view'));
+
 function setState(next: PlayerState): void {
   state = next;
   stateAt = performance.now();
+  syncGraph.add(next, stateAt);
   // The app has one language for all; this page follows it.
   if (isLanguage(next.language) && next.language !== getLanguage()) applyLanguage(next.language);
 }
 
 /** Sources cannot be opened, changed or removed while something of the kind is going on. */
 function sourcesBusy(): boolean {
-  return picking || progress !== null || changingSlots;
+  return picking || progress !== null || readingPlaylist || changingSlots;
 }
 
 // ---- Small DOM helpers that only touch the DOM when something changed ----
@@ -252,7 +259,14 @@ function releasePointer(el: HTMLElement, pointerId: number): void {
 
 const banner = $('#banner');
 const connectionBadge = $('#connection');
-const connectionSince = $('#connection-since');
+const pictureConnection = $('#picture-connection');
+const connectionInPicture = $<HTMLInputElement>('#connection-in-picture');
+$('#connection-setting').hidden = backend.isDesktop;
+connectionInPicture.checked = saidInPicture();
+connectionInPicture.addEventListener('change', () => {
+  sayInPicture(connectionInPicture.checked);
+  renderConnection();
+});
 const settingsToggle = $<HTMLButtonElement>('#settings-toggle');
 const settingsBack = $<HTMLButtonElement>('#settings-back');
 const playbackView = $('#view-playback');
@@ -291,7 +305,7 @@ const allowControlInput = $<HTMLInputElement>('#allow-control');
 const allowUploadInput = $<HTMLInputElement>('#allow-upload');
 const poolPanel = $('#pool-panel');
 const poolEmpty = $('#pool-empty');
-const poolUploadButton = $<HTMLButtonElement>('#pool-upload');
+const maxUploadSelect = $<HTMLSelectElement>('#max-upload');
 const uploadFiles = $<HTMLInputElement>('#pool-upload-files');
 const uploadBox = $('#upload');
 const uploadFailed = $('#upload-failed');
@@ -783,7 +797,7 @@ function askPlaylistCount(found: number): Promise<number | null> {
 /** The videos to take of the playlist at `address`; empty if it is none, null if cancelled. */
 async function playlistOf(address: string): Promise<string[] | null> {
   if (!PLAYLIST_ADDRESS.test(address) || STREAM_LIST.test(address)) return [];
-  progress = t('playlistReading');
+  readingPlaylist = true;
   render();
   let entries: string[] = [];
   try {
@@ -791,7 +805,7 @@ async function playlistOf(address: string): Promise<string[] | null> {
   } catch {
     // Opened as a single address, which says what is wrong with it.
   } finally {
-    progress = null;
+    readingPlaylist = false;
     render();
   }
   if (entries.length < 2) return [];
@@ -839,14 +853,23 @@ let upload: { name: string; percent: number; abort: AbortController } | null = n
 let unsent: File[] = [];
 const uploadQueue: File[] = [];
 
+const gigabytes = (bytes: number): number => bytes / 1e9;
+
 function mayUpload(): boolean {
   return !backend.isDesktop && state?.allowUpload === true && controlling();
 }
 
 /** Sends files one after the other; more can be added meanwhile. */
 async function uploadAll(files: Iterable<File>): Promise<void> {
-  uploadQueue.push(...files);
+  // Told before anything is sent: the app would only turn it away.
+  const most = state?.maxUpload ?? Infinity;
+  for (const file of files) {
+    if (file.size <= most) uploadQueue.push(file);
+    else reportError(new Error(t('uploadTooLarge', { name: file.name, size: gigabytes(most) })));
+  }
+  render();
   if (upload !== null) return;
+  const before = new Set(state?.pool.map((item) => item.id));
   for (let file = uploadQueue.shift(); file !== undefined; file = uploadQueue.shift()) {
     const current = { name: file.name, percent: 0, abort: new AbortController() };
     const sending = file;
@@ -872,11 +895,10 @@ async function uploadAll(files: Iterable<File>): Promise<void> {
   }
   upload = null;
   render();
+  // As with files at the computer: with nothing loaded yet they go onto the outputs at once.
+  const arrived = state?.pool.filter((item) => item.uploaded && !before.has(item.id)) ?? [];
+  if (state?.slots.every((slot) => slot.path === null)) void openSources(arrived.map((item) => item.path));
 }
-poolUploadButton.addEventListener('click', () => {
-  openMenu.open = false;
-  uploadFiles.click();
-});
 uploadFiles.addEventListener('change', () => {
   const files = [...(uploadFiles.files ?? [])];
   // So that the same file can be chosen again.
@@ -903,11 +925,33 @@ function renderUpload(): void {
   setText(uploadText, t('uploading', { name: upload.name, percent: upload.percent }));
 }
 
+const poolFilter = $('#pool-filter');
+const poolSearch = $<HTMLInputElement>('#pool-search');
+const poolFound = $('#pool-found');
+poolSearch.addEventListener('input', () => {
+  if (state !== null) renderPool(state);
+});
+poolSearch.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || poolSearch.value === '') return;
+  event.preventDefault();
+  poolSearch.value = '';
+  if (state !== null) renderPool(state);
+});
+
 function renderPool(current: PlayerState): void {
   poolEmpty.hidden = current.pool.length > 0;
-  poolUploadButton.hidden = backend.isDesktop || !current.allowUpload;
+  // A browser cannot look into the computer: its files are those of its own device.
+  openFilesButton.hidden = !backend.isDesktop && !current.allowUpload;
+  setText($('#ways-info'), t(backend.isDesktop ? 'waysDesktop' : 'waysBrowser'));
+  setText($('#ways-limit'), backend.isDesktop || !current.allowUpload || current.maxUpload === null ? '' : t('uploadLimit', { size: gigabytes(current.maxUpload) }));
   renderUpload();
-  pool.render(current.pool, current.slots, getLanguage());
+  // With a single entry there is nothing to search; what was typed then does not count.
+  const searchable = current.pool.length > 1;
+  const text = searchable ? poolSearch.value.trim() : '';
+  const found = poolMatches(current.pool, text);
+  poolFilter.hidden = !searchable;
+  setText(poolFound, text === '' ? '' : t('poolFound', { found: found.length, all: current.pool.length }));
+  pool.render(found, current.slots, getLanguage());
   renderQueue(current);
 }
 
@@ -1748,10 +1792,11 @@ function syncSlotViews(count: number): void {
 
 // ---- Rendering ----
 
-/** Says in the header that the app cannot be reached, and for how long. */
+/** Says that the app cannot be reached, and for how long. */
 function renderConnection(): void {
-  connectionBadge.hidden = !connectionLost;
-  if (connectionLost) setText(connectionSince, t('connectionLostSince', { time: formatTime((Date.now() - lastContact) / 1000) }));
+  const since = connectionLost ? lastContact : null;
+  showConnection(connectionBadge, since);
+  showConnection(pictureConnection, saidInPicture() ? since : null);
 }
 // Of its own, because a poll without an answer can take a while.
 window.setInterval(renderConnection, 1000);
@@ -1888,7 +1933,8 @@ function renderSlot(view: SlotView, slot: SlotState, current: PlayerState, force
     const value = startInputValue(shownStartMs(view, slot));
     if (view.startInput.value !== value) view.startInput.value = value;
   }
-  setText(view.driftText, t('drift', { value: slot.driftMs === null ? '–' : formatMs(slot.driftMs) }));
+  // As in the graph: plus is later than it should be.
+  setText(view.driftText, t('drift', { value: slot.driftMs === null ? '–' : formatMs(-slot.driftMs) }));
 }
 
 // ---- Waveforms in the clips ----
@@ -2120,6 +2166,13 @@ function renderTransport(current: PlayerState): void {
     ? t('timeLive', { time: formatTime(shown) })
     : t('timeOf', { time: formatTime(shown), total: formatTime(duration) });
   setAttr(positionInput, 'aria-valuetext', spoken);
+  for (const slider of [positionInput, generalVolume]) showShare(slider);
+}
+
+/** Colours the part of a slider before its thumb. */
+function showShare(slider: HTMLInputElement): void {
+  const max = Number(slider.max);
+  slider.style.setProperty('--share', `${max > 0 ? (slider.valueAsNumber / max) * 100 : 0}%`);
 }
 
 let remoteUrlSignature = '';
@@ -2205,10 +2258,11 @@ function renderTools(): void {
   const busy = fetching !== null;
   const noMpv = tools !== null && tools.mpv.version === null;
   mpvMissing.hidden = !noMpv;
+  // On Windows no package manager is spoken of.
+  const packaged = !navigator.userAgent.includes('Windows');
   if (noMpv) {
-    const fetchable = tools?.mpv.fetchable === true;
     const origin = tools?.mpv.origin;
-    setText(mpvMissing, t(origin === 'app' ? 'mpvMissingFetch' : origin === 'pc' && !fetchable ? 'mpvMissingInstall' : 'mpvMissingChoose'));
+    setText(mpvMissing, t(origin === 'app' ? 'mpvMissingFetch' : origin === 'pc' && packaged ? 'mpvMissingInstall' : 'mpvMissingChoose'));
   }
   ytdlpMissing.hidden = !(tools !== null && tools.ytdlp.version === null);
   for (const [name, select, fetchButton, ownButton, removeButton] of [
@@ -2228,8 +2282,6 @@ function renderTools(): void {
     select.disabled = busy || tool === undefined;
     fetchButton.disabled = ownButton.disabled = removeButton.disabled = busy;
   }
-  // On Windows no package manager is spoken of.
-  const packaged = tools?.mpv.fetchable === false;
   setText(mpvNews, toolNewsText(toolsNews?.mpv, toolsLooking, packaged && tools?.mpv.origin === 'pc' ? 'package' : tools?.mpv.origin === 'app' ? 'build' : 'app'));
   setText(ytdlpNews, toolNewsText(toolsNews?.ytdlp, toolsLooking, packaged && tools?.ytdlp.origin === 'pc' ? 'package' : 'app'));
   mpvNews.classList.toggle('news', !toolsLooking && toolsNews?.mpv?.newer === true);
@@ -2562,7 +2614,9 @@ function renderSource(current: PlayerState | null): void {
   renderDownload(current);
   pictureBox.classList.toggle('detached', tilesInside || browserView === 'unplayable' || browserView === 'fetching' || browserView === 'failed');
   const forBrowser = !backend.isDesktop && pictureSource(current) !== null;
-  detachButton.hidden = backend.isDesktop ? !pictureEmbedded || pictureBox.hidden : !inBrowserWindow && !(canDetachInBrowser && (forBrowser || noPicture));
+  // Hidden with the picture it would let the eye slip away from under the pointer.
+  detachButton.disabled = backend.isDesktop && pictureBox.hidden;
+  detachButton.hidden = backend.isDesktop ? !pictureEmbedded : !inBrowserWindow && !(canDetachInBrowser && (forBrowser || noPicture));
   // In the window the eye is the setting itself, in a browser it is this device's own choice.
   const hidden = backend.isDesktop ? current?.showVideo === false : pictureHidden;
   hidePictureButton.hidden = backend.isDesktop ? !pictureEmbedded || current === null : !(forBrowser || noPicture) || inBrowserWindow;
@@ -2596,6 +2650,7 @@ function renderSource(current: PlayerState | null): void {
   allowPictureInput.disabled = current === null;
   allowUploadInput.disabled = current === null;
   if (current !== null && !allowUploadPending) allowUploadInput.checked = current.allowUpload;
+  if (current !== null) renderMaxUpload(current);
   allowControlInput.disabled = current === null;
   if (current !== null && !allowControlPending) allowControlInput.checked = current.allowControl;
   if (current !== null && !allowPicturePending) allowPictureInput.checked = current.allowPicture;
@@ -2603,6 +2658,8 @@ function renderSource(current: PlayerState | null): void {
   languageInput.disabled = current === null;
   if (current !== null && !languagePending && languageInput.value !== current.language) languageInput.value = current.language;
   sourceBusy.hidden = progress === null;
+  $('#pool-spinner').hidden = !readingPlaylist;
+  setText($('#pool-busy'), readingPlaylist ? t('playlistReading') : '');
   setAttr(picturePanel, 'aria-busy', String(progress !== null));
   if (current === null) return;
 
@@ -2634,6 +2691,7 @@ function render(force = false): void {
 
   // Hidden lanes have no width to measure; they are laid out when they show again.
   if (shownView === 'playback') renderTimeline(current);
+  syncGraph.render(current, outputLabel);
   renderTransport(current);
   renderChoices(current, force);
   renderPool(current);
@@ -2798,6 +2856,27 @@ allowUploadInput.addEventListener('change', () => {
   });
 });
 
+let maxUploadPending = false;
+maxUploadSelect.addEventListener('change', () => {
+  maxUploadPending = true;
+  void run(() => backend.setMaxUpload(Number(maxUploadSelect.value))).finally(() => {
+    maxUploadPending = false;
+    render();
+  });
+});
+
+function renderMaxUpload(current: PlayerState): void {
+  maxUploadSelect.disabled = !current.allowUpload;
+  if (maxUploadPending) return;
+  const chosen = current.maxUpload === null ? 0 : gigabytes(current.maxUpload);
+  const signature = `${getLanguage()} ${chosen}`;
+  if (maxUploadSelect.dataset.shown === signature) return;
+  maxUploadSelect.dataset.shown = signature;
+  const sizes = [...new Set([1, 2, 5, 10, 25, 50, chosen])].filter((size) => size > 0).sort((a, b) => a - b);
+  maxUploadSelect.replaceChildren(...sizes.map((size) => new Option(`${size} GB`, String(size))), new Option(t('maxUploadAny'), '0'));
+  maxUploadSelect.value = String(chosen);
+}
+
 /** As `showVideoPending`, for the permission to steer from the browser. */
 let allowControlPending = false;
 allowControlInput.addEventListener('change', () => {
@@ -2888,13 +2967,18 @@ function followPicture(): void {
   requestAnimationFrame(followPicture);
 }
 
-// One film, every output plays one of its audio tracks.
+// One film, every output plays one of its audio tracks. Only at the computer, where it lies.
+openFilmButton.hidden = !backend.isDesktop;
 openFilmButton.addEventListener('click', () => {
   void ask(backend.pickFile).then((path) => openSources(path === null ? null : [path]));
 });
 
 // Files and addresses go into the pool, in the order of their names or as entered.
 openFilesButton.addEventListener('click', () => {
+  if (!backend.isDesktop) {
+    uploadFiles.click();
+    return;
+  }
   void ask(backend.pickFiles).then((paths) => addSources(paths === null ? null : sortByFileName(paths)));
 });
 openStreamButton.addEventListener('click', () => {
@@ -3020,6 +3104,7 @@ if (backend.isDesktop) {
   const runtime = $<HTMLSelectElement>('#ytdlp-runtime');
   const scripts = $<HTMLInputElement>('#ytdlp-scripts');
   const kept = $<HTMLSelectElement>('#kept-videos');
+  const transfer = $<HTMLSelectElement>('#transfer-limit');
   const showOptions = (options: ToolOptions): void => {
     for (const browser of options.browsers) {
       if ([...cookies.options].some((option) => option.value === browser)) continue;
@@ -3032,15 +3117,18 @@ if (backend.isDesktop) {
     const counts = [...new Set([0, 5, 10, 25, 50, options.keptVideos])].sort((a, b) => a - b);
     kept.replaceChildren(...counts.map((count) => new Option(count === 0 ? t('keptNone') : t('keptCount', { count }), String(count))));
     kept.value = String(options.keptVideos);
+    const rates = [...new Set([0, 5, 10, 25, 50, 100, options.transferLimit])].sort((a, b) => a - b);
+    transfer.replaceChildren(...rates.map((rate) => new Option(rate === 0 ? t('transferUnlimited') : t('transferUpTo', { rate }), String(rate))));
+    transfer.value = String(options.transferLimit);
     mpvArgs.value = options.mpvArgs;
   };
   void backend.getToolOptions().then(showOptions).catch(reportError);
-  for (const field of [cookies, ytdlpArgs, mpvArgs, runtime, scripts, kept]) {
+  for (const field of [cookies, ytdlpArgs, mpvArgs, runtime, scripts, kept, transfer]) {
     field.addEventListener('change', () => {
       const errorBox = toolErrors[field === mpvArgs ? 'mpv' : 'ytdlp'];
       setText(errorBox, '');
       backend
-        .setToolOptions({ ytdlpCookies: cookies.value, ytdlpRuntime: runtime.value, ytdlpScripts: scripts.checked, keptVideos: Number(kept.value), ytdlpArgs: ytdlpArgs.value.trim(), mpvArgs: mpvArgs.value.trim(), browsers: [] })
+        .setToolOptions({ ytdlpCookies: cookies.value, ytdlpRuntime: runtime.value, ytdlpScripts: scripts.checked, keptVideos: Number(kept.value), transferLimit: Number(transfer.value), ytdlpArgs: ytdlpArgs.value.trim(), mpvArgs: mpvArgs.value.trim(), browsers: [] })
         .then(showOptions)
         .catch((error: unknown) => setText(errorBox, errorMessage(error)));
     });
@@ -3214,7 +3302,7 @@ settingsToggle.addEventListener('click', () => showView(shownView === 'settings'
 settingsBack.addEventListener('click', () => showView('playback'));
 
 // What a setting does is told only when asked: its "i" folds the description out and in.
-for (const button of settingsView.querySelectorAll<HTMLButtonElement>('.info')) {
+for (const button of document.querySelectorAll<HTMLButtonElement>('#view-settings .info, .ways-foot .info')) {
   const text = $(`#${button.getAttribute('aria-controls')}`);
   button.addEventListener('click', () => {
     text.hidden = !text.hidden;
@@ -3240,12 +3328,14 @@ skipAheadButton.addEventListener('click', () => void run(() => backend.skip(SKIP
 const sendGeneralVolume = throttle((value: number) => void run(() => backend.setGeneralVolume(value)), VOLUME_SEND_MS);
 generalVolume.addEventListener('input', () => {
   setText(generalVolumeOut, `${generalVolume.valueAsNumber} %`);
+  showShare(generalVolume);
   sendGeneralVolume(generalVolume.valueAsNumber);
 });
 
 positionInput.addEventListener('input', () => {
   // Preview the target time while dragging; the seek itself waits for `change`.
   if (!state) return;
+  showShare(positionInput);
   setText(timeText, timeReadout(positionInput.valueAsNumber, totalDuration(state), state.live));
   placePlayhead(state);
 });

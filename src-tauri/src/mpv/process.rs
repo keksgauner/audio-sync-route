@@ -210,6 +210,7 @@ impl Mpv {
             command.env_remove("WAYLAND_DISPLAY");
         }
         reach_this_machine(&mut command);
+        crate::tools::keep_quiet(&mut command, binary);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;

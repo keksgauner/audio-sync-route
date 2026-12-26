@@ -32,6 +32,18 @@ export function poolChoices(items: readonly PoolItem[], label: (track: AudioTrac
     .flatMap((item) => item.tracks.map((track, index) => ({ value: `${item.id}:${track.id}`, label: `${item.fileName} · ${label(track, index)}` })));
 }
 
+/**
+ * The entries in which every word of `text` occurs: in the name, the file's
+ * place or address, or a track. Upper and lower case count the same.
+ */
+export function poolMatches(items: readonly PoolItem[], text: string): PoolItem[] {
+  const words = text.toLowerCase().split(/\s+/).filter((word) => word !== '');
+  return items.filter((item) => {
+    const all = [item.fileName, item.path, ...item.tracks.map(trackLabel)].join('\n').toLowerCase();
+    return words.every((word) => all.includes(word));
+  });
+}
+
 /** The choice that stands for what an output plays, or an empty text. */
 export function currentChoice(items: readonly PoolItem[], slot: SlotState): string {
   const item = items.find((entry) => entry.path === slot.path && entry.status === 'ready');
@@ -138,6 +150,9 @@ export function createPool(list: HTMLUListElement, actions: PoolActions): PoolVi
     { capture: true },
   );
 
+  /** Entries whose error is shown whole. */
+  const opened = new Set<number>();
+
   function badges(outputs: number[]): HTMLElement[] {
     return outputs.map((index) => {
       const badge = document.createElement('span');
@@ -224,7 +239,15 @@ export function createPool(list: HTMLUListElement, actions: PoolActions): PoolVi
     remove.addEventListener('click', () => actions.remove(item.id));
     head.append(remove);
     li.append(head);
-    if (item.error !== null) li.append(messageLine('span', 'error-text', item.error, actions.openProtected));
+    if (item.error !== null) {
+      const line = messageLine('span', `error-text${opened.has(item.id) ? ' open' : ''}`, item.error, actions.openProtected);
+      line.title = item.error;
+      line.addEventListener('click', () => {
+        if (line.classList.toggle('open')) opened.add(item.id);
+        else opened.delete(item.id);
+      });
+      li.append(line);
+    }
     if (item.tracks.length > 0) {
       const tracks = document.createElement('div');
       tracks.className = 'pool-tracks';

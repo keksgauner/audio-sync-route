@@ -1,8 +1,8 @@
 //! The programs the app relies on: whether mpv and yt-dlp are there, and
 //! fetching yt-dlp for the user.
 //!
-//! Neither comes with the app. mpv plays everything: on Linux it is a package
-//! of the system, on Windows the app fetches it. yt-dlp is optional: mpv uses
+//! Neither comes with the app. mpv plays everything: it is a package of the
+//! system, or the app fetches it. yt-dlp is optional: mpv uses
 //! it for pages of video sites. Sites change often, so the app can fetch the
 //! current one into its data folder. For each program the user chooses which
 //! one runs: the fetched one, a file of their own or the one on the computer.
@@ -23,9 +23,13 @@ use crate::mpv::process::{locate_binary, locate_ytdl};
 const RELEASE: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
 /// The file of that release that lists the checksums of all others.
 const SUMS: &str = "SHA2-256SUMS";
-/// Where the builds of mpv for Windows are published, as GitHub tells it.
-const MPV_RELEASE: &str =
-    "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest";
+/// The project at GitHub that builds mpv for this system: a plain program for
+/// Windows, an AppImage that brings all it needs for Linux.
+const MPV_PROJECT: &str = if cfg!(windows) {
+    "shinchiro/mpv-winbuild-cmake"
+} else {
+    "pkgforge-dev/mpv-AppImage"
+};
 /// A download far larger than today's is not what was asked for.
 const MAX_BYTES: u64 = 200 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -84,8 +88,7 @@ pub struct Tool {
     pub origin: Origin,
     /// The user's own file, if one was chosen.
     pub file: Option<PathBuf>,
-    /// The app can fetch one for this kind of computer; mpv only on Windows,
-    /// elsewhere it is a package of the system.
+    /// The app can fetch one for this kind of computer.
     pub fetchable: bool,
 }
 
@@ -109,7 +112,23 @@ fn release_file() -> Option<&'static str> {
 
 /// Where the app keeps the mpv it fetched, inside its data folder `dir`.
 pub fn fetched_mpv(dir: &Path) -> PathBuf {
-    dir.join("mpv.exe")
+    dir.join(if cfg!(windows) { "mpv.exe" } else { "mpv" })
+}
+
+/// Where the fetched mpv keeps what it caches, next to it.
+fn mpv_cache(dir: &Path) -> PathBuf {
+    dir.join("mpv-cache")
+}
+
+/// Keeps an mpv that is an AppImage from asking the user things: whether it
+/// may update itself, and whether it may install yt-dlp. The app sees to both.
+pub(crate) fn keep_quiet(command: &mut Command, mpv: &Path) {
+    command.env("DISABLE_AUTO_UPDATES", "1");
+    if let Some(cache) = mpv.parent().map(mpv_cache)
+        && cache.is_dir()
+    {
+        command.env("XDG_CACHE_HOME", cache);
+    }
 }
 
 /// The file `name` in the folders of the PATH.
@@ -194,7 +213,7 @@ fn is_newer(installed: &str, latest: &str, count: usize) -> bool {
 fn tag_in(address: &str) -> Option<String> {
     let (_, tag) = address.rsplit_once("/releases/tag/")?;
     let tag = tag.trim_start_matches('v');
-    (!tag.is_empty() && !tag.contains('/')).then(|| tag.to_string())
+    (!tag.is_empty() && !tag.contains('/')).then(|| tag.replace("%40", "@"))
 }
 
 /// The newest release of a project at GitHub. Asks for the page, which leads
@@ -202,6 +221,13 @@ fn tag_in(address: &str) -> Option<String> {
 fn latest_tag(project: &str) -> Result<String> {
     let answer = get(&format!("https://github.com/{project}/releases/latest"))?;
     tag_in(answer.get_url()).ok_or(AppError::BadDownload)
+}
+
+/// A build's tag as it is shown: `0.42.0@2026-12-11_1797008334` names the
+/// version and its day, the rest only tells builds of one day apart.
+fn shown_build(tag: &str) -> String {
+    let tag = tag.split('_').next().unwrap_or(tag);
+    tag.replace('@', ", ")
 }
 
 /// Where the app notes which build of mpv it fetched: mpv itself only names
@@ -222,19 +248,20 @@ pub fn check(dir: Option<&Path>, tools: &Tools) -> Result<News> {
         }
         None => None,
     };
-    let mpv = match (&tools.mpv.version, mpv_build()) {
-        (None, _) => None,
-        // The builds for Windows are named after their day.
-        (Some(_), Some(_)) if tools.mpv.origin == Origin::App => {
-            let latest = latest_tag("shinchiro/mpv-winbuild-cmake")?;
+    let mpv = match &tools.mpv.version {
+        None => None,
+        // Builds are told apart by their tag: one version is built many times.
+        Some(_) if tools.mpv.origin == Origin::App => {
+            let latest = latest_tag(MPV_PROJECT)?;
             let fetched = dir.and_then(|dir| fs::read_to_string(mpv_note(dir)).ok());
             Some(ToolNews {
-                newer: fetched.as_deref().map(str::trim) != Some(latest.as_str()),
-                latest,
+                newer: fetched.map(|tag| tag.trim().trim_start_matches('v').to_string())
+                    != Some(latest.clone()),
+                latest: shown_build(&latest),
             })
         }
-        (Some(_), Some(_)) => None,
-        (Some(installed), None) => {
+        Some(_) if cfg!(windows) => None,
+        Some(installed) => {
             let latest = latest_tag("mpv-player/mpv")?;
             Some(ToolNews {
                 newer: is_newer(installed, &latest, 3),
@@ -245,11 +272,11 @@ pub fn check(dir: Option<&Path>, tools: &Tools) -> Result<News> {
     Ok(News { mpv, ytdlp })
 }
 
-/// The part of the computer's kind in the names of mpv's builds for Windows.
+/// The part of the computer's kind in the names of mpv's builds.
 fn mpv_build() -> Option<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("windows", "x86_64") => Some("x86_64"),
-        ("windows", "aarch64") => Some("aarch64"),
+        ("windows" | "linux", "x86_64") => Some("x86_64"),
+        ("windows" | "linux", "aarch64") => Some("aarch64"),
         _ => None,
     }
 }
@@ -262,17 +289,24 @@ struct Asset {
 }
 
 /// Picks the plain build of mpv for `build` (`x86_64` or `aarch64`) from
-/// what GitHub tells about a release: `mpv-x86_64-20261210-git-….7z`, not
-/// the ones for developers or for newer processors only.
-fn mpv_asset(release: &str, build: &str) -> Option<Asset> {
+/// what GitHub tells about a release. For Windows that is
+/// `mpv-x86_64-20261210-git-….7z`, not the ones for developers or for newer
+/// processors only; for Linux `mpv-v0.42.0-anylinux-x86_64.AppImage`.
+fn mpv_asset(release: &str, build: &str, windows: bool) -> Option<Asset> {
     let release: serde_json::Value = serde_json::from_str(release).ok()?;
     let start = format!("mpv-{build}-");
+    let appimage = format!("-anylinux-{build}.AppImage");
     release.get("assets")?.as_array()?.iter().find_map(|asset| {
         let name = asset.get("name")?.as_str()?;
-        let dated = name
-            .strip_prefix(&start)
-            .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
-        if !dated || !name.ends_with(".7z") {
+        let wanted = if windows {
+            name.ends_with(".7z")
+                && name
+                    .strip_prefix(&start)
+                    .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+        } else {
+            name.starts_with("mpv-v") && name.ends_with(&appimage)
+        };
+        if !wanted {
             return None;
         }
         let url = asset.get("browser_download_url")?.as_str()?;
@@ -326,6 +360,7 @@ pub(crate) fn version_of(program: &Path) -> Option<String> {
         .arg("--version")
         .stdin(Stdio::null())
         .stderr(Stdio::null());
+    keep_quiet(&mut command, program);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -399,13 +434,21 @@ pub fn fetch_ytdl(dir: &Path) -> Result<PathBuf> {
     let target = fetched_ytdl(dir);
     let partial = target.with_extension("part");
     download(&format!("{RELEASE}/{name}"), &wanted, &partial)?;
+    make_runnable(&partial)?;
+    put_in_place(&partial, &target)?;
+    Ok(target)
+}
+
+/// Marks `file` as a program, which only Unix asks for.
+fn make_runnable(file: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&partial, fs::Permissions::from_mode(0o755)).map_err(failed)?;
+        fs::set_permissions(file, fs::Permissions::from_mode(0o755)).map_err(failed)?;
     }
-    put_in_place(&partial, &target)?;
-    Ok(target)
+    #[cfg(not(unix))]
+    let _ = file;
+    Ok(())
 }
 
 /// Renames a file. On Windows a virus scanner often holds a file that was
@@ -474,21 +517,29 @@ fn unpack_mpv(archive: &Path, to: &Path) -> Result<()> {
     fs::write(to, program).map_err(failed)
 }
 
-/// Fetches the newest mpv for Windows into the data folder `dir` and gives
-/// its place. Checked against the checksum GitHub lists for the download.
+/// Fetches the newest mpv into the data folder `dir` and gives its place. Checked against the checksum GitHub lists for the download.
 pub fn fetch_mpv(dir: &Path) -> Result<PathBuf> {
     let build = mpv_build().ok_or(AppError::NoDownload)?;
-    let release = get(MPV_RELEASE)?.into_string().map_err(failed)?;
-    let asset = mpv_asset(&release, build).ok_or(AppError::BadDownload)?;
+    let about = format!("https://api.github.com/repos/{MPV_PROJECT}/releases/latest");
+    let release = get(&about)?.into_string().map_err(failed)?;
+    let asset = mpv_asset(&release, build, cfg!(windows)).ok_or(AppError::BadDownload)?;
 
     fs::create_dir_all(dir).map_err(failed)?;
     let target = fetched_mpv(dir);
-    let archive = dir.join("mpv.7z.part");
     let partial = target.with_extension("part");
-    download(&asset.url, &asset.sum, &archive)?;
-    let unpacked = unpack_mpv(&archive, &partial);
-    let _ = fs::remove_file(&archive);
-    unpacked?;
+    if cfg!(windows) {
+        let archive = dir.join("mpv.7z.part");
+        download(&asset.url, &asset.sum, &archive)?;
+        let unpacked = unpack_mpv(&archive, &partial);
+        let _ = fs::remove_file(&archive);
+        unpacked?;
+    } else {
+        download(&asset.url, &asset.sum, &partial)?;
+        make_runnable(&partial)?;
+        // With this file there it does not offer to install yt-dlp.
+        fs::create_dir_all(mpv_cache(dir)).map_err(failed)?;
+        fs::write(mpv_cache(dir).join(".no-ytdlp-mpv"), "").map_err(failed)?;
+    }
     put_in_place(&partial, &target)?;
     // Without it the next look takes this build for an old one, no more.
     let tag = serde_json::from_str::<serde_json::Value>(&release)
@@ -518,6 +569,7 @@ pub fn remove_mpv(dir: &Path) -> Result<()> {
         Ok(()) => {}
     }
     let _ = fs::remove_file(mpv_note(dir));
+    let _ = fs::remove_dir_all(mpv_cache(dir));
     Ok(())
 }
 
@@ -568,6 +620,11 @@ mod tests {
         assert_eq!(tag_in(page), Some("2026.12.12".to_string()));
         let page = "https://github.com/mpv-player/mpv/releases/tag/v0.42.0";
         assert_eq!(tag_in(page), Some("0.42.0".to_string()));
+        let page = "https://github.com/x/y/releases/tag/v0.42.0%402026-12-11_1797008334";
+        let tag = tag_in(page).unwrap();
+        assert_eq!(tag, "0.42.0@2026-12-11_1797008334");
+        assert_eq!(shown_build(&tag), "0.42.0, 2026-12-11");
+        assert_eq!(shown_build("20261210"), "20261210");
         // No release at all leads to the list.
         assert_eq!(tag_in("https://github.com/x/y/releases"), None);
         assert_eq!(tag_in("https://github.com/x/y/releases/tag/"), None);
@@ -580,8 +637,18 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(fetched_mpv(&dir), "x").unwrap();
         fs::write(mpv_note(&dir), "20261210").unwrap();
+        fs::create_dir_all(mpv_cache(&dir)).unwrap();
+        // An AppImage there is told not to ask the user anything.
+        let mut command = Command::new(fetched_mpv(&dir));
+        keep_quiet(&mut command, &fetched_mpv(&dir));
+        let set: Vec<_> = command
+            .get_envs()
+            .filter_map(|(name, _)| name.to_str())
+            .collect();
+        assert_eq!(set, ["DISABLE_AUTO_UPDATES", "XDG_CACHE_HOME"]);
         remove_mpv(&dir).unwrap();
         assert!(!fetched_mpv(&dir).exists() && !mpv_note(&dir).exists());
+        assert!(!mpv_cache(&dir).exists());
         // Nothing there is no failure.
         remove_mpv(&dir).unwrap();
         fs::remove_dir_all(dir).unwrap();
@@ -711,17 +778,26 @@ mod tests {
             asset("mpv-x86_64-20261210-git-af.7z"),
             asset("mpv-aarch64-20261210-git-af.7z"),
         );
-        let picked = mpv_asset(&release, "x86_64").unwrap();
+        let picked = mpv_asset(&release, "x86_64", true).unwrap();
         assert!(picked.url.ends_with("/mpv-x86_64-20261210-git-af.7z"));
         assert_eq!(picked.sum, sum);
         assert!(
-            mpv_asset(&release, "aarch64")
+            mpv_asset(&release, "aarch64", true)
                 .unwrap()
                 .url
                 .ends_with("/mpv-aarch64-20261210-git-af.7z")
         );
-        assert_eq!(mpv_asset(&release, "i686"), None);
-        assert_eq!(mpv_asset("{}", "x86_64"), None);
+        assert_eq!(mpv_asset(&release, "i686", true), None);
+        assert_eq!(mpv_asset("{}", "x86_64", true), None);
+        assert_eq!(mpv_asset(&release, "x86_64", false), None);
+        let release = format!(
+            r#"{{"assets":[{},{},{}]}}"#,
+            asset("mpv-v0.42.0-anylinux-aarch64.AppImage"),
+            asset("mpv-v0.42.0-anylinux-x86_64.AppImage.zsync"),
+            asset("mpv-v0.42.0-anylinux-x86_64.AppImage"),
+        );
+        let picked = mpv_asset(&release, "x86_64", false).unwrap();
+        assert!(picked.url.ends_with("-x86_64.AppImage"));
     }
 
     /// Needs the network and fetches some 35 MB: run by hand.
@@ -730,8 +806,9 @@ mod tests {
     fn mpv_for_windows_is_fetched_and_unpacked() {
         let dir = std::env::temp_dir().join(format!("audio-sync-route-mpv-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let release = get(MPV_RELEASE).unwrap().into_string().unwrap();
-        let asset = mpv_asset(&release, "x86_64").unwrap();
+        let about = "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest";
+        let release = get(about).unwrap().into_string().unwrap();
+        let asset = mpv_asset(&release, "x86_64", true).unwrap();
         let archive = dir.join("mpv.7z");
         download(&asset.url, &asset.sum, &archive).unwrap();
         let program = dir.join("mpv.exe");
@@ -740,6 +817,19 @@ mod tests {
         // Every Windows program starts with these two letters.
         assert_eq!(&bytes[..2], b"MZ");
         assert!(bytes.len() > 10 * 1024 * 1024);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Needs the network and fetches some 31 MB: run by hand.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "downloads mpv for Linux and starts it"]
+    fn mpv_for_linux_is_fetched_and_starts() {
+        let dir =
+            std::env::temp_dir().join(format!("audio-sync-route-mpv-linux-{}", std::process::id()));
+        let fetched = fetch_mpv(&dir).unwrap();
+        assert!(version_of(&fetched).is_some());
+        remove_mpv(&dir).unwrap();
         fs::remove_dir_all(dir).unwrap();
     }
 

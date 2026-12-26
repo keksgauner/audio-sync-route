@@ -47,6 +47,8 @@ pub struct Settings {
     pub allow_control: bool,
     /// Whether browsers on the remote control may send files to this machine.
     pub allow_upload: bool,
+    /// The largest file they may send, in GB; 0 for any size.
+    pub max_upload: u32,
     /// Whether the app asks at its start if a newer version is out.
     pub check_updates: bool,
     /// Whether it is also offered previews, which are not finished yet.
@@ -61,6 +63,8 @@ pub struct Settings {
     pub ytdlp_scripts: bool,
     /// How many fetched videos are kept that nothing uses any more.
     pub kept_videos: usize,
+    /// The most Mbit/s downloads and browsers may take; 0 for no limit.
+    pub transfer_limit: u32,
     /// Further arguments for every start of yt-dlp.
     pub ytdlp_args: String,
     /// Further arguments for every start of mpv.
@@ -89,6 +93,7 @@ impl Default for Settings {
             allow_picture: true,
             allow_control: true,
             allow_upload: true,
+            max_upload: 10,
             check_updates: true,
             preview_updates: false,
             programs: crate::tools::Programs::default(),
@@ -97,6 +102,7 @@ impl Default for Settings {
             // What it fetches is run: only if the user wants that.
             ytdlp_scripts: false,
             kept_videos: crate::downloads::DEFAULT_KEPT,
+            transfer_limit: 0,
             ytdlp_args: String::new(),
             mpv_args: String::new(),
         }

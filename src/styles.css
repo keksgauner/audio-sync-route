@@ -185,9 +185,13 @@ main {
   flex-wrap: wrap;
 }
 
-/* Shown in the header while the app cannot be reached. */
+/* While the app cannot be reached: at the top left of the window, over everything on the page. */
 .connection {
-  flex: none;
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 45;
+  pointer-events: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -200,6 +204,15 @@ main {
   font-weight: 600;
   white-space: nowrap;
 }
+.connection[hidden] { display: none; }
+/* It takes the place of the app's name. */
+.connection:not([hidden]) ~ header h1 { visibility: hidden; }
+/* Beside the button that leads back from the settings. */
+.connection:has(~ header #settings-back:not([hidden])) { left: 74px; }
+/* In the picture it holds back, so that the film can still be watched. */
+.connection.in-picture { position: absolute; z-index: 2; border-color: transparent; background: rgb(20 23 29 / 0.7); color: #ff9b8f; }
+/* Without a film in the box its words stand there, and the page says it already. */
+.picture:has(> .picture-video[hidden]) > .in-picture { display: none; }
 .connection-since { font-variant-numeric: tabular-nums; }
 
 /* ---- The three ways to open something, and what is loaded ---- */
@@ -257,7 +270,10 @@ summary.menu-button:hover { border-color: var(--accent); }
 summary.menu-button::-webkit-details-marker { display: none; }
 summary.menu-button::before { content: none; display: none; }
 summary.menu-button[aria-disabled="true"] { opacity: 0.55; cursor: default; }
-.ways-note { margin: 4px 12px 6px; }
+.ways-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 2px 8px 4px 12px; }
+.ways-foot > .hint { flex: 1; margin: 0; }
+.ways-note[hidden] { display: none; }
+.ways > .ways-note { margin: 4px 12px 6px; }
 .way-button.danger .icon { color: var(--danger, #e5484d); }
 .way-button.danger.confirm { color: var(--danger, #e5484d); }
 /* The three ways drop down below the button, one under the other. */
@@ -327,14 +343,14 @@ summary.menu-button[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 .picture-controls .icon-button { width: 40px; height: 40px; }
 .picture-controls button:hover:not(:disabled) { background: rgb(255 255 255 / 0.14); }
 .picture-controls .take { border-color: #3a4150; background: #2b303a; }
-.picture-controls svg text { font: 700 8px system-ui, sans-serif; fill: currentColor; stroke: none; }
-.picture-controls input[type="range"] { appearance: none; height: 18px; margin: 0; padding: 0; background: none; cursor: pointer; }
-.picture-controls input[type="range"]:disabled { cursor: default; }
-.picture-controls input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, #5b8cff var(--share, 0%), rgb(255 255 255 / 0.28) var(--share, 0%)); }
-.picture-controls input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, #5b8cff var(--share, 0%), rgb(255 255 255 / 0.28) var(--share, 0%)); }
-.picture-controls input[type="range"]::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: #fff; }
-.picture-controls input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff; }
-.picture-controls input[type="range"]:disabled::-webkit-slider-thumb { visibility: hidden; }
+:is(.picture-controls, .transport) svg text { font: 700 8px system-ui, sans-serif; fill: currentColor; stroke: none; }
+:is(.picture-controls, .transport) input[type="range"] { appearance: none; height: 18px; margin: 0; padding: 0; background: none; cursor: pointer; }
+:is(.picture-controls, .transport) input[type="range"]:disabled { cursor: default; }
+:is(.picture-controls, .transport) input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--range, #5b8cff) var(--share, 0%), var(--range-rest, rgb(255 255 255 / 0.28)) var(--share, 0%)); }
+:is(.picture-controls, .transport) input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--range, #5b8cff) var(--share, 0%), var(--range-rest, rgb(255 255 255 / 0.28)) var(--share, 0%)); }
+:is(.picture-controls, .transport) input[type="range"]::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--range-thumb, #fff); }
+:is(.picture-controls, .transport) input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--range-thumb, #fff); }
+:is(.picture-controls, .transport) input[type="range"]:disabled::-webkit-slider-thumb { visibility: hidden; }
 .picture-controls .position { flex: 1 0 100%; min-width: 0; }
 .picture-controls .volume { width: 90px; min-width: 40px; }
 .picture-controls .time { margin-left: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
@@ -405,16 +421,20 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 .download progress { flex: 1 1 8em; accent-color: var(--accent); }
 
 /* The pool: one block per file or address, its tracks as chips to drag. */
-.pool { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.pool { display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .pool.drop { outline: 2px dashed var(--accent); outline-offset: -4px; }
 .pool-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.pool-bar h2 { margin-right: auto; }
+.pool-busy { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 0.87rem; }
 .pool-bar button { padding: 3px 10px; font-size: 0.87rem; }
 /* The menu's own buttons keep their size; the one that opens it is as small as its neighbours. */
 .pool-bar .way-button { padding: 8px 12px; font-size: inherit; }
 .pool-bar .open-button { min-height: 32px; padding: 3px 10px; gap: 5px; font-size: 0.87rem; }
 .pool > .hint { margin: 0; }
-.pool-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 8px; max-height: 16rem; overflow-y: auto; }
+.pool-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); grid-auto-rows: max-content; gap: 8px; max-height: 16rem; overflow-y: auto; }
+.pool-filter { display: flex; align-items: center; gap: 10px; }
+.pool-filter[hidden] { display: none; }
+.pool-filter input { flex: 0 1 20rem; min-width: 0; }
+.pool-filter .hint { flex: none; margin: 0; }
 .pool-list:empty { display: none; }
 /* The queue is a box of its own to the right of the pool, like the list beside a video. */
 .pool-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(21rem, 36%)); gap: 12px; }
@@ -429,7 +449,7 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 .queue-now.playing .queue-now-label { color: var(--accent); font-weight: 600; }
 .queue-list { margin: 0; padding: 0; display: grid; align-content: start; gap: 4px; max-height: 16rem; overflow-y: auto; }
 .queue-list { counter-reset: place; list-style: none; }
-.queue-item { min-width: 0; display: flex; align-items: center; gap: 4px; counter-increment: place; }
+.queue-item { min-width: 0; min-height: 40px; box-sizing: border-box; padding: 4px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); display: flex; align-items: center; gap: 4px; counter-increment: place; }
 .queue-item::before { content: counter(place) '.'; flex: none; min-width: 1.4em; color: var(--muted); }
 .queue-item .pool-name { flex: 1 1 0; min-width: 0; }
 .queue-item .pool-time { margin: 0 4px; }
@@ -437,9 +457,12 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 /* Yellow: an output plays it, and removing takes it away there too. */
 .pool-remove.used { border-color: var(--warn, #d9a400); color: var(--warn, #b58900); background: color-mix(in srgb, var(--warn, #d9a400) 14%, transparent); }
 .pool-queue { flex: none; width: 26px; height: 26px; padding: 0; line-height: 1; }
-.pool-item { min-width: 0; display: grid; align-content: start; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); font-size: 0.87rem; }
+.pool-item { min-width: 0; min-height: 72px; box-sizing: border-box; display: grid; align-content: start; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); font-size: 0.87rem; }
 .pool-retry { border-color: var(--alert); color: var(--alert); }
 .pool-item.failed { border-color: var(--alert); }
+/* One line, so that the boxes stay alike; a click shows all of it. */
+.pool-item .error-text { cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pool-item .error-text.open, .pool-item .error-text:has(button) { white-space: normal; overflow-wrap: anywhere; }
 .pool-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .pool-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .pool-time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -878,10 +901,12 @@ summary:hover::before { border-color: var(--accent); }
 .setting .hint { margin: 0; }
 .setting-row { display: flex; align-items: center; gap: 10px; }
 .setting-choice { flex-wrap: wrap; }
-.setting-choice > label { min-width: 11rem; }
-.setting-choice > select { min-width: 11rem; }
+.setting { --label: 15rem; --field: 17rem; }
+/* Every field begins in the same column and is as wide as the others. */
+.setting-choice > label, .tool-option > label, .tool-actions > label { flex: 0 0 var(--label); }
+.setting-choice > select, .tool-option > select, .tool-option > input[type="text"], .tool-actions > select { flex: 0 1 var(--field); width: var(--field); min-width: 0; }
 .tool-option { flex-wrap: wrap; }
-.tool-option input[type="text"] { flex: 1 1 14rem; min-width: 0; font-family: var(--mono, monospace); }
+.tool-option input[type="text"] { font-family: var(--mono, monospace); }
 /* The "i" that folds out what a setting does. */
 .info { flex: none; width: 24px; height: 24px; padding: 0; border-radius: 50%; color: var(--muted); font-size: 0.85rem; font-weight: 700; line-height: 1; }
 .info[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
@@ -896,12 +921,14 @@ summary:hover::before { border-color: var(--accent); }
 .files label { color: var(--muted); }
 .files input { padding: 6px 12px; min-width: 0; }
 .files button[type="submit"] { grid-column: 2 / -1; justify-self: start; }
-#certificate { margin: 6px 0 4px 28px; }
+#certificate { margin: 6px 0 4px; }
+.setting .endpoint > label:first-child { flex: 0 0 var(--label); color: inherit; }
+.setting .endpoint > select { flex: 0 1 var(--field); width: var(--field); min-width: 0; }
 /* A program or the app itself: what is installed, and in the line below what can be done about it. */
 .tool { justify-self: stretch; display: grid; gap: 8px; }
 .tool ~ .tool { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--border); }
 .tool-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.tool-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tool-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 /* Nothing to do, as with a program from the package manager. */
 .tool-actions:not(:has(> :not([hidden]))) { display: none; }
 .tool-news { color: var(--muted); }
@@ -1000,6 +1027,36 @@ input[type="checkbox"] { accent-color: var(--accent); width: 1.1em; height: 1.1e
   padding: 0;
 }
 
+/* ---- How far the outputs are apart ---- */
+
+.sync { display: grid; gap: 8px; }
+.sync-bar { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+.sync-bar select { margin-left: auto; }
+.sync-legend { display: flex; gap: 4px 14px; flex-wrap: wrap; color: var(--muted); font-size: 0.87rem; }
+.sync-legend > ::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--tone); }
+.sync [data-tone="good"] { --tone: var(--ok); }
+.sync [data-tone="early"] { --tone: var(--accent); }
+.sync [data-tone="late"] { --tone: var(--alert); }
+.sync-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sync-row { min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); font-size: 0.87rem; }
+.sync-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.sync-status { flex: none; margin-left: auto; color: var(--tone, var(--muted)); font-variant-numeric: tabular-nums; }
+.sync-canvas { display: block; width: 100%; }
+/* One flat line for each output: its name before it, its words behind it. */
+[data-view="line"] { gap: 0; }
+[data-view="line"] .sync-row { display: grid; grid-template-columns: 9rem minmax(0, 1fr) 11rem; gap: 12px; padding: 4px 10px; border: 0; background: none; }
+[data-view="line"] .sync-head { display: contents; }
+[data-view="line"] .sync-head > .badge { grid-area: 1 / 1; }
+[data-view="line"] .sync-head > .pool-name { grid-area: 1 / 1; margin-left: 30px; line-height: 26px; }
+[data-view="line"] .sync-status { grid-area: 1 / 3; line-height: 26px; }
+[data-view="line"] .sync-canvas { grid-area: 1 / 2; }
+@media (max-width: 600px) {
+  .sync-bar select { width: 100%; }
+  [data-view="line"] .sync-row { grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; }
+  [data-view="line"] .sync-status { grid-area: 1 / 2; }
+  [data-view="line"] .sync-canvas { grid-area: 2 / 1 / 3 / 3; }
+}
+
 /* ---- Transport ---- */
 
 /* Stays at the lower edge of the window, however many outputs there are. */
@@ -1010,20 +1067,24 @@ input[type="checkbox"] { accent-color: var(--accent); width: 1.1em; height: 1.1e
   box-shadow: var(--shadow);
 }
 
-#play { width: 52px; }
+/* Built like the controls of the picture: the place in the film above, the buttons below. */
+.transport { --range: var(--accent); --range-rest: var(--border); --range-thumb: var(--accent); gap: 2px 4px; padding: 6px 14px 8px; }
+.transport .icon-button { width: 40px; height: 40px; min-height: 0; padding: 0; background: none; border-color: transparent; }
+.transport .icon-button:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 10%, transparent); }
+/* The picture's controls have both already. */
+main:has(.picture:not([hidden]) > #picture-controls:not([hidden])) .transport :is(#speed, .general-volume) { display: none; }
 #play .icon-pause, #play.playing .icon-play { display: none; }
 #play.playing .icon-pause { display: block; }
 
 
-#position { flex: 1 1 200px; min-width: 0; }
-.skip { padding: 6px 10px; min-height: 44px; white-space: nowrap; }
-.play-choices { display: inline-flex; align-items: center; gap: 6px; }
+#position { flex: 1 0 100%; min-width: 0; }
+.play-choices { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
 .play-choices select { width: auto; max-width: 9.5rem; }
 .general-volume { display: inline-flex; align-items: center; gap: 6px; }
 #general-volume { width: 110px; min-width: 0; }
 #general-volume-out { min-width: 5ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
-.time-box { display: inline-flex; align-items: center; gap: 8px; }
-#time { font-variant-numeric: tabular-nums; min-width: 13ch; text-align: right; }
+.time-box { margin-left: 8px; display: inline-flex; align-items: center; gap: 8px; }
+#time { font-variant-numeric: tabular-nums; }
 /* What is live only says so. */
 .tag.live:not([hidden]) + #time { display: none; }
 
@@ -1132,11 +1193,9 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   /* The menus take the width of the window; at their button they would reach past its edge. */
   .open-menu { position: static; }
   .ways { top: 100%; left: 8px; right: 8px; width: auto; }
+  .setting-choice > label, .tool-option > label, .tool-actions > label, .setting .endpoint > label:first-child { flex-basis: 100%; }
   .pool-bar { position: relative; }
   .pool-bar .ways { left: 0; right: 0; }
-  /* Little room: the lost connection takes the place of the app's name, and its sign and time say enough. */
-  header:has(.connection:not([hidden])) .app-name { display: none; }
-  .connection-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   main { padding: 12px 12px 24px; }
 
   button { padding: 9px 12px; }
@@ -1170,22 +1229,17 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   .more > summary { min-height: 36px; }
   .drift { line-height: 36px; }
 
-  /* Buttons and time in the first line, the position slider below. */
-  .transport { bottom: 6px; }
-  .transport #position { order: 3; flex-basis: 100%; }
-  .transport { gap: 8px; }
-  .transport .time-box { margin-left: auto; font-size: 0.9rem; }
-  .transport .general-volume { order: 4; flex: 1 1 100%; }
+  .transport { bottom: 6px; padding-inline: 8px; }
+  .transport .general-volume { flex: 1 1 100%; }
   #general-volume { flex: 1 1 0; }
-  .transport #time { min-width: 0; }
 }
 
 /* ---- Listening on the device that has the remote control open ---- */
-/* Folded shut until needed; the summary says in a word whether this device is linked. */
+/* Always in view; the sign at the right says whether this device is linked. */
 /* A column that may shrink: long texts inside must not widen the panel. */
-.listen[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.listen { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .listen-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.listen > summary { display: flex; align-items: center; gap: 8px; }
+.listen-head { display: flex; align-items: center; gap: 8px; }
 .listen-title { display: inline; margin: 0; font-size: 0.95rem; font-weight: 600; }
 .listen-brief { margin-left: auto; color: var(--muted); }
 /* One sign at a time: linked, connecting, not linked, or linked without sound. */

@@ -4,6 +4,7 @@
 
 import * as backend from './backend.ts';
 import { createBrowserPicture, pictureViewText } from './browser-picture.ts';
+import { saidInPicture, showConnection } from './connection.ts';
 import { controlTakenBefore, rememberControl } from './control.ts';
 import { isLanguage, setLanguage, t } from './i18n.ts';
 import { createIdlePicture } from './idle-picture.ts';
@@ -18,9 +19,20 @@ const video = document.querySelector<HTMLVideoElement>('#picture-video');
 const note = document.querySelector<HTMLElement>('#picture-note');
 const idleRoot = document.querySelector<HTMLElement>('#idle-picture');
 const bar = document.querySelector<HTMLElement>('#controls');
+const connection = document.querySelector<HTMLElement>('#connection');
 
-if (video !== null && note !== null && bar !== null && idleRoot !== null) {
+if (video !== null && note !== null && bar !== null && idleRoot !== null && connection !== null) {
   let state: PlayerState | null = null;
+  let lost = false;
+  let lastContact = Date.now();
+  const tellConnection = (): void => {
+    const words = connection.querySelector('.connection-text');
+    if (words !== null) words.textContent = t('connectionLost');
+    // Before anything was loaded the note in the middle says it.
+    showConnection(connection, lost && state !== null && saidInPicture() ? lastContact : null);
+  };
+  // Of its own, because a poll without an answer can take a while.
+  window.setInterval(tellConnection, 1000);
   let controlTaken = controlTakenBefore();
   /** Commands under way; answers of polls would briefly undo what they change. */
   let pending = 0;
@@ -70,6 +82,8 @@ if (video !== null && note !== null && bar !== null && idleRoot !== null) {
   const poll = async (): Promise<void> => {
     try {
       const next = await backend.getState();
+      lost = false;
+      lastContact = Date.now();
       if (pending === 0) {
         state = next;
         if (isLanguage(state.language)) {
@@ -79,9 +93,11 @@ if (video !== null && note !== null && bar !== null && idleRoot !== null) {
         render();
       }
     } catch (error) {
+      lost = true;
       if (state === null) note.textContent = error instanceof Error ? error.message : String(error);
       // Otherwise the picture stays and waits for the app.
     }
+    tellConnection();
     window.setTimeout(() => void poll(), POLL_MS);
   };
 

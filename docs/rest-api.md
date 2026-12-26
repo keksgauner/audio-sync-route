@@ -79,7 +79,7 @@ to the new one.
 | PUT | `/api/quality` | `{"maxHeight": 1440, "maxSound": 128}` | Either or both. `maxSound`: the most kbit/s the sound of videos fetched from now on may have, `null` for the best. `maxHeight`: the most lines the picture of a fetched video may have, `null` for the best there is. If one plays, the answer comes once the other picture has taken over; `DELETE /api/download` gives up. Not kept over a restart when set here |
 | POST | `/api/reset` | – | Back to how the app starts: nothing loaded, one output with its first settings, general volume 100. The app's settings stay |
 | POST | `/api/pool` | `{"sources": ["/film.mkv", "https://…"]}` | Add files and addresses to the pool; one that is there already is not added again |
-| POST | `/api/pool/upload?name=ton.mp3` | the file itself | Send a file into the pool. Needs `Content-Length`, and must be allowed on the computer (`allowUpload` in the state), otherwise 403 |
+| POST | `/api/pool/upload?name=ton.mp3` | the file itself | Send a file into the pool. Needs `Content-Length`, and must be allowed on the computer (`allowUpload` in the state), otherwise 403. Larger than `maxUpload` bytes: 413 |
 | DELETE | `/api/pool/{id}` | – | Remove an entry, also from the queue and from the outputs that play it. An uploaded file is deleted |
 | PATCH | `/api/pool/{id}` | `{"start": 10, "end": 95.5}` | Cut an entry: where it begins and ends, in seconds; a side left out or `null` is not cut. 422 if the end is not after the start |
 | POST | `/api/pool/{id}/retry` | – | Try an entry again that failed or broke off. Outputs that play it open it anew and go on where they were; the answer comes once they have. Nothing happens if it is fine |
@@ -189,6 +189,7 @@ and a half it is given up), `ready` (`/api/picture` has it) or `none`. For files
   "allowPicture": false,
   "allowControl": true,
   "allowUpload": false,
+  "maxUpload": 10000000000,
   "queue": [],
   "pool": [
     {

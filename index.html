@@ -9,17 +9,17 @@
     <script type="module" src="/src/main.ts" defer></script>
   </head>
   <body>
+    <!-- Stays at the top left of the window, wherever the page is scrolled to. -->
+    <span id="connection" class="connection" role="status" hidden>
+      <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M8.5 15.5a5 5 0 0 1 7 0M5 12a10 10 0 0 1 4.2-2.5M14 9.3a10 10 0 0 1 5 2.7M2 8.5a15 15 0 0 1 4.4-2.8M10.5 4.6A15 15 0 0 1 22 8.5M12 19.5h.01" /></svg>
+      <span class="connection-text" data-i18n="connectionLost">Keine Verbindung</span>
+      <span class="connection-since" aria-hidden="true"></span>
+    </span>
     <header>
       <button id="settings-back" class="icon-button" type="button" aria-label="Zurück" title="Zurück" data-i18n-label="back" data-i18n-title="back" hidden>
         <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5l-7 7 7 7M4.5 12H20" /></svg>
       </button>
       <h1><img class="logo" src="/logo.svg" alt="" width="28" height="28" /><span class="app-name">Video Audio Sync Route</span></h1>
-      <!-- In the header, so that nothing below moves when it comes and goes. -->
-      <span id="connection" class="connection" role="status" hidden>
-        <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M8.5 15.5a5 5 0 0 1 7 0M5 12a10 10 0 0 1 4.2-2.5M14 9.3a10 10 0 0 1 5 2.7M2 8.5a15 15 0 0 1 4.4-2.8M10.5 4.6A15 15 0 0 1 22 8.5M12 19.5h.01" /></svg>
-        <span class="connection-text" data-i18n="connectionLost">Keine Verbindung</span>
-        <span id="connection-since" class="connection-since" aria-hidden="true"></span>
-      </span>
       <div id="source-panel" class="source">
         <details id="setup-menu" class="open-menu">
           <summary id="setup-summary" class="icon-button menu-button" aria-disabled="true" aria-label="Ausgaben speichern, laden oder zurücksetzen" title="Ausgaben speichern, laden oder zurücksetzen" data-i18n-label="setupMenu" data-i18n-title="setupMenu">
@@ -72,13 +72,13 @@
 
       <div id="view-playback" class="view">
         <section id="listen-panel" class="panel" aria-labelledby="listen-title" hidden>
-          <details id="listen-fold" class="listen">
-          <summary><h2 id="listen-title" class="listen-title" data-i18n="listenTitle">Dieses Gerät koppeln</h2><span id="listen-brief" class="listen-brief" role="img" aria-label="Nicht gekoppelt" title="Nicht gekoppelt"><span class="link-sign" aria-hidden="true">
+          <div class="listen">
+          <div class="listen-head"><h2 id="listen-title" class="listen-title" data-i18n="listenTitle">Dieses Gerät koppeln</h2><span id="listen-brief" class="listen-brief" role="img" aria-label="Nicht gekoppelt" title="Nicht gekoppelt"><span class="link-sign" aria-hidden="true">
               <svg class="icon icon-small icon-line sign-linked" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3.1-3.1a4 4 0 0 0-5.7-5.7L12 6.3M14 10a4 4 0 0 0-5.7 0l-3.1 3.1a4 4 0 0 0 5.7 5.7l1.1-1.1" /></svg>
               <svg class="icon icon-small icon-line sign-off" viewBox="0 0 24 24"><path d="M15.7 14l3.1-3.1a4 4 0 0 0-5.7-5.7L12 6.3M8.3 10l-3.1 3.1a4 4 0 0 0 5.7 5.7l1.1-1.1M4 4l16 16" /></svg>
               <svg class="icon icon-small icon-line sign-problem" viewBox="0 0 24 24"><path d="M12 4L2.8 20h18.4zM12 10v4.5M12 17.4h.01" /></svg>
               <span class="spinner sign-connecting"></span>
-            </span></span></summary>
+            </span></span></div>
           <div class="listen-body">
           <!-- What is linked to what: the output, and where this device plays it. -->
           <div class="listen-row">
@@ -111,6 +111,9 @@
             </button>
           </div>
           <p id="listen-test-status" class="test-status" role="status"></p>
+          <!-- Seldom needed: for headphones that play late, such as Bluetooth ones. -->
+          <details class="more listen-more">
+            <summary><span data-i18n="more">Mehr</span></summary>
           <div class="th-start listen-delay">
             <label class="start-label" for="listen-delay" data-i18n="listenDelay">Verzögerung dieses Geräts</label>
             <input id="listen-delay" class="start-input" type="number" step="10" min="-5000" max="5000" value="0" inputmode="numeric" />
@@ -121,11 +124,12 @@
               <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 1 0 2.2-5.1M4.5 4.5v3.8h3.8" /></svg>
             </button>
           </div>
+          </details>
           <p id="listen-sink-note" class="hint" hidden></p>
           <p id="listen-status" class="listen-status" role="status"></p>
           <audio id="listen-audio" preload="auto"></audio>
           </div>
-          </details>
+          </div>
         </section>
 
         <!-- The preview: what the main output plays as its title, below it the film's picture. -->
@@ -155,6 +159,11 @@
             <!-- In the place of a picture that there is not: `src/idle-picture.ts` fills it. -->
             <div id="idle-picture" class="idle-picture" hidden></div>
             <!-- Over the picture in a browser, below it in the app: `src/picture-controls.ts` fills it. -->
+            <span id="picture-connection" class="connection in-picture" aria-hidden="true" hidden>
+              <svg class="icon icon-small icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M8.5 15.5a5 5 0 0 1 7 0M5 12a10 10 0 0 1 4.2-2.5M14 9.3a10 10 0 0 1 5 2.7M2 8.5a15 15 0 0 1 4.4-2.8M10.5 4.6A15 15 0 0 1 22 8.5M12 19.5h.01" /></svg>
+              <span class="connection-text" data-i18n="connectionLost">Keine Verbindung</span>
+              <span class="connection-since" aria-hidden="true"></span>
+            </span>
             <div id="picture-controls" class="picture-controls"></div>
             <!-- The picture windows that are open, and a tile to open one more. While the picture is in
                  the app, which covers this box, they stand below it. -->
@@ -175,6 +184,8 @@
         <section id="pool-panel" class="panel pool" aria-labelledby="pool-title">
           <div class="pool-bar">
             <h2 id="pool-title" class="listen-title" data-i18n="poolTitle">Pool</h2>
+            <span id="pool-spinner" class="spinner" aria-hidden="true" hidden></span>
+            <span id="pool-busy" class="pool-busy" role="status"></span>
             <!-- The ways to bring something in. It closes once a way is chosen. -->
             <details id="open-menu" class="open-menu">
               <summary id="open-summary" class="open-button" aria-disabled="true">
@@ -184,34 +195,29 @@
               </summary>
               <div class="ways">
               <div class="way">
-                <button id="open-film" class="way-button" type="button" aria-describedby="open-film-hint" disabled>
+                <button id="open-film" class="way-button" type="button" disabled>
                   <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7.5 5v14M16.5 5v14M3 9.7h4.5M3 14.3h4.5M16.5 9.7H21M16.5 14.3H21" /></svg>
                   <span data-i18n="openFilm">Film öffnen</span>
                 </button>
-                <p id="open-film-hint" class="hint" data-i18n="openFilmHint">Eine Datei mit mehreren Tonspuren. Ersetzt, was geladen ist: jede Ausgabe bekommt eine andere Sprache.</p>
               </div>
               <div class="way">
-                <button id="open-files" class="way-button" type="button" aria-describedby="open-files-hint" disabled>
+                <button id="open-files" class="way-button" type="button" disabled>
                   <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h7l4 4v9.5a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM16 3v4h4M4.5 7.5V20a1 1 0 0 0 1 1H15" /></svg>
                   <span data-i18n="openFiles">Dateien</span>
                 </button>
-                <p id="open-files-hint" class="hint" data-i18n="openFilesHint">Kommen in den Pool. Ist noch nichts geladen, spielen sie gleich.</p>
               </div>
               <div class="way">
-                <button id="open-stream" class="way-button" type="button" aria-describedby="open-stream-hint" disabled>
+                <button id="open-stream" class="way-button" type="button" disabled>
                   <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none" /><path d="M8.6 8.6a4.8 4.8 0 0 0 0 6.8M15.4 8.6a4.8 4.8 0 0 1 0 6.8M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8" /></svg>
                   <span data-i18n="openStream">Adressen</span>
                 </button>
-                <p id="open-stream-hint" class="hint" data-i18n="openStreamHint">Aus dem Netzwerk oder Internet. Kommen in den Pool; ist noch nichts geladen, spielen sie gleich.</p>
               </div>
-              <!-- Browser only, and only if allowed at the computer. -->
-              <div class="way">
-                <button id="pool-upload" class="way-button" type="button" aria-describedby="pool-upload-hint" hidden>
-                  <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4.5M7.5 9L12 4.5 16.5 9M4.5 15.5v3a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-3" /></svg>
-                  <span data-i18n="poolUpload">Von diesem Gerät hochladen</span>
-                </button>
-                <p id="pool-upload-hint" class="hint" data-i18n="poolUploadHint">Dateien von diesem Gerät kommen auf den Rechner und in den Pool.</p>
+              <!-- Once for all of them, under an "i". -->
+              <div class="ways-foot">
+                <span id="ways-limit" class="hint"></span>
+                <button class="info" type="button" aria-expanded="false" aria-controls="ways-info" aria-label="Was passiert damit?" title="Was passiert damit?" data-i18n-label="waysInfo" data-i18n-title="waysInfo">i</button>
               </div>
+              <p id="ways-info" class="hint ways-note" hidden></p>
               </div>
             </details>
             <input id="pool-upload-files" type="file" multiple accept="audio/*,video/*,.mkv,.mka,.flac,.opus,.ac3,.dts,.ts" hidden />
@@ -234,6 +240,11 @@
             <button id="download-cancel" type="button" data-i18n="cancel">Abbrechen</button>
           </div>
           <p id="pool-empty" class="hint" data-i18n="poolEmpty">Hier sammeln sich Dateien und Adressen. Hinzufügen oder ins Fenster ziehen, dann eine Tonspur auf eine Ausgabe ziehen.</p>
+          <!-- Once there is more than one entry. -->
+          <div id="pool-filter" class="pool-filter" hidden>
+            <input id="pool-search" type="search" placeholder="Im Pool suchen …" aria-label="Im Pool suchen" data-i18n-placeholder="poolSearch" data-i18n-label="poolSearchLabel" spellcheck="false" autocomplete="off" />
+            <span id="pool-found" class="hint" role="status"></span>
+          </div>
           <ul id="pool-list" class="pool-list"></ul>
         </section>
 
@@ -288,6 +299,25 @@
             </div>
           </div>
         </section>
+
+        <!-- How far each output is from the main one: `src/sync-graph.ts` fills it. -->
+        <section id="sync-panel" class="panel sync" aria-labelledby="sync-title" hidden>
+          <div class="sync-bar">
+            <h2 id="sync-title" class="listen-title" data-i18n="syncTitle">Gleichlauf</h2>
+            <span class="sync-legend">
+              <span data-tone="early" data-i18n="syncEarly">zu früh</span>
+              <span data-tone="good" data-i18n="syncGood">synchron</span>
+              <span data-tone="late" data-i18n="syncLate">zu spät</span>
+            </span>
+            <select id="sync-view" aria-label="Darstellung des Gleichlaufs" title="Darstellung des Gleichlaufs" data-i18n-label="syncView" data-i18n-title="syncView">
+              <option value="both" data-i18n="syncViewBoth">Pendel und Verlauf</option>
+              <option value="pendulum" data-i18n="syncViewPendulum">Pendel mit Punktspur</option>
+              <option value="course" data-i18n="syncViewCourse">Zeitverlauf</option>
+              <option value="line" data-i18n="syncViewLine">Punktlinie</option>
+            </select>
+          </div>
+          <ul id="sync-list" class="sync-list"></ul>
+        </section>
       </div>
 
       <div id="view-settings" class="view" hidden>
@@ -315,6 +345,12 @@
               <option value="dark" data-i18n="themeDark">Dunkel</option>
             </select>
           </div>
+          <!-- Browser only: the app's own window is never cut off. -->
+          <div id="connection-setting" class="setting-row" hidden>
+            <label class="check"><input id="connection-in-picture" type="checkbox" /> <span data-i18n="connectionInPicture">Unterbrochene Verbindung im Bild anzeigen</span></label>
+            <button class="info" type="button" aria-expanded="false" aria-controls="info-connectioninpicture" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+          </div>
+          <p id="info-connectioninpicture" class="hint" data-i18n="connectionInPictureHint" hidden>Zeigt den Hinweis auch oben links im Bild, im Vollbild und im eigenen Bildfenster. Oben links auf der Seite steht er immer. Gilt nur für diesen Browser.</p>
         </section>
 
         <section id="media-setting" class="panel setting" aria-labelledby="media-title" hidden>
@@ -331,6 +367,12 @@
             <button class="info" type="button" aria-expanded="false" aria-controls="info-keptvideos" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
           </div>
           <p id="info-keptvideos" class="hint" data-i18n="keptVideosHint" hidden>So viele Videos bleiben nach der Nutzung auf dem Rechner, höchstens eine Woche. Erneut geöffnet, werden sie nicht noch einmal geladen. Was im Pool ist, zählt nicht mit. Ein Film kann über 1 GB belegen.</p>
+          <div class="setting-row setting-choice">
+            <label for="transfer-limit" data-i18n="transferLimit">Übertragung begrenzen</label>
+            <select id="transfer-limit"></select>
+            <button class="info" type="button" aria-expanded="false" aria-controls="info-transferlimit" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
+          </div>
+          <p id="info-transferlimit" class="hint" data-i18n="transferLimitHint" hidden>Höchstens so schnell werden Videos geladen, ab dem nächsten Video und je Video. Browser im Netzwerk teilen sich dieselbe Menge für Bild, Ton und Hochladen. Zu wenig lässt die Wiedergabe warten: 1080p braucht etwa 5 Mbit/s. Direkt geöffnete Streams und Live-Sendungen sind nicht begrenzt.</p>
           <div class="setting-row setting-choice">
             <label for="max-sound" data-i18n="maxSound">Ton aus dem Netz</label>
             <select id="max-sound" disabled></select>
@@ -419,6 +461,10 @@
               <button class="info" type="button" aria-expanded="false" aria-controls="info-allowupload" aria-label="Was macht diese Einstellung?" title="Was macht diese Einstellung?" data-i18n-label="settingInfo" data-i18n-title="settingInfo">i</button>
             </div>
             <p id="info-allowupload" class="hint" data-i18n="allowUploadHint" hidden>Ein Browser, der steuern darf, lädt Dateien von seinem Gerät in den Pool. Sie belegen Platz, bis sie aus dem Pool genommen werden.</p>
+            <div class="setting-row setting-choice">
+              <label for="max-upload" data-i18n="maxUpload">Größte Datei beim Hochladen</label>
+              <select id="max-upload" disabled></select>
+            </div>
             <p id="remote-error" class="error-text" role="status"></p>
           </div>
         </section>
@@ -448,7 +494,7 @@
             </div>
           </div>
           <p id="mpv-error" class="error-text" role="alert"></p>
-          <p id="info-mpv" class="hint" data-i18n="mpvHint" hidden>Spielt Ton und Bild; ohne mpv läuft nichts. Unter Linux kommt es aus der Paketverwaltung, unter Windows lädt die App es von GitHub.</p>
+          <p id="info-mpv" class="hint" data-i18n="mpvHint" hidden>Spielt Ton und Bild; ohne mpv läuft nichts. Es kommt vom PC, unter Linux aus der Paketverwaltung, oder die App lädt es von GitHub.</p>
           <p id="mpv-missing" class="hint warn" hidden></p>
           <div class="setting-row tool-option">
             <label for="mpv-args" data-i18n="toolArgs">Weitere Argumente</label>
@@ -570,16 +616,21 @@
       </div>
 
       <section class="panel transport" aria-label="Wiedergabe" data-i18n-label="playback">
-        <button id="skip-back" class="skip" type="button" aria-label="10 Sekunden zurück" title="10 Sekunden zurück" data-i18n-label="skipBack" data-i18n-title="skipBack" disabled>−10 s</button>
-        <button id="play" class="icon-button primary" type="button" aria-label="Wiedergabe" title="Wiedergabe" data-i18n-label="play" data-i18n-title="play" disabled>
+        <!-- What holds for everything that plays. Speed and volume are here only while no picture has them in its controls. -->
+        <input id="position" type="range" min="0" max="0" step="1" value="0" aria-label="Position" data-i18n-label="position" disabled />
+        <button id="play" class="icon-button" type="button" aria-label="Wiedergabe" title="Wiedergabe" data-i18n-label="play" data-i18n-title="play" disabled>
           <svg class="icon icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.6.6 0 0 0 .92.5l10.6-6.8a.6.6 0 0 0 0-1L8.92 4.7a.6.6 0 0 0-.92.5z" /></svg>
           <svg class="icon icon-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1" /><rect x="13.8" y="5" width="4.2" height="14" rx="1" /></svg>
+        </button>
+        <button id="skip-back" class="icon-button" type="button" aria-label="10 Sekunden zurück" title="10 Sekunden zurück" data-i18n-label="skipBack" data-i18n-title="skipBack" disabled>
+          <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5a8 8 0 1 0 2.6-5.9M6.8 2.8v4h4" /><text x="12" y="16" text-anchor="middle">10</text></svg>
+        </button>
+        <button id="skip-ahead" class="icon-button" type="button" aria-label="10 Sekunden vor" title="10 Sekunden vor" data-i18n-label="skipAhead" data-i18n-title="skipAhead" disabled>
+          <svg class="icon icon-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12.5a8 8 0 1 1-2.6-5.9M17.2 2.8v4h-4" /><text x="12" y="16" text-anchor="middle">10</text></svg>
         </button>
         <button id="stop" class="icon-button" type="button" aria-label="Stopp" title="Stopp" data-i18n-label="stop" data-i18n-title="stop" disabled>
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" /></svg>
         </button>
-        <button id="skip-ahead" class="skip" type="button" aria-label="10 Sekunden vor" title="10 Sekunden vor" data-i18n-label="skipAhead" data-i18n-title="skipAhead" disabled>+10 s</button>
-        <input id="position" type="range" min="0" max="0" step="1" value="0" aria-label="Position" data-i18n-label="position" disabled />
         <span class="time-box">
           <span id="live-tag" class="tag live" hidden>Live</span>
           <span id="time">0:00 / 0:00</span>
@@ -590,7 +641,7 @@
           <select id="quality" aria-label="Auflösung des Bildes" title="Auflösung des Bildes" data-i18n-label="quality" data-i18n-title="quality" hidden></select>
         </span>
         <span class="general-volume" title="Lautstärke aller Ausgaben" data-i18n-title="generalVolume">
-          <svg class="icon icon-small" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" /><path class="icon-waves" d="M15.5 8.8a4.5 4.5 0 0 1 0 6.4M18 6.3a8 8 0 0 1 0 11.4" /></svg>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" /><path class="icon-waves" d="M15.5 8.8a4.5 4.5 0 0 1 0 6.4M18 6.3a8 8 0 0 1 0 11.4" /></svg>
           <input id="general-volume" type="range" min="0" max="100" step="1" value="100" aria-label="Lautstärke aller Ausgaben" data-i18n-label="generalVolume" disabled />
           <output id="general-volume-out" for="general-volume">100 %</output>
         </span>

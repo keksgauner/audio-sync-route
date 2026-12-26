@@ -624,13 +624,24 @@ impl Downloads {
         let mut queues = vec![parts];
         let languages = queues[0].split_off(1);
         queues.push(languages);
-        for queue in queues.into_iter().filter(|queue| !queue.is_empty()) {
+        // Both share the user's limit; sound needs far less than a picture.
+        let shares = if queues[1].is_empty() {
+            [1.0, 0.0]
+        } else {
+            [0.85, 0.15]
+        };
+        for (queue, share) in queues
+            .into_iter()
+            .zip(shares)
+            .filter(|(queue, _)| !queue.is_empty())
+        {
             let job = Job {
                 downloads: self.clone(),
                 download: Arc::downgrade(download),
                 ytdl: ytdl.to_path_buf(),
                 folder: folder.to_path_buf(),
                 keep: plan.keep,
+                share,
             };
             let first = Arc::clone(&queue[0].0);
             let started = thread::Builder::new()
@@ -766,6 +777,8 @@ struct Job {
     ytdl: PathBuf,
     folder: PathBuf,
     keep: bool,
+    /// Its part of the user's limit for transfers, 1 for all of it.
+    share: f64,
 }
 
 impl Job {
@@ -845,6 +858,10 @@ impl Job {
             .args(["--fixup", "never"])
             .args(["--socket-timeout", "15", "--load-info-json"])
             .arg(self.folder.join(INFO))
+            .args(
+                crate::throttle::limit()
+                    .map(|limit| format!("--limit-rate={:.0}", limit as f64 * self.share)),
+            )
             .args(["--format", format, "--output"])
             // `%` begins a field of yt-dlp's file name patterns.
             .arg(part.path.display().to_string().replace('%', "%%"));
@@ -902,7 +919,7 @@ fn hand_out(server: &tiny_http::Server, shared: &Weak<Shared>) {
         };
         let answer = file_response(content, "application/octet-stream", range.as_deref(), false);
         if let Some(part) = answer.file {
-            send_file(request, answer.status, &answer.content_type, part);
+            send_file(request, answer.status, &answer.content_type, part, false);
         }
     }
 }

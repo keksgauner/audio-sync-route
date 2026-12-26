@@ -4,7 +4,10 @@
 
 local utils = require("mp.utils")
 
-local HEIGHT = 60
+-- Laid out like the controls in the app's window: the place in the film in a line
+-- of its own, the buttons below.
+local HEIGHT = 84
+local LINE = 18
 local IDLE_S = 2.5
 local SKIP_S = 10
 local VOLUME_STEP = 5
@@ -18,6 +21,8 @@ local shown = false
 -- The slider being dragged and where it is; the app's answer does not move it meanwhile.
 local held, held_value
 local zones = {}
+local loud = 100
+local toggle_mute, wake
 
 local function send(...)
     mp.commandv("script-message", "syncroute", ...)
@@ -48,6 +53,32 @@ local function text(x, y, value)
     return string.format("{\\an5\\pos(%d,%d)\\bord0\\shad0\\fs18\\1c&HEEEAE8&}%s", x, y, value)
 end
 
+local WHITE = "EEEAE8"
+
+-- Shapes with curves and slants, in eighths of a pixel.
+local function fine(x, y, points)
+    local parts = {}
+    for index, point in ipairs(points) do
+        local command = index == 1 and "m" or index == 2 and "l" or ""
+        parts[#parts + 1] = string.format("%s %d %d", command, math.floor((x + point[1]) * 8 + 0.5), math.floor((y + point[2]) * 8 + 0.5))
+    end
+    return string.format("{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H00&\\p4}%s{\\p0}", WHITE, table.concat(parts, " "))
+end
+
+-- Part of a ring around (cx, cy), two pixels wide, between two angles in degrees.
+local function ring(x, y, cx, cy, radius, from, to)
+    local points = {}
+    for step = 0, 32 do
+        local angle = math.rad(from + (to - from) * step / 32)
+        points[#points + 1] = { cx + (radius + 1) * math.cos(angle), cy + (radius + 1) * math.sin(angle) }
+    end
+    for step = 32, 0, -1 do
+        local angle = math.rad(from + (to - from) * step / 32)
+        points[#points + 1] = { cx + (radius - 1) * math.cos(angle), cy + (radius - 1) * math.sin(angle) }
+    end
+    return fine(x, y, points)
+end
+
 local function render()
     zones = {}
     if not shown or width <= 0 then
@@ -58,60 +89,92 @@ local function render()
     local function add(line)
         lines[#lines + 1] = line
     end
-    local top, middle = height - HEIGHT, height - HEIGHT / 2
+    local top = height - HEIGHT
+    local middle = top + 56
     add(shape("1D1714", box(0, top, width, height)))
 
-    local function button(x, w, action)
-        add(shape("3A302B", box(x, middle - 19, x + w, middle + 19)))
-        zones[#zones + 1] = { x0 = x, x1 = x + w, click = action }
-        return x + w / 2
+    -- A button without a frame; gives the corner of its picture, 24 pixels wide.
+    local function button(x, action)
+        zones[#zones + 1] = { x0 = x, x1 = x + 40, y0 = middle - 20, y1 = middle + 20, click = action }
+        return x + 8, middle - 12
     end
-    local function slider(name, x0, x1, share)
-        add(shape("50413A", box(x0, middle - 3, x1, middle + 3)))
+    local function slider(name, x0, x1, y, share)
+        add(shape("5A5450", box(x0, y - 2, x1, y + 2)))
         local at = x0 + (x1 - x0) * clamp(share, 0, 1)
-        add(shape("F0A060", box(x0, middle - 3, at, middle + 3)))
-        add(shape("EEEAE8", box(at - 4, middle - 10, at + 4, middle + 10)))
-        zones[#zones + 1] = { x0 = x0 - 8, x1 = x1 + 8, from = x0, to = x1, slider = name }
+        add(shape("FF8C5B", box(x0, y - 2, at, y + 2)))
+        add(ring(at, y, 0, 0, 3.5, 0, 360))
+        add(shape(WHITE, box(at - 3, y - 3, at + 3, y + 3)))
+        zones[#zones + 1] = { x0 = x0 - 8, x1 = x1 + 8, y0 = y - 12, y1 = y + 12, from = x0, to = x1, slider = name }
+    end
+    local function skip(x, seconds)
+        local px, py = button(x, function() send("skip", tostring(seconds)) end)
+        local side = seconds < 0 and 1 or -1
+        if side == 1 then
+            add(ring(px, py, 12, 12.5, 8, 180, -132.5))
+        else
+            add(ring(px, py, 12, 12.5, 8, 0, 312.5))
+        end
+        local function at(value)
+            return side == 1 and value or 24 - value
+        end
+        add(fine(px, py, { { at(5.8), 2.4 }, { at(7.8), 2.4 }, { at(7.8), 5.8 }, { at(11.2), 5.8 }, { at(11.2), 7.8 }, { at(5.8), 7.8 } }))
+        add(string.format("{\\an5\\pos(%d,%d)\\bord0\\shad0\\fs10\\b1\\1c&H%s&}10", px + 12, py + 13, WHITE))
     end
 
-    local left, right = 12, width - 12
-    add(text(button(left, 54, function() send("skip", tostring(-SKIP_S)) end), middle, "−10 s"))
-    left = left + 60
-    local c = button(left, 42, function() send("toggle") end)
+    local left, right = 14, width - 14
+    local position = held == "position" and held_value or state.position
+    if not state.live and state.duration > 0 then
+        slider("position", left, right, top + LINE, position / state.duration)
+    end
+
+    local px, py = button(left, function() send("toggle") end)
     if state.playing then
-        add(shape("EEEAE8", box(c - 8, middle - 9, c - 2, middle + 9) .. " " .. box(c + 2, middle - 9, c + 8, middle + 9)))
+        add(shape(WHITE, box(px + 6, py + 5, px + 10, py + 19) .. " " .. box(px + 14, py + 5, px + 18, py + 19)))
     else
-        add(shape("EEEAE8", string.format("m %d %d l %d %d %d %d", c - 7, middle - 10, c + 10, middle, c - 7, middle + 10)))
+        add(fine(px, py, { { 8.5, 5 }, { 19.5, 12 }, { 8.5, 19 } }))
     end
-    left = left + 48
-    add(text(button(left, 54, function() send("skip", tostring(SKIP_S)) end), middle, "+10 s"))
-    left = left + 60
+    left = left + 44
+    skip(left, -SKIP_S)
+    left = left + 44
+    skip(left, SKIP_S)
+    left = left + 44
     if state.next then
-        c = button(left, 42, function() send("next") end)
-        add(shape("EEEAE8", string.format("m %d %d l %d %d %d %d", c - 8, middle - 9, c + 5, middle, c - 8, middle + 9) .. " " .. box(c + 5, middle - 9, c + 8, middle + 9)))
-        left = left + 48
+        px, py = button(left, function() send("next") end)
+        add(fine(px, py, { { 5, 5 }, { 16, 12 }, { 5, 19 } }))
+        add(shape(WHITE, box(px + 16, py + 5, px + 19, py + 19)))
+        left = left + 44
     end
-    left = left + 12
-
-    right = right - 42
-    c = button(right, 42, function() mp.commandv("cycle", "fullscreen") end)
-    for _, corner in ipairs({ { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } }) do
-        local x, y = c + corner[1] * 9, middle + corner[2] * 9
-        add(shape("EEEAE8", box(math.min(x, x - corner[1] * 6), math.min(y, y - corner[2] * 2), math.max(x, x - corner[1] * 6), math.max(y, y - corner[2] * 2))))
-        add(shape("EEEAE8", box(math.min(x, x - corner[1] * 2), math.min(y, y - corner[2] * 6), math.max(x, x - corner[1] * 2), math.max(y, y - corner[2] * 6))))
+    px, py = button(left, function() toggle_mute() end)
+    add(fine(px, py, { { 4, 9.5 }, { 4, 14.5 }, { 7.5, 14.5 }, { 12, 19 }, { 12, 5 }, { 7.5, 9.5 } }))
+    if state.volume > 0 then
+        add(ring(px, py, 12.34, 12, 4.5, -45, 45))
+        add(ring(px, py, 12.39, 12, 8, -45, 45))
+    else
+        add(fine(px, py, { { 14.8, 10.2 }, { 16.2, 8.8 }, { 21.2, 13.8 }, { 19.8, 15.2 } }))
+        add(fine(px, py, { { 19.8, 8.8 }, { 21.2, 10.2 }, { 16.2, 15.2 }, { 14.8, 13.8 } }))
     end
+    left = left + 44
     if width >= 640 then
-        right = right - 20 - 90
-        slider("volume", right, right + 90, (held == "volume" and held_value or state.volume) / 100)
-        right = right - 20
+        slider("volume", left + 6, left + 96, middle, (held == "volume" and held_value or state.volume) / 100)
+        left = left + 106
     end
-    if width >= 520 then
-        right = right - 58
+    local time = state.live and "Live" or clock(position) .. " / " .. clock(state.duration)
+    add(string.format("{\\an4\\pos(%d,%d)\\bord0\\shad0\\fs18\\1c&H%s&}%s", left + 8, middle, WHITE, time))
+    left = left + 8 + #time * 9
+
+    px, py = button(right - 40, function() mp.commandv("cycle", "fullscreen") end)
+    for _, corner in ipairs({ { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } }) do
+        local x, y = px + 12 + corner[1] * 9, py + 12 + corner[2] * 9
+        add(shape(WHITE, box(math.min(x, x - corner[1] * 6), math.min(y, y - corner[2] * 2), math.max(x, x - corner[1] * 6), math.max(y, y - corner[2] * 2))))
+        add(shape(WHITE, box(math.min(x, x - corner[1] * 2), math.min(y, y - corner[2] * 6), math.max(x, x - corner[1] * 2), math.max(y, y - corner[2] * 6))))
+    end
+    right = right - 44
+    if right - left > 48 then
         local label = tostring(state.speed) .. "×"
         if state.comma then
             label = label:gsub("%.", ",")
         end
-        add(text(button(right, 58, function()
+        button(right - 40, function()
             if state.live then
                 return
             end
@@ -121,21 +184,23 @@ local function render()
                 end
             end
             send("speed", tostring(SPEEDS[1]))
-        end), middle, label))
-    end
-    right = right - 14
-    local position = held == "position" and held_value or state.position
-    local time = state.live and "Live" or clock(position) .. " / " .. clock(state.duration)
-    local room = #time * 9
-    add(text(right - room / 2, middle, time))
-    right = right - room - 18
-    if not state.live and state.duration > 0 and right - left > 40 then
-        slider("position", left, right, position / state.duration)
+        end)
+        add(text(right - 20, middle, label))
     end
 
     overlay.res_x, overlay.res_y = width, height
     overlay.data = table.concat(lines, "\n")
     overlay:update()
+end
+
+-- Silent, or back to the volume before.
+function toggle_mute()
+    if state.volume > 0 then
+        loud = state.volume
+    end
+    state.volume = state.volume > 0 and 0 or loud
+    send("volume", tostring(state.volume))
+    wake()
 end
 
 local hide = mp.add_timeout(IDLE_S, function()
@@ -145,7 +210,7 @@ local hide = mp.add_timeout(IDLE_S, function()
     end
 end)
 
-local function wake()
+function wake()
     hide:kill()
     hide:resume()
     shown = true
@@ -200,7 +265,7 @@ mp.add_forced_key_binding("MBTN_LEFT", "press", function(event)
             return wake()
         end
         for _, zone in ipairs(zones) do
-            if mouse.x >= zone.x0 and mouse.x <= zone.x1 then
+            if mouse.x >= zone.x0 and mouse.x <= zone.x1 and mouse.y >= zone.y0 and mouse.y <= zone.y1 then
                 if zone.slider then
                     held = zone.slider
                     drag(zone)
@@ -231,6 +296,7 @@ local function key(name, action, repeats)
 end
 key("SPACE", function() send("toggle") end)
 key("n", function() send("next") end)
+key("m", function() toggle_mute() end)
 key("LEFT", function() send("skip", tostring(-SKIP_S)) end, true)
 key("RIGHT", function() send("skip", tostring(SKIP_S)) end, true)
 local function louder(step)

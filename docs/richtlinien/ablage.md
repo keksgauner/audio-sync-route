@@ -33,7 +33,7 @@ Pfade werden nie fest eingetragen, sondern über die Pfad-Schnittstelle von Taur
 | --- | --- | --- |
 | Einstellungen (`settings.json`) | `~/.config/de.keksgauner.syncroute/` | `%APPDATA%\de.keksgauner.syncroute\` |
 | Zertifikat der Fernbedienung samt Schlüssel (`remote-certificate.json`) | wie Einstellungen | wie Einstellungen |
-| Von der App geladene Programme (`tools/`: yt-dlp, unter Windows mpv) | `~/.local/share/de.keksgauner.syncroute/` | `%APPDATA%\de.keksgauner.syncroute\` |
+| Von der App geladene Programme (`tools/`: yt-dlp, mpv) | `~/.local/share/de.keksgauner.syncroute/` | `%APPDATA%\de.keksgauner.syncroute\` |
 | Cache (z. B. berechnete Wellenformen) | `~/.cache/de.keksgauner.syncroute/` | `%LOCALAPPDATA%\de.keksgauner.syncroute\` |
 | Daten der Web-Ansicht (z. B. gemerkte Zoomstufe, Darstellung) | `~/.local/share/de.keksgauner.syncroute/` | `%LOCALAPPDATA%\de.keksgauner.syncroute\` |
 | Zuletzt eingestellter Zustand (`last.srproj`) | `~/.local/share/de.keksgauner.syncroute/` | `%APPDATA%\de.keksgauner.syncroute\` |

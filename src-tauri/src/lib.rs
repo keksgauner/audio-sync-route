@@ -20,6 +20,7 @@ pub mod settings;
 pub mod setup;
 pub mod source;
 pub mod sync;
+pub mod throttle;
 pub mod tls;
 pub mod tools;
 pub mod updates;
@@ -91,6 +92,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::set_allow_picture,
             commands::set_allow_control,
             commands::set_allow_upload,
+            commands::set_max_upload,
             commands::set_speed,
             commands::set_max_height,
             commands::set_max_sound,
@@ -212,6 +214,8 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             let _ = player.set_allow_picture(settings.allow_picture);
             let _ = player.set_allow_control(settings.allow_control);
             let _ = player.set_allow_upload(settings.allow_upload);
+            let _ = player.set_max_upload(settings.max_upload);
+            throttle::set_limit(settings.transfer_limit);
             ytdl::set_javascript(&settings.ytdlp_runtime, settings.ytdlp_scripts);
             ytdl::set(&settings.ytdlp_cookies, &settings.ytdlp_args);
             player.set_extra_args(ytdl::split(&settings.mpv_args));

@@ -1307,6 +1307,31 @@ fn a_video_of_a_site_goes_on_in_another_quality() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[cfg(unix)]
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
+fn a_video_of_a_site_opens_while_the_picture_is_switched_off() {
+    let dir = stream_dir("hidden");
+    let (ytdl, url) = fake_site(&dir);
+    let player = two_outputs(MpvOptions {
+        ytdl: Some(ytdl),
+        ..options()
+    });
+    player.set_download_dir(dir.join("videos"));
+    player.set_show_video(false).unwrap();
+    let state = player.open(MASTER, &url).unwrap();
+    assert!(state.slots[MASTER].has_video && !state.show_video);
+    player.play().unwrap();
+    assert!(player.add_picture().is_err());
+    // There again while it plays, and for a further window.
+    player.set_show_video(true).unwrap();
+    assert_eq!(player.add_picture().unwrap().pictures.len(), 1);
+    let state = wait_for(&player, STREAM_PATIENCE, |s| s.position > 1.0);
+    assert!(state.playing && state.position > 1.0, "{}", state.position);
+    drop(player);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 #[ignore = "needs mpv and ffmpeg"]
 fn the_main_output_can_be_emptied_and_filled_again() {

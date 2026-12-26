@@ -209,6 +209,11 @@ export function setAllowUpload(allow: boolean): Promise<PlayerState> {
   return invokeCommand('set_allow_upload', { allow });
 }
 
+/** Desktop only. The largest file a browser may send, in GB; 0 for any size. */
+export function setMaxUpload(gigabytes: number): Promise<PlayerState> {
+  return invokeCommand('set_max_upload', { gigabytes });
+}
+
 /** Adds files and stream addresses to the pool. Their tracks are found out in the background. */
 export function addToPool(sources: string[]): Promise<PlayerState> {
   return call('add_to_pool', { sources }, { method: 'POST', path: '/api/pool', body: { sources } });
@@ -569,7 +574,7 @@ export function ownTool(name: 'mpv' | 'ytdlp', path: string): Promise<Tools> {
   return invokeCommand('own_tool', { name, path });
 }
 
-/** Desktop only, Windows only. Removes the mpv the app fetched. */
+/** Desktop only. Removes the mpv the app fetched. */
 export function removeMpv(): Promise<Tools> {
   return invokeCommand('remove_mpv');
 }
@@ -579,7 +584,7 @@ export function removeYtdlp(): Promise<Tools> {
   return invokeCommand('remove_ytdlp');
 }
 
-/** Desktop only, Windows only. Fetches mpv into the app's data folder. */
+/** Desktop only. Fetches mpv into the app's data folder. */
 export function fetchMpv(): Promise<Tools> {
   return invokeCommand('fetch_mpv');
 }

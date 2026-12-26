@@ -7,13 +7,13 @@ Everything Video Audio Sync Route can do, briefly. How it works inside is descri
 
 | What | How |
 | --- | --- |
-| Files | "Add" in the pool → "Files". |
+| Files | "Add" in the pool → "Files". In a browser these are the files of that device; they are uploaded. |
 | A stream | "Add" → "Addresses": `http`, `https`, `rtsp`, `rtmp`, `srt`, `udp`, `rtp`, `mms`. |
 | A page of a video site | "Addresses" with the page's address, through yt-dlp. The app fetches the video once for all outputs and plays it meanwhile. A playlist asks how many of its videos to take; they go into the pool and the [queue](#queue). |
-| A film with several audio tracks | "Add" → "Open film". It replaces what is loaded, and each output gets a different language. |
+| A film with several audio tracks | "Add" → "Open film", only at the computer. It replaces what is loaded, and each output gets a different language. |
 | A source for one output alone | Choose it in the list at that output, or drag it there from the [pool](#pool). |
 
-Files and addresses go into the pool. While no output has a source they play right away:
+Files and addresses go into the pool. While no output has a source they are put on the outputs at once:
 one source on every output, several on one output each. Files can be anything mpv
 reads, for example `mkv`, `mp4`, `mov`, `avi`, `webm`, `mp3`, `flac`, `wav`, `ac3`, `dts`.
 
@@ -25,6 +25,8 @@ reads, for example `mkv`, `mp4`, `mov`, `avi`, `webm`, `mp3`, `flac`, `wav`, `ac
 ## Pool
 
 Files and addresses gather in the pool above the outputs, each once, with its audio tracks.
+With more than one entry a search field shows only those whose name, address or tracks
+contain every word typed.
 
 - "Add" brings in files and addresses; files can also be dragged from the file manager
   into the window.
@@ -38,8 +40,8 @@ Files and addresses gather in the pool above the outputs, each once, with its au
   does. The file itself stays, unless it was uploaded.
 - What did not open, or broke off while streaming or downloading, says why and has a round
   arrow that loads it again. Outputs that play it go on where they were.
-- From a browser files of that device can be uploaded, if the settings allow it. If that
-  fails, "Upload again" sends them once more.
+- From a browser files of that device are uploaded with "Files" or by dragging them into
+  the window, if the settings allow it and up to the size set there. If that fails, "Upload again" sends them once more.
 
 ## Queue
 
@@ -86,9 +88,15 @@ main output plays right now.
 - Play, pause, stop, a position slider, and buttons that jump 10 seconds back or ahead.
 - Speed: from half to three times, for everything together, and voices keep their pitch.
   It stays for the next film; "Reset" sets it back. A live stream plays at its own speed.
-- One general volume for all outputs together, on top of each output's own.
+- One general volume for all outputs together, on top of each output's own. While a picture is
+  shown, volume and speed are in its controls, otherwise in the bar at the bottom. That bar
+  always has the place in the film, play, 10 seconds back or ahead, and stop.
 - A timeline with one clip per output, a zoom bar, and optional waveforms in the clips
   that help to line tracks up.
+- "Sync" below the timeline shows for each output how far it is from the main one: plus is
+  later, minus earlier. Green is where it should be (within 20 ms, a set delay included),
+  blue too early, red too late. The dashed line is the delay that is set. Four ways of
+  drawing it can be chosen; each window or browser keeps its choice.
 - Radio and live streams are marked "Live" and have no fixed end, so no time is shown.
 
 ## Picture
@@ -138,8 +146,10 @@ off, whole or in part. A phone or another computer on the same network opens the
 | Encrypted (HTTPS) | Encrypts the connection with a certificate of the app's own; every browser warns once. |
 | Allow control from the browser | A browser may control playback after pressing "Take control". Switched off, only the computer can. |
 | Allow uploads from the browser | A browser that may control playback can send audio and video files into the pool. |
+| Largest file to upload | Larger files are turned away; 10 GB unless changed. |
 | Allow linking in the browser | A browser may link to an output and play its sound itself. |
 | Allow the picture in the browser | A browser may show the film's picture. |
+| Show a lost connection in the picture | In a browser only, and kept there: the notice at the top left of the page also shows in the picture. |
 
 Without a login, whoever reaches the address can do what these permissions allow:
 control playback, look through folders, upload files, listen and watch. Set a login or switch
@@ -186,7 +196,7 @@ it in step.
 - General: German or English, for the app and the remote control; light, dark or the same as
   the system, which each browser chooses for itself.
 - Picture and sound: default resolution and sound quality of videos from the web, how many fetched
-  videos are kept, waveforms.
+  videos are kept, how fast videos are fetched and browsers served, waveforms.
 - Remote control with the settings above. For HTTPS the certificate is made by the app,
   or comes from your own PEM files (certificate and key), for example from Let's Encrypt.
 - Programs: whether mpv (required) and yt-dlp (optional) are there, and in which version.
@@ -195,8 +205,7 @@ it in step.
   updates. "Source" chooses for each program which one runs: the one fetched by the app, a
   file of your own, or the one on the computer. Fetched by the app, "Download" puts it into
   the app's data folder, "Update" appears once a newer one was found and "Remove" takes it
-  away again. The app fetches mpv on Windows only; on Linux it comes from the package
-  manager. For yt-dlp also: a browser's cookies, and what runs JavaScript for YouTube.
+  away again. On Linux the fetched mpv is an AppImage that brings all it needs. For yt-dlp also: a browser's cookies, and what runs JavaScript for YouTube.
 - Log: what the app, mpv and yt-dlp report, to search and to export as a text file.
 - Update: the version installed and right behind it whether it is the newest; the line
   below holds the buttons. The app asks GitHub at its start, which can be switched off, and on

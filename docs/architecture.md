@@ -119,7 +119,7 @@ measure how late its sound arrives, so there is a delay to set per device. Not f
 
 ## Programs and updates
 
-- `tools.rs` fetches yt-dlp, and mpv on Windows, into the data folder and checks their
+- `tools.rs` fetches yt-dlp and mpv (on Linux an AppImage) into the data folder and checks their
   checksums. For each program the settings hold where it comes from: fetched, the user's own
   file, or next to the app or on the `PATH`. Until one is chosen, a fetched one wins. Nothing
   is installed without a press of a button.

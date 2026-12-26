@@ -228,6 +228,7 @@ pub(crate) fn decode(
     sound: &Sound,
 ) -> Option<()> {
     let mut command = Command::new(mpv);
+    crate::tools::keep_quiet(&mut command, mpv);
     command
         .arg("--no-config")
         .arg("--no-terminal")

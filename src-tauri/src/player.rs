@@ -433,6 +433,8 @@ pub struct PlayerState {
     pub allow_control: bool,
     /// Whether browsers on the remote control may send files to this machine.
     pub allow_upload: bool,
+    /// The largest file a browser may send, in bytes; `None` for any size.
+    pub max_upload: Option<u64>,
     /// What there is to play, each file and address once.
     pub pool: Vec<PoolItem>,
     /// The entries of the pool that play next, one after the other.
@@ -525,6 +527,7 @@ struct Inner {
     allow_picture: bool,
     allow_control: bool,
     allow_upload: bool,
+    max_upload: Option<u64>,
     pool: Pool,
     /// The entries of the pool that play once the main output's title ends.
     queue: Vec<u32>,
@@ -732,6 +735,9 @@ fn plausible(reported: Option<f64>, start: f64) -> Option<f64> {
     reported.filter(|time| *time >= start - EARLY)
 }
 
+/// As file managers count it.
+const GIGABYTE: u64 = 1_000_000_000;
+
 fn wait_seek(mpv: &mut Mpv) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(2);
     while mpv.get_bool("seeking")?.unwrap_or(false) && Instant::now() < deadline {
@@ -868,7 +874,9 @@ impl Inner {
 
     fn spawn_args(&self, index: usize, source: &Source, fetched: bool) -> Vec<String> {
         let slot = &self.slots[index];
-        let video = index == self.master && self.show_video;
+        // The file of a fetched picture has no sound of its own: without any track
+        // mpv would turn it away. Switched off, the picture goes once it is open.
+        let video = index == self.master && (self.show_video || fetched);
         let mut args = vec![
             format!("--audio-device={}", slot.mpv_device()),
             format!("--volume={}", slot.mpv_volume(self.volume)),
@@ -1041,6 +1049,9 @@ impl Inner {
             return Err(AppError::NoAudio(shown));
         };
         mpv.set("aid", track)?;
+        if !self.show_video {
+            mpv.set("vid", "no")?;
+        }
         mpv.set("pause", true)?;
 
         let slot = &mut self.slots[index];
@@ -1067,8 +1078,10 @@ impl Inner {
     }
 
     /// Restarts instances that are gone (their window was closed) at the old position.
-    fn ensure_loaded(&mut self) -> Result<()> {
+    /// Returns where the main output was sent, if it is one of them.
+    fn ensure_loaded(&mut self) -> Result<Option<f64>> {
         let resume_at = self.position;
+        let mut sent_to = None;
         let mut missing = None;
         for index in 0..self.slots.len() {
             if self.slots[index].mpv.is_some() {
@@ -1094,12 +1107,13 @@ impl Inner {
                     wait_seek(mpv)?;
                 }
                 self.set_position(resume_at);
+                sent_to = Some(resume_at);
             }
         }
         if let Some(error) = missing {
             self.notice = Some(error.message(self.language));
         }
-        Ok(())
+        Ok(sent_to)
     }
 
     /// The speed everything plays at. What is live comes no faster than it does.
@@ -1133,7 +1147,7 @@ impl Inner {
             picture.settle_until = Instant::now() + SETTLE;
         }
         if was_playing {
-            self.play()?;
+            self.play_from(Some(position))?;
         }
         loaded
     }
@@ -1152,28 +1166,35 @@ impl Inner {
                 outcome = outcome.and(self.load(index, source, track));
             }
         }
+        let mut sent_to = None;
         if on_main && !self.slots[master].live {
             self.seek(position)?;
+            sent_to = Some(self.position);
             if let Some(mpv) = self.slots[master].mpv.as_mut() {
                 wait_seek(mpv)?;
             }
         }
         if goes_on {
-            self.play()?;
+            self.play_from(sent_to)?;
         }
         outcome
     }
 
     fn play(&mut self) -> Result<()> {
-        self.ensure_loaded()?;
+        self.play_from(None)
+    }
+
+    /// Plays on. `sent_to` is where the main output was sent just before:
+    /// until it is there, mpv can still name the old place, such as the start
+    /// of what was only now loaded.
+    fn play_from(&mut self, sent_to: Option<f64>) -> Result<()> {
+        let mut begins = self.ensure_loaded()?.or(sent_to);
         // A cut entry begins at its start, also anew once it is through.
         let (start, end) = self.main_clip();
-        let mut begins = None;
         if start.is_some() || end.is_some() {
             let from = start.unwrap_or(0.0);
             if self.position < from || end.is_some_and(|end| self.position >= end - 0.05) {
                 self.seek(from)?;
-                // Until it is there, mpv can still name the old place.
                 begins = Some(from);
                 if let Some(mpv) = self.slots[self.master].mpv.as_mut() {
                     wait_seek(mpv)?;
@@ -1190,6 +1211,7 @@ impl Inner {
         if master.get_bool("eof-reached")?.unwrap_or(false) {
             master.seek(master_base)?;
             wait_seek(master)?;
+            begins = Some(0.0);
         }
         let mut position = match begins {
             Some(from) => from,
@@ -1810,6 +1832,7 @@ impl Inner {
             allow_picture: self.allow_picture,
             allow_control: self.allow_control,
             allow_upload: self.allow_upload,
+            max_upload: self.max_upload,
             pool: self.pool.state(self.language),
             queue: self.queue.clone(),
             download: self.downloads.state(),
@@ -1910,6 +1933,7 @@ impl Player {
             allow_picture: false,
             allow_control: true,
             allow_upload: false,
+            max_upload: None,
             pool: pool.clone(),
             queue: Vec::new(),
             queue_armed: false,
@@ -2173,6 +2197,14 @@ impl Player {
     pub fn set_allow_upload(&self, allow: bool) -> Result<PlayerState> {
         self.with(|inner| {
             inner.allow_upload = allow;
+            Ok(())
+        })
+    }
+
+    /// The largest file browsers may send, in GB; 0 for any size.
+    pub fn set_max_upload(&self, gigabytes: u32) -> Result<PlayerState> {
+        self.with(|inner| {
+            inner.max_upload = Some(u64::from(gigabytes) * GIGABYTE).filter(|most| *most > 0);
             Ok(())
         })
     }

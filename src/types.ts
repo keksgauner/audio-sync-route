@@ -30,7 +30,7 @@ export interface DownloadState { percent: number | null; waiting: boolean }
 /** A further window with the film's picture; `driftMs` is how far it is from the film. */
 export interface PictureWindow { id: number; driftMs: number | null }
 
-export interface PlayerState { /** Ids of the pool's entries that play next, in order. */ queue: number[]; slots: SlotState[]; master: number; volume: number; playing: boolean; position: number; speed: number; maxHeight: number | null; maxSound: number | null; duration: number; live: boolean; showVideo: boolean; showWaveform: boolean; language: Language; allowListening: boolean; allowPicture: boolean; allowControl: boolean; allowUpload: boolean; pool: PoolItem[]; download: DownloadState | null; pictures: PictureWindow[]; notice: string | null }
+export interface PlayerState { /** Ids of the pool's entries that play next, in order. */ queue: number[]; slots: SlotState[]; master: number; volume: number; playing: boolean; position: number; speed: number; maxHeight: number | null; maxSound: number | null; duration: number; live: boolean; showVideo: boolean; showWaveform: boolean; language: Language; allowListening: boolean; allowPicture: boolean; allowControl: boolean; allowUpload: boolean; /** The largest file a browser may send, in bytes; null for any size. */ maxUpload: number | null; pool: PoolItem[]; download: DownloadState | null; pictures: PictureWindow[]; notice: string | null }
 /** Desktop only. One line of the log; `time` in ms since 1970, `id` counts up. */
 export interface LogEntry { id: number; time: number; level: 'info' | 'warning' | 'error'; area: string; text: string }
 export interface DirEntry { name: string; path: string; isDir: boolean }
@@ -46,7 +46,7 @@ export interface Tools { mpv: Tool; ytdlp: Tool }
 export interface ToolNews { latest: string; newer: boolean }
 export interface ToolsNews { mpv: ToolNews | null; ytdlp: ToolNews | null }
 /** Desktop only. Whose cookies yt-dlp takes and further arguments for the programs. */
-export interface ToolOptions { ytdlpCookies: string; /** Empty for whatever is there. */ ytdlpRuntime: string; ytdlpScripts: boolean; /** How many fetched videos are kept that nothing uses any more. */ keptVideos: number; ytdlpArgs: string; mpvArgs: string; browsers: string[] }
+export interface ToolOptions { ytdlpCookies: string; /** Empty for whatever is there. */ ytdlpRuntime: string; ytdlpScripts: boolean; /** How many fetched videos are kept that nothing uses any more. */ keptVideos: number; /** The most Mbit/s downloads and browsers may take; 0 for no limit. */ transferLimit: number; ytdlpArgs: string; mpvArgs: string; browsers: string[] }
 /** Desktop only. What the settings show about the app itself. */
 export interface AppInfo { version: string; checkUpdates: boolean; previewUpdates: boolean; project: string }
 /** Desktop only. The newest released version, seen from the one running. `installable`: the app can install it by itself. */

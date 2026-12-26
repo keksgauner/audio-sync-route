@@ -235,6 +235,18 @@ pub async fn set_max_height(
     Ok(state)
 }
 
+/// The largest file a browser may send, in GB; 0 for any size.
+#[tauri::command]
+pub async fn set_max_upload(
+    app: AppHandle,
+    player: Shared<'_>,
+    gigabytes: u32,
+) -> Result<PlayerState> {
+    let state = blocking(&player, move |p| p.set_max_upload(gigabytes)).await?;
+    remember(&app, |settings| settings.max_upload = gigabytes)?;
+    Ok(state)
+}
+
 /// Allows or forbids browsers on the remote control to send files.
 #[tauri::command]
 pub async fn set_allow_upload(
@@ -499,6 +511,8 @@ pub struct ToolOptions {
     pub ytdlp_scripts: bool,
     /// How many fetched videos are kept that nothing uses any more.
     pub kept_videos: usize,
+    /// The most Mbit/s downloads and browsers may take; 0 for no limit.
+    pub transfer_limit: u32,
     pub ytdlp_args: String,
     pub mpv_args: String,
     /// The browsers cookies can be taken from.
@@ -515,6 +529,7 @@ pub fn tool_options(app: AppHandle) -> ToolOptions {
         ytdlp_runtime: settings.ytdlp_runtime,
         ytdlp_scripts: settings.ytdlp_scripts,
         kept_videos: settings.kept_videos,
+        transfer_limit: settings.transfer_limit,
         ytdlp_args: settings.ytdlp_args,
         mpv_args: settings.mpv_args,
         browsers: crate::ytdl::BROWSERS.map(str::to_string).to_vec(),
@@ -541,12 +556,14 @@ pub fn set_tool_options(
     };
     crate::ytdl::set_javascript(&runtime, options.ytdlp_scripts);
     player.set_kept_videos(options.kept_videos);
+    crate::throttle::set_limit(options.transfer_limit);
     player.set_extra_args(crate::ytdl::split(&options.mpv_args));
     remember(&app, |settings| {
         settings.ytdlp_cookies = cookies;
         settings.ytdlp_runtime = runtime;
         settings.ytdlp_scripts = options.ytdlp_scripts;
         settings.kept_videos = options.kept_videos;
+        settings.transfer_limit = options.transfer_limit;
         settings.ytdlp_args = options.ytdlp_args;
         settings.mpv_args = options.mpv_args;
     })?;
@@ -576,7 +593,7 @@ pub async fn fetch_ytdlp(app: AppHandle, player: Shared<'_>) -> Result<Tools> {
     .await
 }
 
-/// Fetches mpv (Windows only); sources loaded from now on are played with it.
+/// Fetches mpv; sources loaded from now on are played with it.
 #[tauri::command]
 pub async fn fetch_mpv(app: AppHandle, player: Shared<'_>) -> Result<Tools> {
     change_programs(app, player, |dir, programs| {
@@ -686,7 +703,7 @@ pub async fn own_tool(
     .await
 }
 
-/// Removes the mpv the app fetched (Windows only). Without another mpv
+/// Removes the mpv the app fetched. Without another mpv
 /// nothing plays until it is fetched again.
 #[tauri::command]
 pub async fn remove_mpv(app: AppHandle, player: Shared<'_>) -> Result<Tools> {

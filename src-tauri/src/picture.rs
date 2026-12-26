@@ -142,6 +142,8 @@ mod linux {
         /// The widget holding the web UI; its corner is the UI's origin.
         pub content: gtk::Box,
         pub toplevel: gtk::ApplicationWindow,
+        /// Whether it is in sight inside the app right now.
+        shown: bool,
         /// The window for the detached picture, made when it is first needed.
         pub own: Option<OwnWindow>,
         app: tauri::WebviewWindow,
@@ -173,12 +175,17 @@ mod linux {
         }
         // On Wayland there is no window id mpv could use.
         let id = picture.clone().downcast::<gdkx11::X11Window>().ok()?.xid();
+        paint_black(&picture);
         forward_wheel(window, &content, &picture);
+        // From now on it stays mapped, see `conceal`.
+        conceal(&picture);
+        picture.show();
         AREA.with(|area| {
             *area.borrow_mut() = Some(Area {
                 picture,
                 content,
                 toplevel,
+                shown: false,
                 own: None,
                 app: window.clone(),
                 player: Arc::clone(player),
@@ -187,6 +194,26 @@ mod linux {
         // The id is 32 bits wide on 32-bit systems, hence the conversion.
         #[allow(clippy::useless_conversion)]
         Some(u64::from(id))
+    }
+
+    /// Takes the picture out of sight by cutting all of it off. The window is
+    /// not hidden: mpv's own window inside it stays invisible for good if mpv
+    /// opens it just as the one around it comes back.
+    fn conceal(picture: &gdk::Window) {
+        picture.shape_combine_region(Some(&cairo::Region::create()), 0, 0);
+    }
+
+    /// Without a background of its own the window would show what was on the
+    /// screen before for as long as mpv does not draw into it.
+    fn paint_black(picture: &gdk::Window) {
+        // SAFETY: both pointers are valid during the call, which copies the
+        // colour. The bindings leave this function out.
+        unsafe {
+            gdk::ffi::gdk_window_set_background_rgba(
+                picture.as_ptr(),
+                gdk::RGBA::BLACK.as_ptr().cast_const(),
+            );
+        }
     }
 
     /// The picture lies over the web UI and would swallow the mouse wheel.
@@ -319,8 +346,11 @@ mod linux {
         if let Some(own) = &area.own {
             own.release(&area.picture);
         }
-        // Hidden until the web UI says where it belongs.
+        // Out of sight until the web UI says where it belongs.
         area.picture.reparent(&parent, 0, 0);
+        conceal(&area.picture);
+        area.shown = false;
+        area.picture.show();
         area.picture.set_cursor(None);
         area.content.register_window(&area.picture);
         super::DETACHED.store(false, super::Ordering::Relaxed);
@@ -334,16 +364,17 @@ mod linux {
     /// Moves the picture over `rect`, or hides it. Main thread only.
     pub fn place(rect: Rect) {
         AREA.with(|area| {
-            let area = area.borrow();
+            let mut area = area.borrow_mut();
             // In its own window the picture has nothing to do with the web UI.
-            let Some(area) = area.as_ref().filter(|_| !super::detached()) else {
+            let Some(area) = area.as_mut().filter(|_| !super::detached()) else {
                 return;
             };
             if rect.is_empty() {
-                if area.picture.is_visible() {
+                if area.shown {
                     log::info("picture", "hidden");
                 }
-                area.picture.hide();
+                area.shown = false;
+                conceal(&area.picture);
                 return;
             }
             let (left, top) = area
@@ -358,13 +389,14 @@ mod linux {
                 0, first, rect.width, rows,
             ));
             area.picture.shape_combine_region(Some(&visible), 0, 0);
-            if !area.picture.is_visible() {
+            if !area.shown {
                 log::info(
                     "picture",
                     format!("shown, {} x {}", rect.width, rect.height),
                 );
-                // Showing also puts it above the web UI.
-                area.picture.show();
+                area.shown = true;
+                // Above the web UI.
+                area.picture.raise();
             }
         });
     }

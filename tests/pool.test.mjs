@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { currentChoice, outputsPlaying, parseChoice, poolChoices } from '../src/pool.ts';
+import { currentChoice, outputsPlaying, parseChoice, poolChoices, poolMatches } from '../src/pool.ts';
 
 const film = { id: 3, path: '/a/film.mkv', fileName: 'film.mkv', status: 'ready', tracks: [{ id: 1 }, { id: 2 }] };
 const slots = [
@@ -31,4 +31,18 @@ test('currentChoice: what the output plays, if the pool has it', () => {
   assert.equal(currentChoice([film], slots[0]), '3:2');
   assert.equal(currentChoice([film], slots[1]), '');
   assert.equal(currentChoice([], slots[0]), '');
+});
+
+test('poolMatches: every word, in the name, the address or a track', () => {
+  const track = { id: 1, lang: 'deu', title: 'Kommentar', codec: 'aac', channels: 2 };
+  const items = [
+    { ...film, tracks: [track] },
+    { ...film, id: 4, path: 'https://example.org/watch', fileName: 'Lied', tracks: [] },
+  ];
+  const ids = (text) => poolMatches(items, text).map((item) => item.id);
+  assert.deepEqual(ids('  '), [3, 4]);
+  assert.deepEqual(ids('FILM'), [3]);
+  assert.deepEqual(ids('kommentar film'), [3]);
+  assert.deepEqual(ids('example'), [4]);
+  assert.deepEqual(ids('film lied'), []);
 });

@@ -3,7 +3,45 @@
 Changes per version, from the user's point of view. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [2.0.2] - 2026-12-26
+
+### Added
+
+- On Linux the app can fetch mpv as well: "Fetched by the app" is there as a source.
+- "Sync" shows for each output how far it is from the main one. Green dots are in sync, blue
+  ones too early, red ones too late; a delay you set moves them to plus. Choose between a
+  pendulum with its course, a pendulum with a trail, the course over time and one line for
+  each output.
+- A search in the pool: type part of a name, an address or a language, and only the entries
+  that match are shown.
+- A setting limits how large a file may be that a browser sends (10 GB unless changed).
+- A setting limits how fast videos are fetched and browsers in the network are served.
+
+### Changed
+
+- The picture's own window and the further ones have the same controls in the same order as
+  the picture in the app.
+- The bar at the bottom looks like them and steers everything: the place in the film, play,
+  10 seconds back or ahead, stop. Speed and volume are at the picture, and in the bar only
+  while no picture is shown.
+- While a playlist is read, the pool says so beside its title; the film's title stays.
+- The deviation shown at an output is positive when it plays later than it should, as in
+  the graph.
+- In a browser "Files" opens the files of that device and uploads them; with nothing loaded
+  yet they are put on the outputs at once. "Open film" is only at the computer. What the
+  ways to add something do is told once, behind an "i".
+- In a browser "Link this device" is always in view; its delay is under "More".
+- A browser that lost the connection says so at the top left wherever the page is scrolled
+  to, and in the picture; the latter can be switched off in the settings.
+- The boxes of the pool and the queue are of one size, and the fields in the settings stand
+  in one column. An error in the pool takes one line; a click shows all of it.
+
+### Fixed
+
+- Hiding the picture with the eye and showing it again left remains of the page in its place.
+  The eye also stays where it is now when the picture is hidden.
+- Videos of sites did not open while the picture was switched off.
+- A change of the picture's quality could jump to the start of the film for a moment.
 
 ## [2.0.1] - 2026-12-26
 
