@@ -48,5 +48,8 @@
 - Ein Commit enthält eine zusammenhängende Änderung.
 - Release: Version in `package.json`, `src-tauri/Cargo.toml` und
   `src-tauri/tauri.conf.json` anheben, den Abschnitt der Version in `CHANGELOG.md`
-  schreiben, dann Tag `vX.Y.Z` pushen. Den Entwurf erst veröffentlichen, wenn alle Builds
-  durch sind und `latest.json` daran hängt; ab dann bieten installierte Apps das Update an.
+  schreiben und auf `main` pushen. Besteht die CI, baut GitHub die Version, setzt das Tag
+  `vX.Y.Z` und veröffentlicht sie ohne weitere Freigabe; ab dann bieten installierte Apps
+  das Update an. Eine Version auf `main` anzuheben heißt also, sie zu veröffentlichen.
+- Vorabversion: genauso, mit einer Version wie `1.4.0-beta.1` (`alpha`, `beta` oder `rc`).
+  Nur Apps mit eingeschalteten Vorabversionen bieten sie an.

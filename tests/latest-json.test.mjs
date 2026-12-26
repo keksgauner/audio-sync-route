@@ -33,3 +33,16 @@ test('a release with a file missing is not announced', () => {
   const { [files[0]]: _, ...rest } = signatures;
   assert.throws(() => manifest('1.3.0', rest, 'https://x'), /linux-x86_64-deb/);
 });
+
+test('a preview is announced like any version', () => {
+  const preview = Object.fromEntries(files.map((name) => [name.replace('1.3.0', '1.4.0-beta.1'), 'sig']));
+  const { version, platforms } = manifest('1.4.0-beta.1', preview, 'https://x/v1.4.0-beta.1');
+  assert.equal(version, '1.4.0-beta.1');
+  assert.equal(platforms['linux-x86_64-rpm'].url, 'https://x/v1.4.0-beta.1/Video.Audio.Sync.Route-1.4.0-beta.1-1.x86_64.rpm');
+  assert.equal(platforms['windows-aarch64-msi'].url, 'https://x/v1.4.0-beta.1/Video.Audio.Sync.Route_1.4.0-beta.1_arm64_en-US.msi');
+});
+
+test('two files for one kind of installation are not announced', () => {
+  const twice = { ...signatures, [`${app}_1.2.9_amd64.deb`]: 'old' };
+  assert.throws(() => manifest('1.3.0', twice, 'https://x'), /linux-x86_64-deb: 2 files/);
+});
