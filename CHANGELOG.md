@@ -5,8 +5,12 @@ Changes per version, from the user's point of view. The format follows
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-26
+
 ### Changed
 
+- Each output device belongs to one output: a device another output plays on is greyed
+  out in the list. Two tracks on one device were only heard mixed.
 - With the picture in a window of its own, the app always shows the tiles for the
   windows, with the one for a further window, also before a film is loaded. The long
   hint about full screen and the controls is gone.
