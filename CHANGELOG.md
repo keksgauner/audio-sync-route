@@ -5,6 +5,18 @@ Changes per version, from the user's point of view. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A queue beside the pool: "+" at an entry lets it play once what comes before has
+  ended, on the main output and on every output that played the same title.
+- The address of a playlist asks how many of its videos to take and puts them in the
+  pool and the queue. Before, only its first video played.
+
+### Changed
+
+- In the browser "Upload from this device" is a way in the "Add" menu.
+- An entry can always be removed from the pool; the outputs that play it lose it too.
+
 ## [1.5.0] - 2026-12-26
 
 ### Added

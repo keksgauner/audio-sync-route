@@ -50,6 +50,8 @@ const SCROLL_STEP_PX = 12;
 
 export interface PoolActions {
   remove(item: number): void;
+  /** Puts the entry at the end of the queue. */
+  queue(item: number): void;
   drop(pick: PoolPick, target: DropTarget): void;
   /** What lies at this point of the window. */
   targetAt(x: number, y: number): DropTarget | null;
@@ -167,13 +169,24 @@ export function createPool(list: HTMLUListElement, actions: PoolActions): PoolVi
     head.append(name);
     if (item.isStream) head.append(span('tag', 'Stream'));
     if (item.duration !== null && item.duration > 0) head.append(span('pool-time', formatTime(item.duration)));
+    // What has no end never lets the next one have its turn.
+    const endless = item.status === 'ready' && !(item.duration !== null && item.duration > 0);
+    const queue = document.createElement('button');
+    queue.type = 'button';
+    queue.className = 'pool-queue';
+    queue.textContent = '+';
+    queue.disabled = endless || item.status === 'failed';
+    queue.title = t(endless ? 'queueNoEnd' : 'queueAdd');
+    queue.setAttribute('aria-label', t('queueAddName', { name: item.fileName }));
+    queue.addEventListener('click', () => actions.queue(item.id));
+    head.append(queue);
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'pool-remove';
     remove.textContent = '×';
     const used = outputsPlaying(slots, item.path, null).length > 0;
-    remove.disabled = used;
-    remove.title = t(used ? 'poolInUse' : item.uploaded ? 'poolRemoveUploaded' : 'poolRemove');
+    remove.classList.toggle('used', used);
+    remove.title = t(item.uploaded ? 'poolRemoveUploaded' : used ? 'poolRemoveUsed' : 'poolRemove');
     remove.setAttribute('aria-label', t('poolRemoveName', { name: item.fileName }));
     remove.addEventListener('click', () => actions.remove(item.id));
     head.append(remove);

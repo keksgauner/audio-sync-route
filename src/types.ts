@@ -29,7 +29,7 @@ export interface DownloadState { percent: number | null; waiting: boolean }
 /** A further window with the film's picture; `driftMs` is how far it is from the film. */
 export interface PictureWindow { id: number; driftMs: number | null }
 
-export interface PlayerState { slots: SlotState[]; master: number; volume: number; playing: boolean; position: number; speed: number; maxHeight: number | null; duration: number; live: boolean; showVideo: boolean; showWaveform: boolean; language: Language; allowListening: boolean; allowPicture: boolean; allowControl: boolean; allowUpload: boolean; pool: PoolItem[]; download: DownloadState | null; pictures: PictureWindow[]; notice: string | null }
+export interface PlayerState { /** Ids of the pool's entries that play next, in order. */ queue: number[]; slots: SlotState[]; master: number; volume: number; playing: boolean; position: number; speed: number; maxHeight: number | null; duration: number; live: boolean; showVideo: boolean; showWaveform: boolean; language: Language; allowListening: boolean; allowPicture: boolean; allowControl: boolean; allowUpload: boolean; pool: PoolItem[]; download: DownloadState | null; pictures: PictureWindow[]; notice: string | null }
 /** Desktop only. One line of the log; `time` in ms since 1970, `id` counts up. */
 export interface LogEntry { id: number; time: number; level: 'info' | 'warning' | 'error'; area: string; text: string }
 export interface DirEntry { name: string; path: string; isDir: boolean }

@@ -219,6 +219,12 @@ on. Fetching is offered in the app's window only: `tools`, `check_tools`, `fetch
 `fetch_mpv`, `remove_ytdlp` and `remove_mpv` are commands without REST routes, because
 installing programs on the computer is nothing for a remote control.
 
+The queue is a list of pool ids in `player.rs`. The sync thread sees the main output at
+its end (`eof-reached`) after it has played, takes the next id that the pool can play,
+and loads it on the main output and on those with the same source (`play_next`). A video
+of a site is fetched first, with the lock released. `Downloads::playlist` asks yt-dlp
+for the entries of a playlist without fetching anything (`--flat-playlist`).
+
 `check_tools` asks whether newer programs are out, and only after that does the window
 offer "Update". It asks for the page of a project's latest release and reads the tag from
 where it leads, which does not count against the limit of GitHub's API. yt-dlp and the

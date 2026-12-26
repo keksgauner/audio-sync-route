@@ -50,6 +50,8 @@ pub enum AppError {
     UnsupportedStream(String),
     #[error("Tonspur {0} gibt es in dieser Quelle nicht.")]
     BadTrack(i64),
+    #[error("Was kein Ende hat, kann nicht in die Warteschlange.")]
+    NoEnd,
     #[error("Diese Datei ist nicht das Programm: sie nennt keine Version.")]
     NotTheProgram,
     #[error("mpv läuft noch. Erst „Zurücksetzen“ wählen, dann lässt es sich entfernen.")]
@@ -145,6 +147,7 @@ impl AppError {
                 "Addresses with “{scheme}://” are not opened. Possible are http, https, rtsp, rtmp, srt, udp, rtp and mms."
             ),
             Self::BadTrack(track) => format!("This source has no audio track {track}."),
+            Self::NoEnd => "What has no end cannot be queued.".to_string(),
             Self::NotTheProgram => {
                 "This file is not the program: it does not tell a version.".to_string()
             }

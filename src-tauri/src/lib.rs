@@ -94,6 +94,8 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             commands::set_max_height,
             commands::add_to_pool,
             commands::remove_from_pool,
+            commands::set_queue,
+            commands::playlist,
             commands::assign_from_pool,
             commands::cancel_download,
             commands::get_log,

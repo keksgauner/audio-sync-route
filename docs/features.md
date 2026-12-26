@@ -9,7 +9,7 @@ Everything Video Audio Sync Route can do, briefly. How it works inside is descri
 | --- | --- |
 | Files | "Add" in the pool → "Files". |
 | A stream | "Add" → "Addresses": `http`, `https`, `rtsp`, `rtmp`, `srt`, `udp`, `rtp`, `mms`. |
-| A page of a video site | "Addresses" with the page's address, through yt-dlp. The app fetches the video once for all outputs and plays it meanwhile. Of a playlist the first video is played. |
+| A page of a video site | "Addresses" with the page's address, through yt-dlp. The app fetches the video once for all outputs and plays it meanwhile. A playlist asks how many of its videos to take; they go into the pool and the [queue](#queue). |
 | A film with several audio tracks | "Add" → "Open film". It replaces what is loaded, and each output gets a different language. |
 | A source for one output alone | Choose it in the list at that output, or drag it there from the [pool](#pool). |
 
@@ -33,6 +33,20 @@ Files and addresses gather in the pool above the outputs, each once, with its au
 - The cross removes an entry that no output plays. The file itself stays, unless it was
   uploaded.
 - From a browser files of that device can be uploaded, if the settings allow it.
+
+## Queue
+
+What plays next stands in the queue, to the right of the pool.
+
+- "+" at an entry of the pool puts it at the end of the queue; an entry may come twice.
+  The arrows move it, "×" takes it out.
+- When the title of the main output ends, the next one starts on the main output and on
+  every output that played the same title. Outputs with something else keep it.
+- What has no end, a radio or a live stream, cannot be queued: the next one would never
+  have its turn.
+- An address of a playlist at a video site asks how many videos to take, at most 200.
+  They go into the pool and into the queue, in the list's order.
+- The queue is not saved with a project and is empty after a restart.
 
 ## Outputs
 

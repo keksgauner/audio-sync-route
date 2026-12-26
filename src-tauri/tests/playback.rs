@@ -783,6 +783,57 @@ fn sound_length(player: &Player) -> u64 {
 
 #[test]
 #[ignore = "needs mpv and ffmpeg"]
+fn the_next_title_follows_on_the_outputs_that_played_the_last() {
+    let dir = stream_dir("queue");
+    let mut titles = Vec::new();
+    for (name, seconds) in [("one.wav", "2"), ("two.wav", "3"), ("other.wav", "20")] {
+        let path = dir.join(name);
+        let status = Command::new("ffmpeg")
+            .args(["-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+            .arg(format!("sine=frequency=440:duration={seconds}"))
+            .arg(&path)
+            .status()
+            .expect("ffmpeg must be installed for this test");
+        assert!(status.success());
+        titles.push(path.to_string_lossy().to_string());
+    }
+    let player = two_outputs(options());
+    player.add_slot(false).unwrap();
+    player.add_to_pool(&titles[..2]).unwrap();
+    let state = wait_for(&player, Duration::from_secs(20), |state| {
+        state.pool.iter().all(|item| item.duration.is_some())
+    });
+    let id = |name: &str| state.pool.iter().find(|item| item.path == name).unwrap().id;
+    let (one, two) = (id(&titles[0]), id(&titles[1]));
+    // Unknown entries are refused and leave the queue as it was.
+    assert!(player.set_queue(vec![two, 999]).is_err());
+    assert_eq!(player.set_queue(vec![two]).unwrap().queue, vec![two]);
+
+    player.assign(MASTER, one, None).unwrap();
+    player.assign(1, one, None).unwrap();
+    player.load(2, Path::new(&titles[2])).unwrap();
+    player.play().unwrap();
+    let state = wait_for(&player, Duration::from_secs(15), |state| {
+        state.slots[MASTER].path.as_deref() == Some(titles[1].as_str()) && state.playing
+    });
+    assert!(state.playing, "{}", trace(&player));
+    assert_eq!(state.queue, Vec::<u32>::new());
+    assert_eq!(state.slots[1].path.as_deref(), Some(titles[1].as_str()));
+    // An output with something else keeps it.
+    assert_eq!(state.slots[2].path.as_deref(), Some(titles[2].as_str()));
+    // At the end of the last title playback just ends.
+    let state = wait_for(&player, Duration::from_secs(10), |state| !state.playing);
+    assert!(!state.playing);
+    assert_eq!(
+        state.slots[MASTER].path.as_deref(),
+        Some(titles[1].as_str())
+    );
+    drop(player);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
 fn a_playlist_plays_its_first_entry_and_browsers_hear_the_same() {
     let dir = stream_dir("playlist");
     for (name, seconds) in [("first.wav", "4"), ("second.wav", "9")] {
@@ -1098,15 +1149,28 @@ fn outputs_play_tracks_from_the_pool() {
         player.assign(FOLLOWER, id, Some(7)),
         Err(AppError::BadTrack(7))
     ));
-    assert!(matches!(
-        player.remove_from_pool(id),
-        Err(AppError::PoolItemInUse)
-    ));
 
     // The pool is part of a saved setup.
     let setup = player.setup();
     assert!(player.reset().unwrap().pool.is_empty());
-    assert_eq!(player.apply_setup(&setup).unwrap().pool.len(), 2);
+    let state = player.apply_setup(&setup).unwrap();
+    assert_eq!(state.pool.len(), 2);
+    // Taken out of the pool, an entry also leaves the outputs that play it.
+    let played = state.slots[FOLLOWER].path.clone().expect("it plays again");
+    let id = state
+        .pool
+        .iter()
+        .find(|item| item.path == played)
+        .unwrap()
+        .id;
+    let state = player.remove_from_pool(id).unwrap();
+    assert_eq!(state.pool.len(), 1);
+    assert!(
+        state
+            .slots
+            .iter()
+            .all(|slot| slot.path.as_ref() != Some(&played))
+    );
     drop(player);
     let _ = std::fs::remove_file(film);
 }

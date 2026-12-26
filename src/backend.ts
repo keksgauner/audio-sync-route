@@ -218,6 +218,17 @@ export function removeFromPool(item: number): Promise<PlayerState> {
   return call('remove_from_pool', { item }, { method: 'DELETE', path: `/api/pool/${item}` });
 }
 
+/** The addresses of the videos in a playlist of a video site, at most `limit`; empty for anything else. */
+export async function playlist(address: string, limit: number): Promise<string[]> {
+  if (isDesktop) return invokeCommand<string[]>('playlist', { address, limit });
+  return (await request<{ entries: string[] }>({ method: 'POST', path: '/api/playlist', body: { address, limit } })).entries;
+}
+
+/** Sets which entries of the pool play after the current title, in this order. */
+export function setQueue(items: number[]): Promise<PlayerState> {
+  return call('set_queue', { items }, { method: 'PUT', path: '/api/queue', body: { items } });
+}
+
 /** Lets an output play an entry of the pool; without a track one that no other output plays. */
 export function assignFromPool(slot: SlotIndex, item: number, track: number | null): Promise<PlayerState> {
   return call('assign_from_pool', { slot, item, track }, { method: 'PUT', path: `/api/slots/${slot}/pool`, body: { item, track } });

@@ -431,6 +431,8 @@ pub struct PlayerState {
     pub allow_upload: bool,
     /// What there is to play, each file and address once.
     pub pool: Vec<PoolItem>,
+    /// The entries of the pool that play next, one after the other.
+    pub queue: Vec<u32>,
     /// A video that is being fetched, if any.
     pub download: Option<DownloadState>,
     /// The further picture windows that are open.
@@ -485,6 +487,13 @@ struct Inner {
     allow_control: bool,
     allow_upload: bool,
     pool: Pool,
+    /// The entries of the pool that play once the main output's title ends.
+    queue: Vec<u32>,
+    /// The main output has played since the last title began: only then does
+    /// its end bring the next one.
+    queue_armed: bool,
+    /// The main output stands at its end.
+    ended: bool,
     downloads: Downloads,
     /// When `position` was set last.
     position_at: Instant,
@@ -1173,6 +1182,8 @@ impl Inner {
                 .map_or(self.position, |position| position - master_base),
         };
         let playing = !paused && !ended;
+        self.ended = ended;
+        self.queue_armed |= playing;
         // Not through `set_position`: the outputs are borrowed here.
         self.position = position;
         self.position_at = Instant::now();
@@ -1350,6 +1361,52 @@ impl Inner {
     }
 
     /// Sets the position and notes when it was true.
+    /// Takes what it plays off an output. Without the main output's film
+    /// nothing plays, and further windows have nothing to show.
+    fn clear(&mut self, slot: usize) {
+        if slot == self.master {
+            self.pause_all();
+            self.close_pictures();
+            self.set_position(0.0);
+        }
+        self.slots[slot].unload();
+        self.slots[slot].source = None;
+        self.slots[slot].fetched = None;
+        self.slots[slot].track = None;
+        self.rebase();
+    }
+
+    /// The next title, once the one that played has ended. Entries that left
+    /// the pool meanwhile are passed over.
+    fn next_title(&mut self) -> Option<Source> {
+        if !(self.ended && self.queue_armed) {
+            return None;
+        }
+        while !self.queue.is_empty() {
+            let item = self.queue.remove(0);
+            if let Ok(source) = self.pool.queueable(item) {
+                self.ended = false;
+                self.queue_armed = false;
+                return Some(source);
+            }
+        }
+        None
+    }
+
+    /// Plays `source` on the main output and on every output that played
+    /// the same as it; the others keep theirs.
+    fn play_next(&mut self, source: &Source) -> Result<()> {
+        let old = self.slots[self.master].source.clone();
+        let mut outputs = vec![self.master];
+        outputs.extend((0..self.slots.len()).filter(|&index| {
+            index != self.master && old.is_some() && self.slots[index].source == old
+        }));
+        for index in outputs {
+            self.load(index, source, None)?;
+        }
+        self.play()
+    }
+
     fn set_position(&mut self, position: f64) {
         self.position = position;
         self.position_at = Instant::now();
@@ -1385,6 +1442,7 @@ impl Inner {
             allow_control: self.allow_control,
             allow_upload: self.allow_upload,
             pool: self.pool.state(self.language),
+            queue: self.queue.clone(),
             download: self.downloads.state(),
             pictures: self
                 .pictures
@@ -1484,6 +1542,9 @@ impl Player {
             allow_control: true,
             allow_upload: false,
             pool: pool.clone(),
+            queue: Vec::new(),
+            queue_armed: false,
+            ended: false,
             downloads: downloads.clone(),
             position_at: Instant::now(),
             playing: false,
@@ -1502,6 +1563,21 @@ impl Player {
                     thread::sleep(TICK);
                     let mut inner = lock(&ticker_inner);
                     inner.tick();
+                    if let Some(source) = inner.next_title() {
+                        let (downloads, ytdl) =
+                            (inner.downloads.clone(), inner.options.ytdl.clone());
+                        // Fetching a video takes a while; the others must not wait for it.
+                        drop(inner);
+                        let fetched = match &source {
+                            Source::Stream(url) => downloads.obtain(url, ytdl).map(drop),
+                            Source::File(_) => Ok(()),
+                        };
+                        inner = lock(&ticker_inner);
+                        if let Err(error) = fetched.and_then(|()| inner.play_next(&source)) {
+                            log::error("player", error.message(Lang::En));
+                            inner.notice = Some(error.message(inner.language));
+                        }
+                    }
                     publish(&ticker_snapshot, inner.state());
                 }
             })
@@ -1581,17 +1657,40 @@ impl Player {
         Ok(self.state())
     }
 
-    /// Takes an entry out of the pool, if no output plays it.
+    /// Sets what plays after the title of the main output, in this order:
+    /// entries of the pool that have an end. The same entry may come twice.
+    pub fn set_queue(&self, items: Vec<u32>) -> Result<PlayerState> {
+        for &item in &items {
+            self.pool.may_queue(item)?;
+        }
+        self.with(|inner| {
+            inner.queue = items;
+            Ok(())
+        })
+    }
+
+    /// The videos of a playlist at a video site, at most `limit`. Empty for
+    /// an address that is a single video or no site yt-dlp knows.
+    pub fn playlist(&self, address: &str, limit: usize) -> Result<Vec<String>> {
+        match Source::parse(address)? {
+            Source::Stream(url) => self.downloads.playlist(&url, self.ytdl(), limit),
+            Source::File(_) => Ok(Vec::new()),
+        }
+    }
+
+    /// Takes an entry out of the pool and off every output that plays it.
     pub fn remove_from_pool(&self, item: u32) -> Result<PlayerState> {
-        let state = self.state();
-        self.pool.remove(item, |source| {
-            let text = source.text();
-            state
-                .slots
-                .iter()
-                .any(|slot| slot.path.as_deref() == Some(&text))
-        })?;
-        Ok(self.state())
+        let source = self.pool.source(item)?;
+        self.with(|inner| {
+            for slot in 0..inner.slots.len() {
+                if inner.slots[slot].source.as_ref() == Some(&source) {
+                    inner.clear(slot);
+                }
+            }
+            inner.pool.remove(item, |_| false)?;
+            inner.queue.retain(|&queued| queued != item);
+            Ok(())
+        })
     }
 
     /// Lets an output play an entry of the pool: `track` of it, or else one
@@ -1660,16 +1759,7 @@ impl Player {
     pub fn clear(&self, slot: usize) -> Result<PlayerState> {
         self.with(|inner| {
             inner.check_slot(slot)?;
-            if slot == inner.master {
-                inner.pause_all();
-                inner.close_pictures();
-                inner.set_position(0.0);
-            }
-            inner.slots[slot].unload();
-            inner.slots[slot].source = None;
-            inner.slots[slot].fetched = None;
-            inner.slots[slot].track = None;
-            inner.rebase();
+            inner.clear(slot);
             Ok(())
         })
     }
@@ -2067,6 +2157,7 @@ impl Player {
         self.with(|inner| {
             inner.pause_all();
             inner.pool.clear();
+            inner.queue.clear();
             let count = setup.outputs.len().clamp(MIN_SLOTS, MAX_SLOTS);
             let master = if setup.master < count {
                 setup.master
@@ -2218,6 +2309,7 @@ impl Player {
             inner.close_pictures();
             inner.slots = fresh_slots();
             inner.pool.clear();
+            inner.queue.clear();
             inner.master = MASTER;
             inner.volume = 100.0;
             inner.speed = 1.0;

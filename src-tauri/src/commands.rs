@@ -247,6 +247,19 @@ pub async fn remove_from_pool(player: Shared<'_>, item: u32) -> Result<PlayerSta
     blocking(&player, move |p| p.remove_from_pool(item)).await
 }
 
+/// The addresses of the videos in a playlist; empty for anything else.
+#[tauri::command]
+pub async fn playlist(player: Shared<'_>, address: String, limit: usize) -> Result<Vec<String>> {
+    let player = Arc::clone(&player);
+    off_the_window(move || player.playlist(&address, limit.clamp(1, 200))).await
+}
+
+/// Sets which entries of the pool play after the current title, in order.
+#[tauri::command]
+pub async fn set_queue(player: Shared<'_>, items: Vec<u32>) -> Result<PlayerState> {
+    blocking(&player, move |p| p.set_queue(items)).await
+}
+
 /// Lets an output play an entry of the pool.
 #[tauri::command]
 pub async fn assign_from_pool(

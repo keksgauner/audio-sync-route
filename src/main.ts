@@ -644,6 +644,7 @@ function dropTargetAt(x: number, y: number): DropTarget | null {
 
 const pool = createPool($<HTMLUListElement>('#pool-list'), {
   remove: (item) => void run(() => backend.removeFromPool(item)),
+  queue: (item) => void run(() => backend.setQueue([...(state?.queue ?? []), item])),
   drop: (pick, target) => void assignPick(pick, target),
   targetAt: dropTargetAt,
   mark: (target) => {
@@ -654,6 +655,145 @@ const pool = createPool($<HTMLUListElement>('#pool-list'), {
   },
   bottom: () => transportBar.getBoundingClientRect().top,
 });
+
+// ---- The queue and playlists ----
+
+const queueBox = $('#queue');
+const queueList = $<HTMLOListElement>('#queue-list');
+let queueSignature = '';
+
+/** The queue beside the pool: each entry with its place, and buttons to move it or take it out. */
+function renderQueue(current: PlayerState): void {
+  queueBox.hidden = current.queue.length === 0;
+  const names = current.queue.map((id) => current.pool.find((item) => item.id === id));
+  const signature = JSON.stringify([getLanguage(), current.queue, names.map((item) => [item?.fileName, item?.duration])]);
+  if (signature === queueSignature) return;
+  queueSignature = signature;
+  const button = (text: string, label: string, disabled: boolean, next: () => number[]): HTMLButtonElement => {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'pool-remove';
+    el.textContent = text;
+    el.title = label;
+    el.setAttribute('aria-label', label);
+    el.disabled = disabled;
+    el.addEventListener('click', () => void run(() => backend.setQueue(next())));
+    return el;
+  };
+  const swapped = (a: number, b: number): number[] => {
+    const queue = [...(state?.queue ?? [])];
+    [queue[a], queue[b]] = [queue[b], queue[a]];
+    return queue;
+  };
+  queueList.replaceChildren(
+    ...current.queue.map((_, index) => {
+      const item = names[index];
+      const name = item?.fileName ?? '?';
+      const li = document.createElement('li');
+      li.className = 'queue-item';
+      const title = document.createElement('span');
+      title.className = 'pool-name';
+      title.textContent = name;
+      title.title = item?.path ?? '';
+      li.append(title);
+      if (item?.duration != null && item.duration > 0) {
+        const time = document.createElement('span');
+        time.className = 'pool-time';
+        time.textContent = formatTime(item.duration);
+        li.append(time);
+      }
+      li.append(
+        button('↑', t('queueEarlier', { name }), index === 0, () => swapped(index, index - 1)),
+        button('↓', t('queueLater', { name }), index === current.queue.length - 1, () => swapped(index, index + 1)),
+        button('×', t('queueRemove', { name }), false, () => (state?.queue ?? []).filter((_, at) => at !== index)),
+      );
+      return li;
+    }),
+  );
+}
+
+/** As many videos as a playlist can bring at once. */
+const PLAYLIST_MAX = 200;
+/** Only addresses that look like a list are asked about: the answer takes seconds. */
+const PLAYLIST_ADDRESS = /[?&]list=|playlist|\/sets\/|\/album\//i;
+const playlistDialog = $<HTMLDialogElement>('#playlist-dialog');
+const playlistCount = $<HTMLInputElement>('#playlist-count');
+
+/** Asks how many of the `found` videos to take. Null if cancelled. */
+function askPlaylistCount(found: number): Promise<number | null> {
+  return new Promise((resolve) => {
+    let chosen: number | null = null;
+    setText($('#playlist-text'), t(found >= PLAYLIST_MAX ? 'playlistTextMore' : 'playlistText', { count: found }));
+    playlistCount.max = String(found);
+    playlistCount.value = String(Math.min(found, 10));
+    const form = $<HTMLFormElement>('#playlist-form');
+    const submit = (event: Event): void => {
+      event.preventDefault();
+      const count = Math.round(Number(playlistCount.value));
+      if (!(count >= 1)) return;
+      chosen = Math.min(count, found);
+      playlistDialog.close();
+    };
+    const cancel = (): void => playlistDialog.close();
+    form.addEventListener('submit', submit);
+    $('#playlist-cancel').addEventListener('click', cancel);
+    playlistDialog.addEventListener(
+      'close',
+      () => {
+        form.removeEventListener('submit', submit);
+        $('#playlist-cancel').removeEventListener('click', cancel);
+        resolve(chosen);
+      },
+      { once: true },
+    );
+    playlistDialog.showModal();
+    playlistCount.select();
+  });
+}
+
+/** The videos to take of the playlist at `address`; empty if it is none, null if cancelled. */
+async function playlistOf(address: string): Promise<string[] | null> {
+  if (!PLAYLIST_ADDRESS.test(address)) return [];
+  progress = t('playlistReading');
+  render();
+  let entries: string[] = [];
+  try {
+    entries = await backend.playlist(address, PLAYLIST_MAX);
+  } catch {
+    // Opened as a single address, which says what is wrong with it.
+  } finally {
+    progress = null;
+    render();
+  }
+  if (entries.length < 2) return [];
+  const count = await askPlaylistCount(entries.length);
+  return count === null ? null : entries.slice(0, count);
+}
+
+/** Adds addresses. The videos of a playlist also go into the queue, in their order. */
+async function addAddresses(addresses: string[] | null): Promise<void> {
+  if (addresses === null || state === null || !controlling()) return;
+  const all: string[] = [];
+  const listed = new Set<string>();
+  for (const address of addresses) {
+    const entries = await playlistOf(address);
+    if (entries === null) return;
+    if (entries.length === 0) all.push(address);
+    for (const entry of entries) {
+      all.push(entry);
+      listed.add(entry);
+    }
+  }
+  if (listed.size === 0) return addSources(all);
+  let rest = all;
+  if (state.slots.every((slot) => slot.path === null)) {
+    await openSources([all[0]]);
+    rest = all.slice(1);
+  }
+  if (rest.length === 0 || !(await run(() => backend.addToPool(rest)))) return;
+  const ids = rest.filter((source) => listed.has(source)).flatMap((source) => state?.pool.find((item) => item.path === source)?.id ?? []);
+  await run(() => backend.setQueue([...(state?.queue ?? []), ...ids]));
+}
 
 /** Adds sources to the pool. While no output plays anything they are opened right away. */
 function addSources(sources: string[] | null): void {
@@ -697,7 +837,10 @@ async function uploadAll(files: Iterable<File>): Promise<void> {
   upload = null;
   render();
 }
-poolUploadButton.addEventListener('click', () => uploadFiles.click());
+poolUploadButton.addEventListener('click', () => {
+  openMenu.open = false;
+  uploadFiles.click();
+});
 uploadFiles.addEventListener('change', () => {
   const files = [...(uploadFiles.files ?? [])];
   // So that the same file can be chosen again.
@@ -718,6 +861,7 @@ function renderPool(current: PlayerState): void {
   poolUploadButton.hidden = backend.isDesktop || !current.allowUpload;
   renderUpload();
   pool.render(current.pool, current.slots, getLanguage());
+  renderQueue(current);
 }
 
 if (backend.isDesktop) {
@@ -2578,7 +2722,7 @@ openFilesButton.addEventListener('click', () => {
   void ask(backend.pickFiles).then((paths) => addSources(paths === null ? null : sortByFileName(paths)));
 });
 openStreamButton.addEventListener('click', () => {
-  void ask(streamDialog.askPool).then(addSources);
+  void ask(streamDialog.askPool).then(addAddresses);
 });
 
 // The new output starts with the source of the main output, which may be a slow stream.

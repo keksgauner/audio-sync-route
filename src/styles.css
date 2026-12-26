@@ -257,6 +257,7 @@ summary.menu-button[aria-disabled="true"] { opacity: 0.55; cursor: default; }
   box-shadow: var(--shadow);
 }
 .way { display: grid; gap: 0; }
+.way:has(> .way-button[hidden]) { display: none; }
 .way .hint { margin: 0 12px 8px 44px; }
 .way-button {
   display: flex;
@@ -351,6 +352,20 @@ button.picture-tile.add .plus { font-size: 1.9rem; line-height: 1; font-weight: 
 .pool > .hint { margin: 0; }
 .pool-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 8px; max-height: 16rem; overflow-y: auto; }
 .pool-list:empty { display: none; }
+/* The queue stands beside the pool, like the list beside a video. */
+.pool-body { display: flex; align-items: flex-start; gap: 8px; }
+.pool-body > .pool-list { flex: 1 1 0; min-width: 0; }
+.queue { flex: 0 0 min(19rem, 40%); min-width: 0; display: grid; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); font-size: 0.87rem; max-height: 16rem; overflow-y: auto; }
+.queue h3 { margin: 0; font-size: 0.87rem; }
+.queue-list { margin: 0; padding: 0 0 0 1.6em; display: grid; gap: 4px; }
+.queue-item::marker { color: var(--muted); }
+.queue-item > * { vertical-align: middle; }
+.queue-item { min-width: 0; }
+.queue-item .pool-name { display: inline-block; max-width: calc(100% - 9.5rem); }
+.queue-item .pool-time { margin: 0 4px; }
+/* Yellow: an output plays it, and removing takes it away there too. */
+.pool-remove.used { border-color: var(--warn, #d9a400); color: var(--warn, #b58900); background: color-mix(in srgb, var(--warn, #d9a400) 14%, transparent); }
+.pool-queue { flex: none; width: 26px; height: 26px; padding: 0; line-height: 1; }
 .pool-item { min-width: 0; display: grid; align-content: start; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); font-size: 0.87rem; }
 .pool-item.failed { border-color: var(--alert); }
 .pool-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -1034,7 +1049,9 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   .th .slot-name { min-height: 38px; }
   .listen select, .listen button, .listen input[type="number"] { min-height: 38px; }
   .pool-bar button { padding: 8px 10px; }
-  .pool-remove, .info { width: 36px; height: 36px; }
+  .pool-remove, .pool-queue, .info { width: 36px; height: 36px; }
+  .pool-body { flex-direction: column; align-items: stretch; }
+  .queue { flex: none; }
   /* The bar is wide enough for a finger, too. */
   .timeline { --rail-w: 46px; --rail-button: 38px; }
   .tl-corner, .th { padding-left: calc(var(--rail-w) + 10px); }

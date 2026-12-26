@@ -267,6 +267,43 @@ impl Pool {
             .ok_or(AppError::BadPoolItem)
     }
 
+    /// The source of an entry that can come after another: it must be ready
+    /// and have an end, which a radio or a live stream has not.
+    pub fn queueable(&self, id: u32) -> Result<Source> {
+        lock(&self.0.entries)
+            .iter()
+            .find(|entry| entry.id == id)
+            .ok_or(AppError::BadPoolItem)
+            .and_then(|entry| match &entry.progress {
+                Progress::Ready(contents) if contents.duration > 0.0 => Ok(entry.source.clone()),
+                Progress::Ready(_) => Err(AppError::NoEnd),
+                _ => Err(AppError::BadPoolItem),
+            })
+    }
+
+    /// The source of an entry, whatever is known of it yet.
+    pub fn source(&self, id: u32) -> Result<Source> {
+        lock(&self.0.entries)
+            .iter()
+            .find(|entry| entry.id == id)
+            .map(|entry| entry.source.clone())
+            .ok_or(AppError::BadPoolItem)
+    }
+
+    /// Whether an entry may be put in the queue. One that is still looked
+    /// into may: what it is shows by the time its turn comes.
+    pub fn may_queue(&self, id: u32) -> Result<()> {
+        lock(&self.0.entries)
+            .iter()
+            .find(|entry| entry.id == id)
+            .ok_or(AppError::BadPoolItem)
+            .and_then(|entry| match &entry.progress {
+                Progress::Ready(contents) if contents.duration <= 0.0 => Err(AppError::NoEnd),
+                Progress::Failed(_) => Err(AppError::BadPoolItem),
+                _ => Ok(()),
+            })
+    }
+
     /// Takes an entry out, unless `used` says that an output plays it. A file
     /// a browser sent is deleted, all others are left alone.
     pub fn remove(&self, id: u32, used: impl Fn(&Source) -> bool) -> Result<()> {

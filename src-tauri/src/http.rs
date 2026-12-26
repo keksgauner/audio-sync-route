@@ -447,6 +447,24 @@ fn api(player: &Player, request: &ApiRequest, segments: &[&str], query: &str) ->
                 .ok_or_else(|| missing("sources"))?;
             to_json(player.add_to_pool(&sources)?)
         }
+        ("POST", ["playlist"]) => {
+            let body = parse_body(request.body)?;
+            let address = body
+                .get("address")
+                .and_then(Value::as_str)
+                .ok_or_else(|| missing("address"))?;
+            let limit = body.get("limit").and_then(Value::as_u64).unwrap_or(50);
+            let limit = usize::try_from(limit.clamp(1, 200)).unwrap_or(50);
+            to_json(json!({ "entries": player.playlist(address, limit)? }))
+        }
+        ("PUT", ["queue"]) => {
+            let body = parse_body(request.body)?;
+            let items: Vec<u32> = body
+                .get("items")
+                .and_then(|items| serde_json::from_value(items.clone()).ok())
+                .ok_or_else(|| missing("items"))?;
+            to_json(player.set_queue(items)?)
+        }
         ("DELETE", ["pool", item]) => {
             let item = item.parse().map_err(|_| ApiError::NotFound)?;
             to_json(player.remove_from_pool(item)?)
@@ -1373,6 +1391,11 @@ mod tests {
         assert_eq!(ask("POST", "/api/pool", "{}"), 400);
         assert_eq!(ask("POST", "/api/pool", r#"{"sources":["av://x"]}"#), 422);
         assert_eq!(ask("DELETE", "/api/pool/5", ""), 404);
+        assert_eq!(ask("PUT", "/api/queue", "{}"), 400);
+        assert_eq!(ask("POST", "/api/playlist", "{}"), 400);
+        assert_eq!(ask("POST", "/api/playlist", r#"{"address":"av://x"}"#), 422);
+        assert_eq!(ask("PUT", "/api/queue", r#"{"items":[5]}"#), 404);
+        assert_eq!(ask("PUT", "/api/queue", r#"{"items":[]}"#), 200);
         assert_eq!(ask("PUT", "/api/slots/0/pool", r#"{"item":5}"#), 404);
         assert_eq!(ask("PUT", "/api/slots/0/pool", r#"{"track":1}"#), 400);
     }

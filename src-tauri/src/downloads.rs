@@ -468,6 +468,36 @@ impl Downloads {
         Ok(Some(download))
     }
 
+    /// Asks the site which videos the playlist at `url` holds, without
+    /// fetching anything. At most `limit` of them, in the list's order.
+    pub fn playlist(&self, url: &str, ytdl: Option<PathBuf>, limit: usize) -> Result<Vec<String>> {
+        static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let number = ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let answer = std::env::temp_dir().join(format!(
+            "audio-sync-route-playlist-{}-{number}.json",
+            std::process::id()
+        ));
+        let started = Instant::now();
+        let mut command = Command::new(ytdl.unwrap_or_else(|| PathBuf::from("yt-dlp")));
+        command
+            .args(["--dump-single-json", "--flat-playlist", "--playlist-end"])
+            .arg(limit.to_string())
+            .args(["--socket-timeout", "15", "--", url]);
+        let outcome = run(command, &answer, &|| started.elapsed() > LOOKUP_TIMEOUT);
+        let info = fs::read(&answer).ok();
+        let _ = fs::remove_file(&answer);
+        match outcome {
+            Ok(()) => {}
+            Err(Failure::NotStarted(_)) => return Ok(Vec::new()),
+            Err(Failure::Said(why)) if why.contains("Unsupported URL") => return Ok(Vec::new()),
+            Err(Failure::Said(why)) => return Err(AppError::SiteFailed(why)),
+        }
+        let info: Value = info
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .ok_or_else(|| AppError::SiteFailed("yt-dlp: no JSON".to_string()))?;
+        Ok(playlist_entries(&info, limit))
+    }
+
     fn look_up(&self, url: &str, ytdl: &Path, folder: &Path) -> Result<Option<Plan>> {
         log::info("download", format!("asking the site about {url}"));
         let started = Instant::now();
@@ -799,6 +829,25 @@ fn hand_out(server: &tiny_http::Server, shared: &Weak<Shared>) {
 
 /// How many yt-dlp are running.
 static RUNNING: AtomicUsize = AtomicUsize::new(0);
+
+/// The addresses of the videos in what yt-dlp tells about a playlist.
+/// Nothing for a single video.
+fn playlist_entries(info: &Value, limit: usize) -> Vec<String> {
+    let Some(entries) = info.get("entries").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    entries
+        .iter()
+        .filter_map(|entry| {
+            ["url", "webpage_url"]
+                .iter()
+                .filter_map(|key| entry.get(key)?.as_str())
+                .find(|url| url.starts_with("https://") || url.starts_with("http://"))
+        })
+        .map(str::to_string)
+        .take(limit)
+        .collect()
+}
 
 enum Failure {
     NotStarted(std::io::Error),
@@ -1223,6 +1272,27 @@ mod tests {
 
     fn formats(plan: &Plan) -> Vec<&str> {
         plan.parts.iter().map(|part| part.format.as_str()).collect()
+    }
+
+    #[test]
+    fn the_videos_of_a_playlist_are_listed_and_a_single_video_is_none() {
+        let list = serde_json::json!({"_type": "playlist", "entries": [
+            {"url": "https://site.example/watch?v=a"},
+            {"id": "b", "webpage_url": "https://site.example/watch?v=b"},
+            {"url": "b-only-an-id"},
+            {"url": "https://site.example/watch?v=c"},
+        ]});
+        assert_eq!(
+            playlist_entries(&list, 10),
+            [
+                "https://site.example/watch?v=a",
+                "https://site.example/watch?v=b",
+                "https://site.example/watch?v=c"
+            ]
+        );
+        assert_eq!(playlist_entries(&list, 2).len(), 2);
+        let single = serde_json::json!({"id": "a", "title": "x"});
+        assert!(playlist_entries(&single, 10).is_empty());
     }
 
     #[test]
