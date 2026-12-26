@@ -5,6 +5,10 @@ Changes per version, from the user's point of view. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The version stands beside the app's name at the top.
+
 ## [1.6.0] - 2026-12-26
 
 ### Added

@@ -109,6 +109,8 @@ header {
 
 h1 { flex: 0 1 auto; min-width: 0; margin: 0; font-size: 1.15rem; font-weight: 600; display: flex; align-items: center; gap: 10px; }
 .logo { display: block; flex: none; }
+.app-version { flex: none; margin-left: -4px; font-size: 0.8rem; font-weight: 400; color: var(--muted); }
+.app-version:empty { display: none; }
 .app-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 h2 { margin: 0; font-size: 1rem; font-weight: 600; }
 h3 { margin: 0 0 8px; font-size: 0.95rem; font-weight: 600; }

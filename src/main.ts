@@ -253,6 +253,12 @@ const settingsBack = $<HTMLButtonElement>('#settings-back');
 const playbackView = $('#view-playback');
 const settingsView = $('#view-settings');
 const sourcePanel = $('#source-panel');
+/** Set when the pages are built, from package.json. */
+declare const __APP_VERSION__: string;
+if (__APP_VERSION__ !== '') {
+  setText($('#app-version'), __APP_VERSION__);
+  document.title = `Video Audio Sync Route ${__APP_VERSION__}`;
+}
 const openMenu = $<HTMLDetailsElement>('#open-menu');
 const openSummary = $('#open-summary');
 const pictureBox = $('#picture');
